@@ -74,12 +74,15 @@ jobs:
       - name: Check the core's version (and, on a tag, its recipes)
         shell: bash
         run: |
+          # Read whole: a pipe into head or grep -q can close early, and with
+          # pipefail the binary's SIGPIPE (exit 141) fails the step.
           want="wheelhouse $(scripts/version.sh)"
           bin=dist/macos/Wheelhouse.app/Contents/Helpers/wheelhouse
-          got=$("$bin" version | head -1)
+          out=$("$bin" version)
+          got=${out%%$'\n'*}
           [ "$got" = "$want" ] || { echo "::error::$bin version says '$got', not '$want'"; exit 1; }
-          "$bin" version | tail -n +2
-          if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! "$bin" version | grep -q '^recipes: [1-9]'; then
+          printf '%s\n' "${out#*$'\n'}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! grep -q '^recipes: [1-9]' <<<"$out"; then
             echo "::error::$bin embeds no recipes: a release must"; exit 1
           fi
 

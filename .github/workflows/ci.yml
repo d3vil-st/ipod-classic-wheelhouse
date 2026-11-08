@@ -111,12 +111,16 @@ jobs:
       - name: Check the binaries' version (and, on a tag, their recipes)
         shell: bash
         run: |
+          # The output is read whole into a variable: piping it into head or
+          # grep -q can close the pipe early, and with pipefail the binary's
+          # SIGPIPE (exit 141) fails the step.
           want="wheelhouse $(scripts/version.sh)"
           for bin in ./wheelhouse ./wheelhouse-cli; do
-            got=$("$bin" version | head -1)
+            out=$("$bin" version)
+            got=${out%%$'\n'*}
             [ "$got" = "$want" ] || { echo "::error::$bin version says '$got', not '$want'"; exit 1; }
-            "$bin" version | tail -n +2
-            if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! "$bin" version | grep -q '^recipes: [1-9]'; then
+            printf '%s\n' "${out#*$'\n'}"
+            if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! grep -q '^recipes: [1-9]' <<<"$out"; then
               echo "::error::$bin embeds no recipes: a release must"; exit 1
             fi
           done

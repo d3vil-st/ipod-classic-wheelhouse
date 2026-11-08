@@ -63,7 +63,7 @@ jobs:
           RECIPES_WITHOUT_FIRMWARE: "1"
           BLUEWHEEL: third_party/bluewheel
         run: |
-          arm-none-eabi-gcc --version | head -1
+          arm-none-eabi-gcc --version | sed -n 1p
           echo "bluewheel $(python3 third_party/bluewheel/build.py --version)"
           scripts/recipes.sh local
 
