@@ -59,9 +59,14 @@ const backID = 1000
 // WHEELHOUSE_GUI_DEMO=1 runs it against a simulated iPod (demo.go).
 func Run() int {
 	runtime.LockOSThread() // windows belong to the thread that made them
+	openDiag()
+	defer recoverCrash(0)
 	demo := os.Getenv("WHEELHOUSE_GUI_DEMO") != ""
+	diag("demo %v, args %q", demo, os.Args[1:])
 	if !demo {
-		if err := platform.HoldInstanceLock(); errors.Is(err, platform.ErrAlreadyRunning) {
+		err := platform.HoldInstanceLock()
+		diag("instance lock: %v", err)
+		if errors.Is(err, platform.ErrAlreadyRunning) {
 			messageBox(0, "WheelHouse is already running",
 				"Another WheelHouse is using the iPod: on the command line, or another copy of it. "+
 					"Only one may use the iPod at a time. Close it, then open WheelHouse again.", mbIconWarning)
@@ -71,7 +76,7 @@ func Run() int {
 	icc := struct{ Size, ICC uint32 }{8, 0x4000 | 0x20 | 0x8000 | 0xFF} // standard, progress, link, Win95 classes
 	call(procInitCommonControlsEx, ptr(&icc))
 
-	w := &window{be: realBackend(), demo: demo, timers: map[uintptr]func(){}, nextID: 1000}
+	w := &window{be: logged(realBackend()), demo: demo, timers: map[uintptr]func(){}, nextID: 1000}
 	if demo {
 		w.be = demoBackend
 	}
@@ -99,6 +104,7 @@ func Run() int {
 		wsOverlappedWindow|wsClipChildren, cwUseDefault, cwUseDefault,
 		uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, w.instance, 0)
 	if w.hwnd == 0 {
+		diag("CreateWindowEx failed: %v", syscall.GetLastError())
 		return 1
 	}
 	w.dpi = int(call(procGetDpiForWindow, w.hwnd))
@@ -116,11 +122,17 @@ func Run() int {
 	w.push(w.welcomePage())
 	call(procShowWindow, w.hwnd, swShowNormal)
 	call(procSetForegroundWindow, w.hwnd)
+	diag("window shown (dpi %d)", w.dpi)
 
 	var m msg
 	for {
 		r := int32(call(procGetMessageW, ptr(&m), 0, 0, 0))
 		if r <= 0 {
+			if r < 0 {
+				diag("GetMessage failed: %v", syscall.GetLastError())
+			} else {
+				diag("message loop ended (WM_QUIT %d)", m.WParam)
+			}
 			break
 		}
 		if call(procIsDialogMessageW, w.hwnd, ptr(&m)) != 0 { // Tab, arrows, Space
@@ -324,6 +336,7 @@ func (w *window) sizeChildren() {
 // --- messages -----------------------------------------------------------
 
 func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
+	defer recoverCrash(m)
 	w := app
 	if w != nil && hwnd == w.hwnd && w.hwnd != 0 {
 		if r, ok := w.mainProc(m, wp, lp); ok {
@@ -380,6 +393,7 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case wmClose:
+		diag("close asked (running %v)", w.running)
 		if w.running {
 			messageBox(w.hwnd, "WheelHouse", "WheelHouse is writing to the iPod: wait until it is done.", mbIconWarning)
 			return 0, true
@@ -387,6 +401,7 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		call(procDestroyWindow, w.hwnd)
 		return 0, true
 	case wmDestroy:
+		diag("window destroyed")
 		call(procPostQuitMessage, 0)
 		return 0, true
 	case wmMouseWheel: // over the top bar, or nothing focused: scroll the page

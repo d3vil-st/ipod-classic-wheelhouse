@@ -5,9 +5,12 @@
 package device
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // TestAttachedOnBusSysfs: the iPods from a sysfs tree as this host had
@@ -87,4 +90,32 @@ func TestLiveListIPodsMatchesSysfs(t *testing.T) {
 			t.Errorf("%+v not in libusb's list", s)
 		}
 	}
+}
+
+// TestWaitDFUSaysWhyItCantOpen: an iPod in DFU that the bus lists but
+// libusb can't open (here: a port with nothing on it) ends the wait with
+// OpenError after openGrace, not with a silent timeout.
+func TestWaitDFUSaysWhyItCantOpen(t *testing.T) {
+	saved, savedPoll, savedGrace := attachedIPods, waitPoll, openGrace
+	t.Cleanup(func() { attachedIPods, waitPoll, openGrace = saved, savedPoll, savedGrace })
+	waitPoll, openGrace = time.Millisecond, 100*time.Millisecond
+	if ctx, err := NewUSBContext(); err != nil {
+		t.Skip(err)
+	} else {
+		ctx.Close()
+	}
+	ghost := AttachedIPod{Kind: KindClassic, Mode: ModeDFU, Port: "99-9", PID: USBProductDFU}
+	attachedIPods = func() ([]AttachedIPod, bool) { return []AttachedIPod{ghost}, true }
+	start := time.Now()
+	_, err := WaitDFU(time.Minute, &Binding{Kind: KindClassic, Port: "99-9"})
+	if !errors.Is(err, ErrCantOpen) {
+		t.Fatalf("err = %v, want ErrCantOpen", err)
+	}
+	if errors.Is(err, ErrTimedOut) || time.Since(start) > 10*time.Second {
+		t.Fatalf("waited %s for %v", time.Since(start), err)
+	}
+	if !strings.Contains(err.Error(), "setup-usb") {
+		t.Errorf("no advice in %q", err)
+	}
+	t.Log(err)
 }

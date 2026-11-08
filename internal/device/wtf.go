@@ -263,12 +263,13 @@ func WaitWTF(timeout time.Duration, b *Binding) (*Device, uint16, error) {
 		return nil, 0, err
 	}
 	var openErr error // the last failure to open it: it is there, but can't be reached
+	var failingSince time.Time
 	late := func() error {
 		if openErr != nil {
 			return fmt.Errorf("WaitWTF: the iPod is in Apple's recovery loader, but it can't be "+
 				"opened (%v): on Linux, `wheelhouse setup-usb` again (the rule covers the "+
-				"recovery mode since this version) or run as root; on Windows it needs the WinUSB "+
-				"driver, as DFU does", openErr)
+				"recovery mode since this version) or run as root; on Windows, close iTunes and "+
+				"try again (Apple's driver, from iTunes, or WinUSB)", openErr)
 		}
 		return fmt.Errorf("WaitWTF: the iPod didn't come up in Apple's recovery loader "+
 			"(05ac:%04x, %04x, %04x or %04x) within %s", USBProductWTF6G, USBProductWTF2008,
@@ -291,9 +292,18 @@ func WaitWTF(timeout time.Duration, b *Binding) (*Device, uint16, error) {
 		}
 		for _, pid := range pids {
 			dev, err := ctx.OpenAt(USBVendorID, pid, p.Port) // p.Port "" (unknown): the first
+			if err != nil && known {
+				dev, err = openNative(pid, err)
+			}
 			if err != nil {
 				if known {
+					if openErr == nil {
+						failingSince = time.Now()
+					}
 					openErr = err
+					if time.Since(failingSince) > openGrace { // waiting won't help (OpenError)
+						return fail(&OpenError{Mode: ModeWTF, PID: pid, Err: err})
+					}
 				}
 				continue
 			}

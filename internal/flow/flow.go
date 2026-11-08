@@ -818,6 +818,9 @@ func stepEnterDFU(st *state) error {
 	dev.Log = ui.Info
 	st.dev = dev
 	st.inDFU = true
+	if via := dev.Via(); via != "" && via != "libusb" {
+		ui.Info("opened through " + via)
+	}
 	ui.Info("iPod in DFU mode")
 	return nil
 }

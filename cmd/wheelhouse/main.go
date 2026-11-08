@@ -94,8 +94,8 @@ restore options:
                    flashed as from disk mode and the iPod rewrites its boot
                    flash on the next start. Nothing is formatted.
                    iPod classic 2007 (1.1.2) and late 2009 (2.0.4) only;
-                   Linux and macOS; on Windows the recovery mode, like DFU,
-                   needs the WinUSB driver.
+                   On Windows, DFU and the recovery mode go through
+                   Apple's driver (installed with iTunes), else WinUSB.
   --yes            don't ask for confirmation (required without a TTY)
 
 restore on an iPod with video 5.5G (Linux, as root):

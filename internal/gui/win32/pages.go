@@ -745,7 +745,7 @@ func (w *window) confirmRestorePage() *page {
 			"Only the firmware is written: the music and other files on the iPod stay. "+
 			"Connect the iPod normally; one that only shows a blank screen (DFU mode) can be "+
 			"connected as it is, and is restored from DFU through Apple's recovery mode, as "+
-			"iTunes does (that needs the WinUSB driver for the iPod's DFU and recovery modes). "+
+			"iTunes does (through Apple's driver, which iTunes installs). "+
 			"Keep it connected until it is done.",
 		"Restore", func() { w.runFlow("Restoring", nil, w.be.restore) })
 }
@@ -865,6 +865,7 @@ func (pr *progress) mark(i int, state string) {
 }
 
 func (pr *progress) appendLog(text string) {
+	diag("| %s", text)
 	text = winText(text) + "\r\n"
 	n := call(procGetWindowTextLengthW, pr.log.hwnd)
 	sendMessage(pr.log.hwnd, emSetSel, n, n)
@@ -952,6 +953,7 @@ func (pr *progress) Detected(info device.DeviceInfo) { pr.Info("iPod: " + info.S
 
 func (pr *progress) finish(err error) {
 	w, p := pr.w, pr.p
+	diag("flow finished: %v", err)
 	w.running = false
 	w.flows++
 	pr.instructRow().hidden = true

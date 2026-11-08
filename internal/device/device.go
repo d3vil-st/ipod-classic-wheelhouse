@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
@@ -197,10 +198,21 @@ func WaitDFU(timeout time.Duration, b *Binding) (*Device, error) {
 		return lateError("WaitDFU: no iPod in DFU (%04x:%04x) after %s",
 			USBVendorID, USBProductDFU, timeout)
 	}
+	// The iPod there but not opening: a driver or access problem, which
+	// waiting doesn't solve. A moment's grace (on Linux the device's
+	// permissions are set just after it appears), then say so.
+	var openErr error
+	var failingSince time.Time
+	cantOpen := func() error {
+		return &OpenError{Mode: ModeDFU, PID: USBProductDFU, Err: openErr}
+	}
 	for {
 		p, known, err := waitIPod(b, KindClassic, ModeDFU, deadline)
 		if errors.Is(err, ErrNotAttached) {
 			ctx.Close()
+			if openErr != nil {
+				return nil, cantOpen()
+			}
 			return nil, late()
 		}
 		if err != nil {
@@ -211,6 +223,9 @@ func WaitDFU(timeout time.Duration, b *Binding) (*Device, error) {
 		var dev *USBDevice
 		if err == nil {
 			dev, err = ctx.OpenAt(USBVendorID, USBProductDFU, p.Port) // p.Port "" (unknown): the first
+		}
+		if err != nil && known && p.Mode == ModeDFU {
+			dev, err = openNative(USBProductDFU, err)
 		}
 		if err == nil {
 			if cerr := dev.Claim(0); cerr != nil {
@@ -223,8 +238,21 @@ func WaitDFU(timeout time.Duration, b *Binding) (*Device, error) {
 			}
 			return &Device{ctx: ctx, dev: dev, Bound: b}, nil
 		}
+		if known && p.Mode == ModeDFU {
+			if openErr == nil {
+				failingSince = time.Now()
+			}
+			openErr = err
+			if time.Since(failingSince) > openGrace {
+				ctx.Close()
+				return nil, cantOpen()
+			}
+		}
 		if time.Now().After(deadline) {
 			ctx.Close()
+			if openErr != nil {
+				return nil, cantOpen()
+			}
 			return nil, late()
 		}
 		if err := sleep(250 * time.Millisecond); err != nil {
@@ -232,6 +260,70 @@ func WaitDFU(timeout time.Duration, b *Binding) (*Device, error) {
 			return nil, err
 		}
 	}
+}
+
+// errNoNativeDFU: this system opens the iPod through libusb only.
+var errNoNativeDFU = errors.New("no system driver path here")
+
+// openNative is the second way to the iPod (05ac:pid) where libusb
+// couldn't open it (libusbErr): through the system's own driver (Windows:
+// Apple's, which iTunes installs; openNativeDFU). The one-iPod rule holds:
+// the caller has seen exactly one iPod on the bus. Both errors are kept.
+func openNative(pid uint16, libusbErr error) (*USBDevice, error) {
+	dev, err := openNativeDFU(pid)
+	switch {
+	case err == nil:
+		return dev, nil
+	case errors.Is(err, errNoNativeDFU):
+		return nil, libusbErr
+	}
+	return nil, fmt.Errorf("%w; %v", libusbErr, err)
+}
+
+// Via names what the iPod was opened through: "libusb", or the system's
+// driver ("Apple's driver").
+func (d *Device) Via() string {
+	if d == nil {
+		return ""
+	}
+	return d.dev.Via()
+}
+
+// openGrace is how long a wait lets an iPod it sees fail to open before
+// it reports why (OpenError).
+var openGrace = 5 * time.Second
+
+// ErrCantOpen is wrapped by OpenError.
+var ErrCantOpen = errors.New("the iPod can't be opened")
+
+// OpenError: the iPod is on the bus in the mode waited for (Mode, its
+// product ID PID), but this program can't open it (Err): on Windows,
+// neither through Apple's driver nor libusb (another program has it, or
+// no driver it can use); elsewhere, USB access isn't set up for this user.
+type OpenError struct {
+	Mode string
+	PID  uint16
+	Err  error
+}
+
+func (e *OpenError) Unwrap() []error { return []error{ErrCantOpen, e.Err} }
+
+func (e *OpenError) Error() string {
+	what := "DFU mode"
+	if e.Mode == ModeWTF {
+		what = "Apple's recovery mode"
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return fmt.Sprintf("the iPod is in %s, but it can't be opened, through Apple's driver (iTunes') "+
+			"or libusb: close iTunes and anything else using the iPod, then try again; if it still "+
+			"fails, unplug the iPod, plug it back in and put it into %s again (%v)",
+			what, what, e.Err)
+	case "linux":
+		return fmt.Sprintf("the iPod is in %s, but this user can't open it: USB access isn't set up "+
+			"(`wheelhouse setup-usb`, or run as root), then try again (%v)", what, e.Err)
+	}
+	return fmt.Sprintf("the iPod is in %s, but it can't be opened (%v)", what, e.Err)
 }
 
 // Close releases the device and the USB context.

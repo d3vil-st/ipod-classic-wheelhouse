@@ -147,8 +147,9 @@ it is still running). Restore from DFU covers the iPod classic of 2007
 2008 120 GB model (05ac:1245) and the 2.0.5 models (05ac:1250) are refused
 before anything is written. On Linux, if you installed the udev rule
 (`setup-usb`) with an earlier version, install it again: it now covers the
-recovery mode. On Windows the recovery mode, like DFU, needs the WinUSB
-driver. The sequence is wInd3x's `restore`.
+recovery mode. On Windows, DFU and the recovery mode go through Apple's own
+driver, which iTunes installs (as Rockbox's mks5lboot does), or through
+libusb where WinUSB has the device. The sequence is wInd3x's `restore`.
 
 Checked on a device (2026-11-08): an iPod classic (late 2009) running
 WheelHouse's custom firmware, put into DFU, restored with `wheelhouse

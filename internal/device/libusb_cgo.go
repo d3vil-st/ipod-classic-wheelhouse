@@ -215,9 +215,28 @@ func (d *USBDevice) Port() string {
 
 // USBDevice is one opened device handle. Implements ControlTransferer.
 type USBDevice struct {
-	handle    *C.libusb_device_handle
-	claimed   int // bit set = interface n claimed
-	ctx       *USBContext
+	handle  *C.libusb_device_handle
+	claimed int // bit set = interface n claimed
+	ctx     *USBContext
+	// alt: the device opened through the system's own driver instead of
+	// libusb (Windows: Apple's, openNativeDFU), for control transfers only.
+	alt altDevice
+}
+
+// altDevice is a device opened without libusb (USBDevice.alt).
+type altDevice interface {
+	Control(bmRequestType, bRequest uint8, wValue, wIndex uint16, data []byte, timeout time.Duration) (int, error)
+	Close() error
+	via() string
+}
+
+// Via names what the device was opened through: "libusb", or the
+// system's driver.
+func (d *USBDevice) Via() string {
+	if d != nil && d.alt != nil {
+		return d.alt.via()
+	}
+	return "libusb"
 }
 
 // OpenVIDPID opens the first device matching (vid, pid). Returns a
@@ -237,6 +256,9 @@ func (c *USBContext) OpenVIDPID(vid, pid uint16) (*USBDevice, error) {
 // are auto-detached if attached — same convention as wInd3x / libusb's
 // SET_AUTO_DETACH_KERNEL_DRIVER.
 func (d *USBDevice) Claim(iface int) error {
+	if d != nil && d.alt != nil {
+		return nil // the system's driver has it
+	}
 	if d == nil || d.handle == nil {
 		return errors.New("USB: device closed")
 	}
@@ -261,6 +283,11 @@ func (d *USBDevice) Location() (bus, address int, ok bool) {
 
 // Close releases any claimed interface and closes the handle.
 func (d *USBDevice) Close() error {
+	if d != nil && d.alt != nil {
+		err := d.alt.Close()
+		d.alt = nil
+		return err
+	}
 	if d == nil || d.handle == nil {
 		return nil
 	}
@@ -282,6 +309,9 @@ func (d *USBDevice) Close() error {
 // of bytes received is returned.
 func (d *USBDevice) Control(bmRequestType, bRequest uint8, wValue, wIndex uint16,
 	data []byte, timeout time.Duration) (int, error) {
+	if d != nil && d.alt != nil {
+		return d.alt.Control(bmRequestType, bRequest, wValue, wIndex, data, timeout)
+	}
 	if d == nil || d.handle == nil {
 		return 0, &ControlTransferError{Err: errors.New("USB: device closed")}
 	}

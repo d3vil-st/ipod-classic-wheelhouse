@@ -38,6 +38,7 @@ func (d *USBDevice) Port() string   { return "" }
 
 func (d *USBDevice) Claim(int) error { return errNoUSB }
 func (d *USBDevice) Close() error    { return nil }
+func (d *USBDevice) Via() string     { return "" }
 func (d *USBDevice) Location() (int, int, bool) { return 0, 0, false }
 func (d *USBDevice) EnumeratedAgo() (time.Duration, bool) { return 0, false }
 func (d *USBDevice) Control(uint8, uint8, uint16, uint16, []byte, time.Duration) (int, error) {
