@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Flatpak build of wheelhouse's GTK4 + libadwaita GUI (make flatpak).
+# The GNOME runtime provides GTK and libadwaita (the GUI needs libadwaita
+# >= 1.6: GNOME 47 or newer). Builds from the working tree,
+# including the recipes embedded under assets/payloads/recipes.
+#
+# Local builds fetch Go modules over the network (build-args below);
+# Flathub would need them vendored instead.
+id: io.github.d3vil_st.wheelhouse
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
+command: wheelhouse
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The iPod over USB (DFU 05ac:1223, disk mode 05ac:1261) and its SCSI node
+  # for reading device details. Access still follows the host's device
+  # permissions (systemd uaccess; see `wheelhouse setup-usb` outside Flatpak).
+  - --device=all
+  # Apple's firmware is downloaded at install time.
+  - --share=network
+
+modules:
+  - name: libusb
+    config-opts:
+      - --disable-static
+      - --disable-udev
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+    sources:
+      - type: archive
+        url: https://github.com/libusb/libusb/releases/download/v1.0.29/libusb-1.0.29.tar.bz2
+        sha256: 5977fc950f8d1395ccea9bd48c06b3f808fd3c2c961b44b0c2e6e29fc3a70a85
+
+  - name: wheelhouse
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/golang/bin
+      env:
+        GOTOOLCHAIN: local
+        # -modcacherw: Go writes its module cache read-only, which
+        # flatpak-builder can't clean up afterwards.
+        GOFLAGS: -buildvcs=false -trimpath -modcacherw
+        GOPATH: /run/build/wheelhouse/.go
+        # The build cache lives in flatpak-builder's ccache dir (--ccache),
+        # which persists between builds; a build from scratch takes about
+        # a minute anyway.
+        GOCACHE: /run/ccache/go-build
+      build-args:
+        - --share=network
+    # The version is the git tag (scripts/version.sh; in CI, from .version):
+    # in the binary and as the metainfo's newest release.
+    build-commands:
+      - go build -tags gtk -ldflags "-X github.com/d3vil-st/ipod-classic-wheelhouse/internal/version.Version=$(sh scripts/version.sh)" -o wheelhouse ./cmd/wheelhouse
+      - install -Dm755 wheelhouse /app/bin/wheelhouse
+      - install -Dm644 packaging/linux/io.github.d3vil_st.wheelhouse.desktop
+        /app/share/applications/io.github.d3vil_st.wheelhouse.desktop
+      - install -Dm644 packaging/linux/io.github.d3vil_st.wheelhouse.metainfo.xml
+        /app/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml
+      - sh scripts/stamp-metainfo.sh /app/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml
+        "$(sh scripts/version.sh)"
+      - install -Dm644 internal/gui/gtk/icons/wheelhouse.svg
+        /app/share/icons/hicolor/scalable/apps/io.github.d3vil_st.wheelhouse.svg
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - wheelhouse
+          - .flatpak-builder
+          - build-flatpak
+          - dist

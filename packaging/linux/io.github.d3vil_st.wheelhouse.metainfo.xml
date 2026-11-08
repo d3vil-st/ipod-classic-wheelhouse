@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.d3vil_st.wheelhouse</id>
+  <name>wheelhouse</name>
+  <summary>Install custom firmware on an iPod Classic</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.d3vil_st">
+    <name>Ilya Kargapolov</name>
+  </developer>
+  <description>
+    <p>
+      wheelhouse takes a stock iPod Classic to custom firmware in a few guided
+      steps: it reads the iPod's model, lets you choose what to install
+      (Bluetooth audio, FLAC playback, Album Year, the click-wheel clicker and
+      more), and flashes it over USB.
+    </p>
+    <p>
+      Every step is checked against device-tested hashes, and Restore puts
+      Apple's firmware back at any time.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.d3vil_st.wheelhouse.desktop</launchable>
+  <url type="homepage">https://github.com/d3vil-st/ipod-classic-wheelhouse</url>
+  <url type="bugtracker">https://github.com/d3vil-st/ipod-classic-wheelhouse/issues</url>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-11-07">
+      <description><p>First packaged build.</p></description>
+    </release>
+  </releases>
+</component>

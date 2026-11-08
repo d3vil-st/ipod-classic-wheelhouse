@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package bundle
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestManifestPresetsAreValid(t *testing.T) {
+	m := Features()
+	for fw, features := range m.Presets[DefaultProfile] {
+		if err := m.Check(fw, features, nil); err != nil {
+			t.Errorf("full on %s: %v", fw, err)
+		}
+		// full is everything the firmware has, but for the alternatives
+		// a group or an exclusion rules out.
+		if len(features) < len(m.Choosable(fw))-2 {
+			t.Errorf("full on %s has only %v", fw, features)
+		}
+	}
+}
+
+func TestResolve(t *testing.T) {
+	m := Features()
+	for _, c := range []struct{ fw, spec, want string }{
+		// Every install carries sysinfo (AlwaysOn).
+		{"2.0.4", "", "albumyear+ble+clicker+clock24+flac+sysinfo"},
+		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo"},
+		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
+		{"1.1.2", "full", "albumyear+bt+clicker+flac+lba48+sysinfo"},
+		{"2.0.4", "flac+bt+clicker", "bt+clicker+flac+sysinfo"},
+		{"2.0.4", "clicker+clicker+sysinfo", "clicker+sysinfo"},
+		{"2.0.4", "core", "sysinfo"},
+		{"2.0.4", "bt+demo", "bt+sysinfo+demo"},
+		{"2.0.4", "lab-build", "lab-build"}, // not features: a dev name, as is
+		// The 5.5G's 1.3 (bluewheel's 1.3 port): Bluetooth, Clicker, sysinfo;
+		// full = bt+clicker since bluewheel v0.2.0.
+		{"1.3", "", "bt+clicker+sysinfo"},
+		{"1.3", "full", "bt+clicker+sysinfo"},
+		{"1.3", "clicker", "clicker+sysinfo"},
+		{"1.3", "bt", "bt+sysinfo"},
+		{"1.3", "bt+demo", "bt+sysinfo+demo"},
+		{"1.3", "core", "sysinfo"},
+	} {
+		got, err := m.Resolve(c.fw, c.spec)
+		if err != nil || got != c.want {
+			t.Errorf("Resolve(%s, %q) = %q, %v; want %q", c.fw, c.spec, got, err, c.want)
+		}
+	}
+	for _, c := range []struct{ fw, spec, want string }{
+		{"2.0.4", "bt+ble", "one of"},
+		{"2.0.4", "bt+resampler", "comes with"},
+		{"2.0.4", "flac+demo", "needs one of"},
+		{"1.1.2", "clock24", "not available"},
+		{"2.0.4", "lba48", "not available"},
+		{"1.3", "ble", "not available"},
+		{"1.3", "flac", "not available"},
+		{"1.3", "clicker+demo", "needs one of"},
+	} {
+		if _, err := m.Resolve(c.fw, c.spec); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("Resolve(%s, %q) error = %v; want %q", c.fw, c.spec, err, c.want)
+		}
+	}
+	features, variants := m.Split("bt+flac+demo")
+	if !slices.Equal(features, []string{"bt", "flac"}) || !slices.Equal(variants, []string{"demo"}) {
+		t.Errorf("Split = %v %v", features, variants)
+	}
+}
+
+func TestLoadEmbeddedResolvesNames(t *testing.T) {
+	withEmbedded(t, fstest.MapFS{"2.0.4/bt+clicker+sysinfo/recipe.json": {Data: []byte("{}")}})
+	if !Embedded("2.0.4", "clicker+bt") {
+		t.Fatal("clicker+bt is the bt+clicker recipe")
+	}
+	if Embedded("2.0.4", "bt") || Embedded("2.0.4", "bt+ble") {
+		t.Fatal("found a recipe that isn't there")
+	}
+}
+
+// TestProfileBits: the bitmask in sysinfo's Bluewheel key decodes to the
+// build's name with bluewheel's bits (features.json), and every recipe name
+// wheelhouse can install round-trips.
+func TestProfileBits(t *testing.T) {
+	m := Features()
+	for _, c := range []struct {
+		mask uint64
+		want string
+	}{
+		{0x100, "sysinfo"},
+		{0x110, "clicker+sysinfo"},
+		{0x111, "bt+clicker+sysinfo"},
+		{0x113e, "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
+		{0x19d, "albumyear+bt+clicker+flac+lba48+sysinfo"},
+		{0x1d01, "bt+sysinfo+debug+btlog+demo"},
+		{0x700, "sysinfo+high+debug"},
+		{0, "core"},
+		// A newer bluewheel's bit: a name no recipe has, never "".
+		{0x110 | 1<<20, "clicker+sysinfo+bit20"},
+		{1 << 30, "core+bit30"},
+	} {
+		if got := m.DecodeProfile(c.mask); got != c.want {
+			t.Errorf("DecodeProfile(%#x) = %q; want %q", c.mask, got, c.want)
+		}
+	}
+	for _, fw := range []string{"2.0.4", "1.1.2", "1.3"} {
+		for _, spec := range []string{"", "core", "clicker", "bt+demo", "flac+albumyear"} {
+			name, err := m.Resolve(fw, spec)
+			if err != nil {
+				continue // not on this firmware
+			}
+			mask, ok := m.ProfileMask(name)
+			if !ok || m.DecodeProfile(mask) != name {
+				t.Errorf("%s: %q -> %#x, %v -> %q", fw, name, mask, ok, m.DecodeProfile(mask))
+			}
+		}
+	}
+	if _, ok := m.ProfileMask("clicker+lab"); ok {
+		t.Error("a name part with no bit has a mask")
+	}
+	// The bits are bluewheel's contract (append-only): these never change.
+	for name, bit := range map[string]int{"bt": 0, "ble": 1, "flac": 2, "albumyear": 3,
+		"clicker": 4, "clock24": 5, "resampler": 6, "lba48": 7, "sysinfo": 8} {
+		if f, ok := m.Feature(name); !ok || f.Bit != bit {
+			t.Errorf("%s: bit %d, want %d", name, f.Bit, bit)
+		}
+	}
+	if m.Variants["demo"].Bit != 12 || m.Flags["high"].Bit != 9 || m.Flags["debug"].Bit != 10 ||
+		m.Flags["btlog"].Bit != 11 {
+		t.Errorf("variant / flag bits: %+v %+v", m.Variants, m.Flags)
+	}
+}
+
+func TestManifestBitsMustBeDistinct(t *testing.T) {
+	m := Manifest{Features: []Feature{{Name: "a", Bit: 1}, {Name: "b", Bit: 1}}}
+	if err := m.checkBits(); err == nil {
+		t.Fatal("two features on one bit")
+	}
+	m = Manifest{Features: []Feature{{Name: "a", Bit: 0}}, Flags: map[string]Flag{"x": {Bit: 31}}}
+	if err := m.checkBits(); err == nil {
+		t.Fatal("bit 31: the firmware writes the mask signed")
+	}
+}

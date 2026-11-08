@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=wheelhouse
+GenericName=iPod firmware installer
+Comment=Install custom firmware on an iPod Classic
+Exec=wheelhouse
+Icon=io.github.d3vil_st.wheelhouse
+Terminal=false
+Categories=Utility;
+Keywords=iPod;classic;firmware;Bluetooth;FLAC;
+StartupNotify=true

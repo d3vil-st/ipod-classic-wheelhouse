@@ -1,0 +1,550 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//go:build gtk
+
+// Package ui is the GUI's binding to GTK 4 and libadwaita: only the calls
+// it makes, straight through cgo. A general binding (gotk4) compiles all
+// of GTK and takes about half an hour to build from scratch; this takes
+// seconds, so the Flatpak, the snap and CI need no cache.
+//
+// Names follow the C API's, as gotk4 spells them (adw.NewActionRow is
+// NewActionRow, gtk_widget_set_visible is (*Widget).SetVisible). Widgets
+// are owned by GTK (by their parent once added): the Go values are plain
+// pointers, never freed from Go.
+//
+// Call it from the GTK main thread only; IdleAdd hands work over from
+// other goroutines.
+package ui
+
+/*
+#cgo pkg-config: gtk4 libadwaita-1
+#include <stdlib.h>
+#include <adwaita.h>
+
+extern void goSignal(gpointer, gpointer, guintptr);
+extern gboolean goSignalBool(gpointer, guintptr);
+extern gboolean goSource(guintptr);
+
+static void tSignal2(gpointer a, gpointer d) { goSignal(a, NULL, (guintptr)d); }
+static void tSignal3(gpointer a, gpointer b, gpointer d) { goSignal(a, b, (guintptr)d); }
+static gboolean tSignalBool(gpointer a, gpointer d) { return goSignalBool(a, (guintptr)d); }
+static gboolean tSource(gpointer d) { return goSource((guintptr)d); }
+
+static void connect(gpointer o, const char *s, int args, guintptr h) {
+	GCallback cb = args == 3 ? G_CALLBACK(tSignal3) : G_CALLBACK(tSignal2);
+	g_signal_connect_data(o, s, cb, (gpointer)h, NULL, 0);
+}
+static void connectBool(gpointer o, const char *s, guintptr h) {
+	g_signal_connect_data(o, s, G_CALLBACK(tSignalBool), (gpointer)h, NULL, 0);
+}
+static void idleAdd(guintptr h) { g_idle_add(tSource, (gpointer)h); }
+static void timeoutSecondsAdd(guint s, guintptr h) { g_timeout_add_seconds(s, tSource, (gpointer)h); }
+
+static gboolean isButton(gpointer p) { return GTK_IS_BUTTON(p); }
+*/
+import "C"
+
+import (
+	"runtime/cgo"
+	"unsafe"
+)
+
+// --- objects, signals, the main loop -------------------------------------
+
+// Object is a GObject.
+type Object struct{ p unsafe.Pointer }
+
+func (o *Object) ptr() C.gpointer { return C.gpointer(o.p) }
+
+// connect: f is func(), func(*Variant) (3-argument signals: a GAction's
+// "activate") or, with ret, func() bool.
+func (o *Object) connect(signal string, args int, f any) {
+	s := C.CString(signal)
+	defer C.free(unsafe.Pointer(s))
+	C.connect(o.ptr(), s, C.int(args), C.guintptr(cgo.NewHandle(f)))
+}
+
+// NotifyProperty runs f when the property changes ("notify::<name>").
+func (o *Object) NotifyProperty(name string, f func()) { o.connect("notify::"+name, 3, f) }
+
+//export goSignal
+func goSignal(self, arg C.gpointer, h C.guintptr) {
+	switch f := cgo.Handle(h).Value().(type) {
+	case func():
+		f()
+	case func(*Variant):
+		f(&Variant{Object{unsafe.Pointer(arg)}})
+	}
+}
+
+//export goSignalBool
+func goSignalBool(self C.gpointer, h C.guintptr) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func() bool)())
+}
+
+//export goSource
+func goSource(h C.guintptr) C.gboolean {
+	handle := cgo.Handle(h)
+	if handle.Value().(func() bool)() {
+		return 1
+	}
+	handle.Delete()
+	return 0
+}
+
+// IdleAdd runs f once on the main loop; safe from any goroutine.
+func IdleAdd(f func()) {
+	C.idleAdd(C.guintptr(cgo.NewHandle(func() bool { f(); return false })))
+}
+
+// TimeoutSecondsAdd runs f every s seconds while it returns true.
+func TimeoutSecondsAdd(s uint, f func() bool) {
+	C.timeoutSecondsAdd(C.guint(s), C.guintptr(cgo.NewHandle(f)))
+}
+
+// MarkupEscapeText makes text safe where markup is expected.
+func MarkupEscapeText(text string) string {
+	c := C.CString(text)
+	defer C.free(unsafe.Pointer(c))
+	e := C.g_markup_escape_text(c, -1)
+	defer C.g_free(C.gpointer(e))
+	return C.GoString(e)
+}
+
+// Variant is a GVariant (an action's parameter; unused here).
+type Variant struct{ Object }
+
+func gbool(b bool) C.gboolean {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// cstr runs f with s as a C string.
+func cstr(s string, f func(*C.char)) {
+	c := C.CString(s)
+	defer C.free(unsafe.Pointer(c))
+	f(c)
+}
+
+// --- widgets --------------------------------------------------------------
+
+// Widget is a GtkWidget; every widget type embeds it.
+type Widget struct{ Object }
+
+// Widgetter is any widget.
+type Widgetter interface{ base() *Widget }
+
+func (w *Widget) base() *Widget { return w }
+
+// BaseWidget is the GtkWidget of any widget.
+func BaseWidget(w Widgetter) *Widget { return w.base() }
+
+func (w *Widget) w() *C.GtkWidget { return (*C.GtkWidget)(w.p) }
+
+func wid(w Widgetter) *C.GtkWidget {
+	if w == nil {
+		return nil
+	}
+	return w.base().w()
+}
+
+func widget(p *C.GtkWidget) Widget { return Widget{Object{unsafe.Pointer(p)}} }
+
+func (w *Widget) SetVisible(v bool)   { C.gtk_widget_set_visible(w.w(), gbool(v)) }
+func (w *Widget) Visible() bool       { return C.gtk_widget_get_visible(w.w()) != 0 }
+func (w *Widget) SetSensitive(v bool) { C.gtk_widget_set_sensitive(w.w(), gbool(v)) }
+func (w *Widget) Sensitive() bool     { return C.gtk_widget_get_sensitive(w.w()) != 0 }
+func (w *Widget) SetHExpand(v bool)   { C.gtk_widget_set_hexpand(w.w(), gbool(v)) }
+func (w *Widget) SetVExpand(v bool)   { C.gtk_widget_set_vexpand(w.w(), gbool(v)) }
+func (w *Widget) SetHAlign(a Align)   { C.gtk_widget_set_halign(w.w(), C.GtkAlign(a)) }
+func (w *Widget) SetVAlign(a Align)   { C.gtk_widget_set_valign(w.w(), C.GtkAlign(a)) }
+func (w *Widget) SetMarginTop(m int)  { C.gtk_widget_set_margin_top(w.w(), C.int(m)) }
+func (w *Widget) SetMarginBottom(m int) {
+	C.gtk_widget_set_margin_bottom(w.w(), C.int(m))
+}
+func (w *Widget) SetMarginStart(m int) { C.gtk_widget_set_margin_start(w.w(), C.int(m)) }
+func (w *Widget) SetMarginEnd(m int)   { C.gtk_widget_set_margin_end(w.w(), C.int(m)) }
+func (w *Widget) SetSizeRequest(x, y int) {
+	C.gtk_widget_set_size_request(w.w(), C.int(x), C.int(y))
+}
+func (w *Widget) SetOpacity(o float64) { C.gtk_widget_set_opacity(w.w(), C.double(o)) }
+func (w *Widget) AddCSSClass(c string) {
+	cstr(c, func(s *C.char) { C.gtk_widget_add_css_class(w.w(), s) })
+}
+func (w *Widget) RemoveCSSClass(c string) {
+	cstr(c, func(s *C.char) { C.gtk_widget_remove_css_class(w.w(), s) })
+}
+func (w *Widget) SetTooltipText(t string) {
+	cstr(t, func(s *C.char) { C.gtk_widget_set_tooltip_text(w.w(), s) })
+}
+func (w *Widget) Activate() bool { return C.gtk_widget_activate(w.w()) != 0 }
+
+// FirstChild and NextSibling walk the widget tree (nil at the end).
+func (w *Widget) FirstChild() *Widget { return orNil(C.gtk_widget_get_first_child(w.w())) }
+func (w *Widget) NextSibling() *Widget {
+	return orNil(C.gtk_widget_get_next_sibling(w.w()))
+}
+
+func orNil(p *C.GtkWidget) *Widget {
+	if p == nil {
+		return nil
+	}
+	w := widget(p)
+	return &w
+}
+
+// AsButton is the widget as a button, if it is one.
+func (w *Widget) AsButton() (*Button, bool) {
+	if C.isButton(w.ptr()) == 0 {
+		return nil, false
+	}
+	return &Button{*w}, true
+}
+
+// Clipboard is the widget's display's clipboard.
+func (w *Widget) Clipboard() *Clipboard {
+	return &Clipboard{Object{unsafe.Pointer(C.gtk_widget_get_clipboard(w.w()))}}
+}
+
+// Clipboard is a GdkClipboard.
+type Clipboard struct{ Object }
+
+func (c *Clipboard) SetText(t string) {
+	cstr(t, func(s *C.char) { C.gdk_clipboard_set_text((*C.GdkClipboard)(c.p), s) })
+}
+
+// Align is GtkAlign.
+type Align int
+
+const (
+	AlignFill   Align = C.GTK_ALIGN_FILL
+	AlignStart  Align = C.GTK_ALIGN_START
+	AlignEnd    Align = C.GTK_ALIGN_END
+	AlignCenter Align = C.GTK_ALIGN_CENTER
+)
+
+// Orientation is GtkOrientation.
+type Orientation int
+
+const (
+	OrientationHorizontal Orientation = C.GTK_ORIENTATION_HORIZONTAL
+	OrientationVertical   Orientation = C.GTK_ORIENTATION_VERTICAL
+)
+
+// --- containers -------------------------------------------------------------
+
+type Box struct{ Widget }
+
+func NewBox(o Orientation, spacing int) *Box {
+	return &Box{widget(C.gtk_box_new(C.GtkOrientation(o), C.int(spacing)))}
+}
+func (b *Box) Append(c Widgetter) { C.gtk_box_append((*C.GtkBox)(b.p), wid(c)) }
+func (b *Box) Remove(c Widgetter) { C.gtk_box_remove((*C.GtkBox)(b.p), wid(c)) }
+func (b *Box) SetHomogeneous(v bool) {
+	C.gtk_box_set_homogeneous((*C.GtkBox)(b.p), gbool(v))
+}
+
+type ScrolledWindow struct{ Widget }
+
+// PolicyType is GtkPolicyType.
+type PolicyType int
+
+const (
+	PolicyAlways    PolicyType = C.GTK_POLICY_ALWAYS
+	PolicyAutomatic PolicyType = C.GTK_POLICY_AUTOMATIC
+	PolicyNever     PolicyType = C.GTK_POLICY_NEVER
+)
+
+func NewScrolledWindow() *ScrolledWindow {
+	return &ScrolledWindow{widget(C.gtk_scrolled_window_new())}
+}
+func (s *ScrolledWindow) sw() *C.GtkScrolledWindow { return (*C.GtkScrolledWindow)(s.p) }
+func (s *ScrolledWindow) SetPolicy(h, v PolicyType) {
+	C.gtk_scrolled_window_set_policy(s.sw(), C.GtkPolicyType(h), C.GtkPolicyType(v))
+}
+func (s *ScrolledWindow) SetChild(c Widgetter) { C.gtk_scrolled_window_set_child(s.sw(), wid(c)) }
+func (s *ScrolledWindow) SetMinContentHeight(h int) {
+	C.gtk_scrolled_window_set_min_content_height(s.sw(), C.int(h))
+}
+
+type Stack struct{ Widget }
+
+func NewStack() *Stack { return &Stack{widget(C.gtk_stack_new())} }
+func (s *Stack) AddNamed(c Widgetter, name string) {
+	cstr(name, func(n *C.char) { C.gtk_stack_add_named((*C.GtkStack)(s.p), wid(c), n) })
+}
+func (s *Stack) SetVisibleChildName(name string) {
+	cstr(name, func(n *C.char) { C.gtk_stack_set_visible_child_name((*C.GtkStack)(s.p), n) })
+}
+
+type Expander struct{ Widget }
+
+func NewExpander(label string) *Expander {
+	var p *C.GtkWidget
+	cstr(label, func(l *C.char) { p = C.gtk_expander_new(l) })
+	return &Expander{widget(p)}
+}
+func (e *Expander) SetChild(c Widgetter) { C.gtk_expander_set_child((*C.GtkExpander)(e.p), wid(c)) }
+
+// --- labels and text --------------------------------------------------------
+
+type Label struct{ Widget }
+
+func NewLabel(text string) *Label {
+	var p *C.GtkWidget
+	cstr(text, func(t *C.char) { p = C.gtk_label_new(t) })
+	return &Label{widget(p)}
+}
+func (l *Label) l() *C.GtkLabel { return (*C.GtkLabel)(l.p) }
+func (l *Label) SetText(t string) {
+	cstr(t, func(s *C.char) { C.gtk_label_set_text(l.l(), s) })
+}
+func (l *Label) Text() string        { return C.GoString(C.gtk_label_get_text(l.l())) }
+func (l *Label) SetWrap(v bool)      { C.gtk_label_set_wrap(l.l(), gbool(v)) }
+func (l *Label) SetXAlign(x float32) { C.gtk_label_set_xalign(l.l(), C.float(x)) }
+func (l *Label) SetSelectable(v bool) {
+	C.gtk_label_set_selectable(l.l(), gbool(v))
+}
+func (l *Label) SetWrapMode(m WrapMode) {
+	C.gtk_label_set_wrap_mode(l.l(), C.PangoWrapMode(m))
+}
+
+// WrapMode is PangoWrapMode (TextView.SetWrapMode maps it to GtkWrapMode).
+type WrapMode int
+
+const (
+	WrapChar     WrapMode = C.PANGO_WRAP_CHAR
+	WrapWord     WrapMode = C.PANGO_WRAP_WORD
+	WrapWordChar WrapMode = C.PANGO_WRAP_WORD_CHAR
+)
+
+type TextView struct{ Widget }
+
+func NewTextView() *TextView            { return &TextView{widget(C.gtk_text_view_new())} }
+func (t *TextView) tv() *C.GtkTextView  { return (*C.GtkTextView)(t.p) }
+func (t *TextView) SetEditable(v bool)  { C.gtk_text_view_set_editable(t.tv(), gbool(v)) }
+func (t *TextView) SetMonospace(v bool) { C.gtk_text_view_set_monospace(t.tv(), gbool(v)) }
+
+// SetWrapMode takes the labels' wrap modes, as GTK's equivalents.
+func (t *TextView) SetWrapMode(m WrapMode) {
+	gm := C.GTK_WRAP_WORD_CHAR
+	switch m {
+	case WrapChar:
+		gm = C.GTK_WRAP_CHAR
+	case WrapWord:
+		gm = C.GTK_WRAP_WORD
+	}
+	C.gtk_text_view_set_wrap_mode(t.tv(), C.GtkWrapMode(gm))
+}
+func (t *TextView) Buffer() *TextBuffer {
+	return &TextBuffer{Object{unsafe.Pointer(C.gtk_text_view_get_buffer(t.tv()))}}
+}
+
+type TextBuffer struct{ Object }
+
+// TextIter is a position in a buffer.
+type TextIter struct{ it C.GtkTextIter }
+
+func (b *TextBuffer) EndIter() *TextIter {
+	var i TextIter
+	C.gtk_text_buffer_get_end_iter((*C.GtkTextBuffer)(b.p), &i.it)
+	return &i
+}
+func (b *TextBuffer) Insert(at *TextIter, text string) {
+	cstr(text, func(t *C.char) { C.gtk_text_buffer_insert((*C.GtkTextBuffer)(b.p), &at.it, t, -1) })
+}
+
+// --- buttons and such ---------------------------------------------------
+
+type Button struct{ Widget }
+
+func NewButtonWithLabel(label string) *Button {
+	var p *C.GtkWidget
+	cstr(label, func(l *C.char) { p = C.gtk_button_new_with_label(l) })
+	return &Button{widget(p)}
+}
+func (b *Button) ConnectClicked(f func()) { b.connect("clicked", 2, f) }
+func (b *Button) SetLabel(l string) {
+	cstr(l, func(s *C.char) { C.gtk_button_set_label((*C.GtkButton)(b.p), s) })
+}
+func (b *Button) Label() string { return C.GoString(C.gtk_button_get_label((*C.GtkButton)(b.p))) }
+
+type CheckButton struct{ Widget }
+
+func NewCheckButton() *CheckButton           { return &CheckButton{widget(C.gtk_check_button_new())} }
+func (c *CheckButton) cb() *C.GtkCheckButton { return (*C.GtkCheckButton)(c.p) }
+func (c *CheckButton) SetGroup(g *CheckButton) {
+	C.gtk_check_button_set_group(c.cb(), g.cb())
+}
+func (c *CheckButton) SetActive(v bool)        { C.gtk_check_button_set_active(c.cb(), gbool(v)) }
+func (c *CheckButton) Active() bool            { return C.gtk_check_button_get_active(c.cb()) != 0 }
+func (c *CheckButton) ConnectToggled(f func()) { c.connect("toggled", 2, f) }
+
+type Switch struct{ Widget }
+
+func NewSwitch() *Switch           { return &Switch{widget(C.gtk_switch_new())} }
+func (s *Switch) SetActive(v bool) { C.gtk_switch_set_active((*C.GtkSwitch)(s.p), gbool(v)) }
+func (s *Switch) Active() bool     { return C.gtk_switch_get_active((*C.GtkSwitch)(s.p)) != 0 }
+
+type MenuButton struct{ Widget }
+
+func NewMenuButton() *MenuButton { return &MenuButton{widget(C.gtk_menu_button_new())} }
+func (m *MenuButton) SetIconName(n string) {
+	cstr(n, func(s *C.char) { C.gtk_menu_button_set_icon_name((*C.GtkMenuButton)(m.p), s) })
+}
+func (m *MenuButton) SetMenuModel(menu *Menu) {
+	C.gtk_menu_button_set_menu_model((*C.GtkMenuButton)(m.p), (*C.GMenuModel)(menu.p))
+}
+
+type Image struct{ Widget }
+
+func NewImageFromIconName(name string) *Image {
+	var p *C.GtkWidget
+	cstr(name, func(n *C.char) { p = C.gtk_image_new_from_icon_name(n) })
+	return &Image{widget(p)}
+}
+func (i *Image) SetPixelSize(s int) { C.gtk_image_set_pixel_size((*C.GtkImage)(i.p), C.int(s)) }
+
+type ProgressBar struct{ Widget }
+
+func NewProgressBar() *ProgressBar           { return &ProgressBar{widget(C.gtk_progress_bar_new())} }
+func (b *ProgressBar) pb() *C.GtkProgressBar { return (*C.GtkProgressBar)(b.p) }
+func (b *ProgressBar) SetFraction(f float64) {
+	C.gtk_progress_bar_set_fraction(b.pb(), C.double(f))
+}
+func (b *ProgressBar) SetText(t string) {
+	cstr(t, func(s *C.char) { C.gtk_progress_bar_set_text(b.pb(), s) })
+}
+func (b *ProgressBar) SetShowText(v bool) { C.gtk_progress_bar_set_show_text(b.pb(), gbool(v)) }
+
+// --- windows, the application, actions ----------------------------------
+
+type Window struct{ Widget }
+
+func (w *Window) win() *C.GtkWindow { return (*C.GtkWindow)(w.p) }
+func (w *Window) SetTitle(t string) {
+	cstr(t, func(s *C.char) { C.gtk_window_set_title(w.win(), s) })
+}
+func (w *Window) SetDefaultSize(x, y int) {
+	C.gtk_window_set_default_size(w.win(), C.int(x), C.int(y))
+}
+func (w *Window) Present() { C.gtk_window_present(w.win()) }
+
+// ConnectCloseRequest: f returns true to keep the window open.
+func (w *Window) ConnectCloseRequest(f func() bool) {
+	cstr("close-request", func(s *C.char) {
+		C.connectBool(w.ptr(), s, C.guintptr(cgo.NewHandle(f)))
+	})
+}
+
+// AddAction adds an action as "win.<name>".
+func (w *Window) AddAction(a *SimpleAction) {
+	C.g_action_map_add_action((*C.GActionMap)(w.p), (*C.GAction)(a.p))
+}
+
+// Application is the window's application.
+func (w *Window) Application() *Application {
+	return &Application{Object{unsafe.Pointer(C.gtk_window_get_application(w.win()))}}
+}
+
+// LaunchURI opens uri in the user's browser (through the portal in a
+// Flatpak or snap).
+func LaunchURI(parent *Window, uri string) {
+	cstr(uri, func(s *C.char) {
+		l := C.gtk_uri_launcher_new(s)
+		C.gtk_uri_launcher_launch(l, parent.win(), nil, nil, nil)
+		C.g_object_unref(C.gpointer(l)) // the launch holds its own reference
+	})
+}
+
+// WindowSetDefaultIconName sets the icon of windows without their own.
+func WindowSetDefaultIconName(name string) {
+	cstr(name, func(s *C.char) { C.gtk_window_set_default_icon_name(s) })
+}
+
+// Application is an AdwApplication (also its GtkApplication and
+// GApplication).
+type Application struct{ Object }
+
+// ApplicationFlags is GApplicationFlags.
+type ApplicationFlags int
+
+const ApplicationFlagsNone ApplicationFlags = C.G_APPLICATION_DEFAULT_FLAGS
+
+func NewApplication(id string, flags ApplicationFlags) *Application {
+	var p *C.AdwApplication
+	cstr(id, func(s *C.char) { p = C.adw_application_new(s, C.GApplicationFlags(flags)) })
+	return &Application{Object{unsafe.Pointer(p)}}
+}
+func (a *Application) ConnectActivate(f func()) { a.connect("activate", 2, f) }
+func (a *Application) ConnectShutdown(f func()) { a.connect("shutdown", 2, f) }
+func (a *Application) Quit()                    { C.g_application_quit((*C.GApplication)(a.p)) }
+
+// ActiveWindow is the application's focused window, or nil.
+func (a *Application) ActiveWindow() *Window {
+	p := C.gtk_application_get_active_window((*C.GtkApplication)(a.p))
+	if p == nil {
+		return nil
+	}
+	return &Window{Widget{Object{unsafe.Pointer(p)}}}
+}
+
+// Run runs the main loop with args (argv[0] first).
+func (a *Application) Run(args []string) int {
+	argv := make([]*C.char, len(args)+1)
+	for i, s := range args {
+		argv[i] = C.CString(s)
+		defer C.free(unsafe.Pointer(argv[i]))
+	}
+	return int(C.g_application_run((*C.GApplication)(a.p), C.int(len(args)), &argv[0]))
+}
+
+type SimpleAction struct{ Object }
+
+// NewSimpleAction makes a parameterless action (the type is always nil
+// here).
+func NewSimpleAction(name string, _ *Variant) *SimpleAction {
+	var p *C.GSimpleAction
+	cstr(name, func(s *C.char) { p = C.g_simple_action_new(s, nil) })
+	return &SimpleAction{Object{unsafe.Pointer(p)}}
+}
+func (a *SimpleAction) ConnectActivate(f func(*Variant)) { a.connect("activate", 3, f) }
+
+// Menu is a GMenu.
+type Menu struct{ Object }
+
+func NewMenu() *Menu { return &Menu{Object{unsafe.Pointer(C.g_menu_new())}} }
+func (m *Menu) Append(label, action string) {
+	cstr(label, func(l *C.char) {
+		cstr(action, func(a *C.char) { C.g_menu_append((*C.GMenu)(m.p), l, a) })
+	})
+}
+
+// --- icons ----------------------------------------------------------------
+
+type Display struct{ Object }
+
+func DisplayGetDefault() *Display {
+	return &Display{Object{unsafe.Pointer(C.gdk_display_get_default())}}
+}
+
+type IconTheme struct{ Object }
+
+func IconThemeGetForDisplay(d *Display) *IconTheme {
+	return &IconTheme{Object{unsafe.Pointer(C.gtk_icon_theme_get_for_display((*C.GdkDisplay)(d.p)))}}
+}
+func (t *IconTheme) AddSearchPath(path string) {
+	cstr(path, func(s *C.char) { C.gtk_icon_theme_add_search_path((*C.GtkIconTheme)(t.p), s) })
+}
+func (t *IconTheme) HasIcon(name string) bool {
+	var r C.gboolean
+	cstr(name, func(s *C.char) { r = C.gtk_icon_theme_has_icon((*C.GtkIconTheme)(t.p), s) })
+	return r != 0
+}
+
+// License is GtkLicense.
+type License int
+
+const LicenseGPL30_Only License = C.GTK_LICENSE_GPL_3_0_ONLY

@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# One GitHub release per new v* tag, with every platform's builds:
+#   - wheelhouse-<tag>-linux-x86_64.tar.gz     (GTK GUI + CLI)  from ci.yml
+#   - wheelhouse-<tag>-windows-x64.exe         (the app)        from ci.yml
+#   - wheelhouse-cli-<tag>-windows-x64.exe     (the CLI)        from ci.yml
+#   - wheelhouse-<tag>-x86_64.flatpak and the .snap             from packages.yml
+#   - wheelhouse-<tag>-macos-<arch>.dmg        (the app)        from macos.yml
+#
+# The three workflows run on v* tags, and every build's version is the tag
+# (scripts/version.sh). This runs after each finishes, and publishes once
+# all three of the tag's runs have succeeded, after checking the files carry
+# the tag's version. A tag that already has a release is left alone, so
+# re-running a build doesn't republish. It can also be run by hand for a tag
+# whose builds succeeded (Actions > release > Run workflow), to publish
+# without building again.
+name: release
+
+on:
+  workflow_run:
+    workflows: [ci, packages, macos]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The v* tag to publish (its ci, packages and macos runs must have succeeded)"
+        required: true
+
+# Builds finishing at once: one release run at a time per commit, so the
+# later ones see the release the first made.
+concurrency:
+  group: release-${{ github.event.workflow_run.head_sha || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+
+    steps:
+      - name: Find the new tag and check every build succeeded
+        id: check
+        env:
+          EVENT: ${{ github.event.workflow_run.event }}
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+        run: |
+          set -euo pipefail
+          skip() { echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Skipping: $*"; exit 0; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # By hand: the tag's commit (an annotated tag's ^{} line).
+            EVENT=push
+            SHA=$(git ls-remote --tags "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" \
+              "refs/tags/${TAG}^{}" "refs/tags/${TAG}" | awk 'NR == 1 || /\^\{\}$/ { sha = $1 } END { print sha }')
+            [ -n "$SHA" ] || { echo "::error::no tag ${TAG}"; exit 1; }
+          fi
+
+          # A tag push's run names the tag as its branch; check it is a v* tag
+          # on this commit (an annotated tag's ^{} line names the commit).
+          [ "$EVENT" = push ] && [[ "$TAG" == v* ]] || skip "not a v* tag push (${EVENT} of ${TAG})"
+          git ls-remote --tags "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" |
+            awk -v sha="$SHA" -v ref="refs/tags/${TAG}" '$1 == sha && ($2 == ref || $2 == ref "^{}") { found = 1 } END { exit !found }' ||
+            skip "${TAG} is a branch, or not on ${SHA}"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            skip "${TAG} already has a release"
+          fi
+
+          for wf in ci packages macos; do
+            RUN_ID=$(gh api "repos/${REPO}/actions/workflows/${wf}.yml/runs?head_sha=${SHA}&event=push&status=success" \
+              --jq "[.workflow_runs[] | select(.head_branch == \"${TAG}\")][0].id // empty")
+            [ -n "$RUN_ID" ] || skip "'${wf}' has not succeeded yet for ${TAG}"
+            echo "${wf}_run=${RUN_ID}" >> "$GITHUB_OUTPUT"
+          done
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Download the build artifacts
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          # The builds only: each run also carries its "recipes" artifact.
+          gh run download "${{ steps.check.outputs.ci_run }}" --repo "$REPO" -D dist/ci -p 'wheelhouse*'
+          gh run download "${{ steps.check.outputs.packages_run }}" --repo "$REPO" -D dist/packages -p 'wheelhouse*'
+          gh run download "${{ steps.check.outputs.macos_run }}" --repo "$REPO" -D dist/macos -p 'wheelhouse*'
+
+          find dist -type f
+
+      - name: Name the release files
+        if: steps.check.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          one() { # the single file matching a find expression
+            local f; f=$(find dist -type f "$@")
+            [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || { echo "::error::expected one file for find $*, got: ${f:-none}" >&2; exit 1; }
+            printf '%s\n' "$f"
+          }
+          mkdir -p out
+          # Linux: upload-artifact drops the executable bit.
+          linux="wheelhouse-${TAG}-linux-x86_64"
+          mkdir -p "stage/${linux}"
+          cp "$(one -path '*/wheelhouse-linux-x86_64/wheelhouse')" "$(one -path '*/wheelhouse-linux-x86_64/wheelhouse-cli')" "stage/${linux}/"
+          chmod +x "stage/${linux}"/*
+          tar -C stage -czf "out/${linux}.tar.gz" "${linux}"
+          cp "$(one -path '*/wheelhouse-windows-x64/wheelhouse.exe')" "out/wheelhouse-${TAG}-windows-x64.exe"
+          cp "$(one -path '*/wheelhouse-windows-x64/wheelhouse-cli.exe')" "out/wheelhouse-cli-${TAG}-windows-x64.exe"
+          cp "$(one -name '*.flatpak')" "out/wheelhouse-${TAG}-x86_64.flatpak"
+          # macOS: named by the runner's architecture (scripts/macos-build.sh).
+          mac=$(one -name 'wheelhouse-macos-*.dmg')
+          cp "$mac" "out/wheelhouse-${TAG}-$(basename "$mac" .dmg | sed 's/^wheelhouse-//').dmg"
+          cp "$(one -name '*.snap')" out/
+          (cd out && sha256sum * > SHA256SUMS)
+
+          # The builds check their binaries' `wheelhouse version`; the snap's
+          # version is in its name.
+          [ -f "out/wheelhouse_${TAG#v}_amd64.snap" ] || { echo "::error::the snap isn't wheelhouse_${TAG#v}_amd64.snap"; exit 1; }
+          ls -l out
+
+      - name: Release
+        if: steps.check.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.check.outputs.tag }}
+          generate_release_notes: true
+          files: out/*

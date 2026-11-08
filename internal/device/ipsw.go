@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package device
+
+import (
+	"archive/zip"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+// ExtractMSEFromIPSW pulls the named Firmware-* file out of the IPSW
+// zip and returns its bytes. IPSW entries live under various prefixes
+// (just "Firmware/", or none) across firmwares, so either the exact
+// name or any path-suffix equal to it matches.
+func ExtractMSEFromIPSW(ipswPath, mseName string) ([]byte, error) {
+	zr, err := zip.OpenReader(ipswPath)
+	if err != nil {
+		return nil, fmt.Errorf("IPSW: open %s: %w", ipswPath, err)
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if f.Name == mseName || strings.HasSuffix(f.Name, "/"+mseName) {
+			rc, err := f.Open()
+			if err != nil {
+				return nil, fmt.Errorf("IPSW: open %q: %w", f.Name, err)
+			}
+			data, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil {
+				return nil, fmt.Errorf("IPSW: read %q: %w", f.Name, err)
+			}
+			return data, nil
+		}
+	}
+	names := make([]string, len(zr.File))
+	for i, f := range zr.File {
+		names[i] = f.Name
+	}
+	return nil, fmt.Errorf("IPSW: %q not in %s (entries: %s)",
+		mseName, ipswPath, strings.Join(names, ", "))
+}
+
+// DownloadIPSW fetches the Classic IPSW for fw to dest, resuming if a
+// partial file is present. Returns dest. Raises if the firmware has no
+// catalogued URL.
+//
+// Kept intentionally simple — it is not called in tests. Live-device
+// runs hit the network; leave an already-downloaded IPSW in place to
+// skip this.
+func DownloadIPSW(fw, dest string) error {
+	url, ok := ClassicIPSWURLs[fw]
+	if !ok {
+		return fmt.Errorf("IPSW: no URL catalogued for Classic %s", fw)
+	}
+	if info, err := os.Stat(dest); err == nil && info.Size() > 0 {
+		return nil
+	}
+	return downloadFile(url, dest)
+}
+
+// ClassicIPSWURLs lists Apple's public CDN entries for the supported
+// firmwares. Each download is checked against the pinned MSE before use.
+var ClassicIPSWURLs = map[string]string{
+	// iPod_24.1.1.2.ipsw: 60,444,886 B, SHA1 797fae12a97442a82fc5b078228c821bfdd1ffed;
+	// MSE Firmware-24.9.1.2 matches bluewheel's pin.
+	"1.1.2": "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/" +
+		"061-4306.20080430.Gtr54/iPod_24.1.1.2.ipsw",
+	"2.0.4": "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/" +
+		"061-7299.20091217.Bghyt/iPod_35.2.0.4.ipsw",
+}

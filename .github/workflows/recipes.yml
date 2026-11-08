@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The recipes every release embeds: bluewheel's build.py --without-firmware
+# for every feature set wheelhouse installs (scripts/recipes.sh,
+# RECIPES_WITHOUT_FIRMWARE=1). Their goldens come from bluewheel's committed
+# firmware/goldens.json, recorded by its release.py at the release, for the
+# same version and byte-identical output; Fedora 45, as where they were
+# recorded, for the same compiler. This run reproduces those goldens; it
+# never records any.
+#
+# wheelhouse pins bluewheel only at release tags: the submodule must be
+# exactly at a vMAJOR.MINOR.PATCH tag (scripts/recipes.sh check), and the
+# import refuses a development build's recipes or a recipe without goldens.
+# Either failure: cut a bluewheel release (release.py there), then move the
+# submodule to its tag (README, "Moving bluewheel to a release"). CI never
+# sets RECIPES_ALLOW_DEV_BLUEWHEEL (recipes.sh refuses it where CI is set).
+#
+# Called by ci.yml (tags, manual runs), packages.yml and macos.yml; the
+# packed archive, recipes.tar.zst, is this run's "recipes" artifact.
+name: recipes
+
+on:
+  workflow_call:
+
+jobs:
+  recipes:
+    name: Recipes
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install the toolchain
+        run: >
+          dnf -y install --setopt=install_weak_deps=False
+          git golang python3 arm-none-eabi-gcc-cs arm-none-eabi-binutils-cs arm-none-eabi-newlib
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch the bluewheel submodule
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            exit 1
+          fi
+          # Containers run as another user than the checkout's owner.
+          git config --global --add safe.directory '*'
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel
+          # Its tags, for the release check and build.py --version.
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            -C third_party/bluewheel fetch --quiet --tags origin
+
+      - name: bluewheel is at a release tag
+        env:
+          BLUEWHEEL: third_party/bluewheel
+        run: scripts/recipes.sh check
+
+      - name: Build every feature set
+        env:
+          GOTOOLCHAIN: local
+          RECIPES_WITHOUT_FIRMWARE: "1"
+          BLUEWHEEL: third_party/bluewheel
+        run: |
+          arm-none-eabi-gcc --version | head -1
+          echo "bluewheel $(python3 third_party/bluewheel/build.py --version)"
+          scripts/recipes.sh local
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes/recipes.tar.zst
+          if-no-files-found: error

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//go:build windows
+
+package device
+
+import (
+	"errors"
+	"fmt"
+	"syscall"
+	"time"
+)
+
+// WaitDiskMode waits (~60s) for the iPod's disk to appear in Windows, gives
+// it DiskModeSettleSeconds (OSOS needs them before it takes updater
+// commands; Windows doesn't say how long it has been attached, so the full
+// time), and opens it for SCSI pass-through. A DFU handle still held is
+// released first. Needs administrator rights (ErrNeedAdmin).
+//
+// It opens only the bound iPod (d.Bound): more than one iPod connected (on
+// USB, or as iPod disks) stops it (SeveralIPodsError). Windows doesn't
+// give the USB serial number of a disk its storage driver owns: the
+// caller checks the FireWire GUID the iPod reports (Binding.CheckInfo).
+func (d *Device) WaitDiskMode() error {
+	if d == nil {
+		return errors.New("device.WaitDiskMode: nil device")
+	}
+	b := d.binding()
+	if d.dev != nil {
+		d.dev.Close()
+		d.dev = nil
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	late := func() error {
+		return fmt.Errorf("WaitDiskMode: no iPod disk after 60s (connect it with its firmware running)")
+	}
+	// find is the one iPod disk, checked.
+	find := func() (AttachedIPod, bool, string, error) {
+		p, known, err := waitIPod(b, KindClassic, ModeDisk, deadline)
+		if err != nil {
+			return p, known, "", err
+		}
+		drives := FindIPodSGs()
+		if len(drives) > 1 {
+			list := make([]AttachedIPod, len(drives))
+			for i := range list {
+				list[i] = AttachedIPod{Mode: ModeDisk}
+			}
+			return p, known, "", &SeveralIPodsError{IPods: list}
+		}
+		if len(drives) == 0 {
+			return p, known, "", ErrNotAttached
+		}
+		return p, known, drives[0], nil
+	}
+	for {
+		_, _, path, err := find()
+		if err == nil {
+			d.log("iPod in disk mode; waiting %ds for it to settle...", DiskModeSettleSeconds)
+			if err := sleep(DiskModeSettleSeconds * time.Second); err != nil {
+				return err
+			}
+			deadline = time.Now().Add(5 * time.Second) // it is there: look again, briefly
+			p, known, again, err := find()
+			if errors.Is(err, ErrNotAttached) {
+				return fmt.Errorf("WaitDiskMode: the iPod's disk went away while settling")
+			}
+			if err != nil {
+				return err
+			}
+			if again != path {
+				return fmt.Errorf("WaitDiskMode: the iPod's disk changed while settling (%s, then %s); reconnect it", path, again)
+			}
+			s, err := openIPodSCSI(path)
+			if err != nil {
+				return fmt.Errorf("WaitDiskMode: %w", err)
+			}
+			if known {
+				b.Bind(p)
+			}
+			d.disk = s
+			d.diskClose = func() error { return syscall.CloseHandle(s.h) }
+			return nil
+		}
+		if !errors.Is(err, ErrNotAttached) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return late()
+		}
+		if err := sleep(500 * time.Millisecond); err != nil {
+			return err
+		}
+	}
+}

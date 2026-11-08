@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//go:build cgo
+
+package device
+
+import "time"
+
+// EnumeratedAgo is unknown on macOS: callers wait the full settle time.
+func (d *USBDevice) EnumeratedAgo() (time.Duration, bool) { return 0, false }

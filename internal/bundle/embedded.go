@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package bundle
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/d3vil-st/ipod-classic-wheelhouse/assets"
+)
+
+// embeddedRecipes, when set, is the tree EmbeddedRecipes / LoadEmbedded
+// read (tests set a fixture); otherwise recipeFS unpacks the embedded
+// archive once.
+var embeddedRecipes fs.FS
+
+var unpacked = sync.OnceValues(func() (fs.FS, error) { return openRecipes(assets.Recipes) })
+
+func recipeFS() fs.FS {
+	if embeddedRecipes != nil {
+		return embeddedRecipes
+	}
+	fsys, err := unpacked()
+	if err != nil {
+		panic(err) // a build input, checked when it is packed
+	}
+	return fsys
+}
+
+// DefaultProfile is what an install applies when nothing is named: the
+// "full" preset, every feature the firmware has.
+const DefaultProfile = "full"
+
+// ErrNoEmbeddedRecipe means this binary was built without a recipe for the
+// requested firmware and profile.
+var ErrNoEmbeddedRecipe = errors.New("no embedded recipe")
+
+// RecipeID names one embedded recipe.
+type RecipeID struct{ Firmware, Profile string }
+
+func (id RecipeID) String() string { return id.Firmware + "/" + id.Profile }
+
+// EmbeddedRecipes lists the recipes compiled into this binary, sorted.
+func EmbeddedRecipes() []RecipeID {
+	var ids []RecipeID
+	embeddedRecipes := recipeFS()
+	firmwares, _ := fs.ReadDir(embeddedRecipes, ".")
+	for _, f := range firmwares {
+		if !f.IsDir() {
+			continue
+		}
+		profiles, _ := fs.ReadDir(embeddedRecipes, f.Name())
+		for _, p := range profiles {
+			if _, err := fs.Stat(embeddedRecipes, path.Join(f.Name(), p.Name(), "recipe.json")); err == nil {
+				ids = append(ids, RecipeID{f.Name(), p.Name()})
+			}
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
+	return ids
+}
+
+// ProfileInfo describes one installable choice: its name as a user types
+// it (Profile: "full", "bt", "core") and what it gives them.
+type ProfileInfo struct {
+	RecipeID
+	Description string
+}
+
+// EmbeddedProfiles lists the named choices for firmware fw (all firmwares
+// when fw is ""): "full", "full+demo", "core" and each feature alone,
+// where this build embeds them. Any other combination of features is
+// installable too (Features, Resolve); this is the short list.
+func EmbeddedProfiles(fw string) []ProfileInfo {
+	m := Features()
+	firmwares := map[string]bool{}
+	for _, id := range EmbeddedRecipes() {
+		firmwares[id.Firmware] = true
+	}
+	var fws []string
+	for f := range firmwares {
+		if fw == "" || f == fw {
+			fws = append(fws, f)
+		}
+	}
+	sort.Strings(fws)
+	var out []ProfileInfo
+	for _, f := range fws {
+		names := []string{DefaultProfile, DefaultProfile + "+demo", "core"}
+		for _, feat := range m.For(f) {
+			names = append(names, feat.Name)
+		}
+		for _, name := range names {
+			if lr, err := LoadEmbedded(f, name); err == nil {
+				out = append(out, ProfileInfo{RecipeID: RecipeID{f, name}, Description: lr.Description})
+			}
+		}
+	}
+	return out
+}
+
+// RecipesVersion is the bluewheel version the embedded recipes were built
+// at ("v0.1.1-63-gca36f28"; several joined by ", " if they differ; "" with
+// none), and how many there are.
+func RecipesVersion() (string, int) {
+	var versions []string
+	ids := EmbeddedRecipes()
+	for _, id := range ids {
+		lr, err := LoadEmbedded(id.Firmware, id.Profile)
+		if err == nil && lr.Version != "" && !slices.Contains(versions, lr.Version) {
+			versions = append(versions, lr.Version)
+		}
+	}
+	sort.Strings(versions)
+	return strings.Join(versions, ", "), len(ids)
+}
+
+// Embedded reports whether this build has the recipe for fw and a
+// profile (any spelling Resolve takes).
+func Embedded(fw, profile string) bool {
+	name, err := Features().Resolve(fw, profile)
+	if err != nil {
+		return false
+	}
+	_, err = fs.Stat(recipeFS(), path.Join(fw, name, "recipe.json"))
+	return err == nil
+}
+
+// featureNames lists the features of fw, for error messages.
+func featureNames(fw string) []string {
+	var names []string
+	for _, f := range Features().For(fw) {
+		names = append(names, f.Name)
+	}
+	return names
+}
+
+// LoadEmbedded loads the embedded recipe for fw/profile. It fails closed
+// on anything a development recipe dir may get away with: the recipe must
+// name the same firmware and profile and pin all four hashes.
+//
+// profile is what the user named: features in any order joined by "+",
+// "core", "full", "+demo" (Manifest.Resolve); the recipe is found under
+// its canonical name.
+func LoadEmbedded(fw, profile string) (*LoadedRecipe, error) {
+	name, err := Features().Resolve(fw, profile)
+	if _, serr := fs.Stat(recipeFS(), path.Join(fw, profile, "recipe.json")); serr == nil {
+		name, err = profile, nil // a recipe's own name (EmbeddedRecipes)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w (features on %s: %s; `wheelhouse profiles` describes them)",
+			err, fw, strings.Join(featureNames(fw), ", "))
+	}
+	id := RecipeID{fw, name}
+	embeddedRecipes := recipeFS()
+	if _, err := fs.Stat(embeddedRecipes, path.Join(fw, name, "recipe.json")); err != nil {
+		if ids := EmbeddedRecipes(); len(ids) > 0 {
+			return nil, fmt.Errorf("%w for %s (%s): this build has %d recipes; see `wheelhouse profiles`",
+				ErrNoEmbeddedRecipe, id, profile, len(ids))
+		}
+		return nil, fmt.Errorf("%w for %s (this build has none; see `make recipes-fetch` / "+
+			"`make recipes-local`, or pass --recipe <dir>)", ErrNoEmbeddedRecipe, id)
+	}
+	lr, err := LoadRecipeFS(embeddedRecipes, path.Join(fw, name))
+	if err != nil {
+		return nil, fmt.Errorf("embedded %s: %w", id, err)
+	}
+	if err := checkEmbeddable(lr, id); err != nil {
+		return nil, err
+	}
+	return lr, nil
+}
+
+// checkEmbeddable is the gate both the importer and LoadEmbedded apply.
+func checkEmbeddable(lr *LoadedRecipe, id RecipeID) error {
+	if lr.Firmware != id.Firmware || lr.Profile != id.Profile {
+		return fmt.Errorf("recipe %s describes %s/%s", id, lr.Firmware, lr.Profile)
+	}
+	if !lr.FullyPinned() {
+		return fmt.Errorf("recipe %s does not pin both inputs and both goldens "+
+			"(build it with bluewheel --emit-recipe from the stock inputs)", id)
+	}
+	return nil
+}
+
+// CheckEmbeddable reports whether a loaded recipe may be embedded as
+// <its firmware>/<its profile> (tools/recipes uses it before copying).
+func CheckEmbeddable(lr *LoadedRecipe) error {
+	return checkEmbeddable(lr, RecipeID{lr.Firmware, lr.Profile})
+}
+
+// Build applies the embedded fw/profile recipe to the user's stock osos and
+// MSE (and any donor pieces it needs, see LoadedRecipe.Donor) and returns
+// the flashable bundle, hash-gated end to end.
+func Build(of, profile string, osos, mse []byte, donor DonorBytes) ([]byte, error) {
+	lr, err := LoadEmbedded(of, profile)
+	if err != nil {
+		return nil, err
+	}
+	return BuildBundleDonor(lr, osos, mse, donor)
+}

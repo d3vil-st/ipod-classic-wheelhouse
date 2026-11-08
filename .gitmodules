@@ -1,0 +1,6 @@
+[submodule "third_party/freeboot"]
+	path = third_party/freeboot
+	url = https://github.com/d3vil-st/ipod-classic-freeboot.git
+[submodule "third_party/bluewheel"]
+	path = third_party/bluewheel
+	url = https://github.com/d3vil-st/ipod-classic-bluewheel.git

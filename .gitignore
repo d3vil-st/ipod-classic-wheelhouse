@@ -1,0 +1,32 @@
+# Built installer binaries.
+/wheelhouse
+# The version for sandboxed package builds, written by CI (scripts/version.sh).
+/.version
+/dist/
+
+# CI-produced payloads/recipes/golden embedded via go:embed. Never commit
+# these by hand — they are build outputs, and must contain no Apple bytes.
+/assets/payloads/*
+!/assets/payloads/README.md
+!/assets/payloads/recipes/
+/assets/payloads/recipes/*
+!/assets/payloads/recipes/README.md
+# tools/recipes' staging tree (packed into assets/payloads/recipes).
+/build/recipes/
+
+# Packaging build output.
+/build-flatpak/
+/.flatpak-builder/
+/parts/
+/stage/
+/prime/
+/*.snap
+
+
+# Go / editor cruft.
+*.o
+*.test
+.DS_Store
+
+# tools/winres output (scripts/windows-build.*): versioned per build.
+cmd/wheelhouse/*.syso

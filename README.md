@@ -1,0 +1,369 @@
+# ipod-classic-wheelhouse
+
+**One-click custom firmware for the iPod Classic.** A single guided binary
+that takes a stock iPod to custom firmware: put it in DFU, follow the
+wizard, done. No Python, no cross-toolchain, no manual decrypt/patch/flash
+steps.
+
+> Status: **early releases** for Linux (the GTK app and the command line,
+> a Flatpak, a snap), Windows and macOS.
+
+## What it does
+
+The user puts the device into DFU once; wheelhouse does the rest:
+
+1. **DFU** — user holds Menu+Select.
+2. **Extract & decrypt** — enter recovery via the DFU `haxdfu` payload,
+   read the device's own NOR, download Apple's firmware, decrypt the OSOS
+   on the device. Nothing Apple ships with the binary; it is all
+   reconstructed from *your* device.
+3. **Install ONB** — patch the NOR bootloader in place so it will boot a
+   plaintext OSOS (the stock encrypted boot still works).
+4. **Reboot** into the original OSOS.
+5. **Flash** the patched, decrypted OSOS over the OSOS's own USB updater.
+6. **Reboot** again.
+7. **Profit** — custom firmware boots.
+
+### iPod with video (5G / 5.5G)
+
+A different platform (PortalPlayer, no DFU, firmware in a disk partition),
+so none of the Classic's steps apply; wheelhouse recognises one and the
+Classic paths and the GUIs say so instead of failing. On a 5.5G, from the
+command line on Linux (as root), it can install custom firmware built from
+bluewheel's 1.3 recipes (Apple's own 1.3 osos and rsrc from the IPSW, the
+recipe applied and checked against its tested hashes, then written into
+the firmware partition) and put Apple's firmware 1.3 back:
+
+```sh
+sudo wheelhouse install --fw 1.3 --dry-run   # Bluetooth and Clicker (full): builds, checks, writes nothing
+sudo wheelhouse install --fw 1.3             # keeps a backup, reads every sector back
+sudo wheelhouse restore --fw 1.3 --dry-run   # checks everything, writes nothing
+sudo wheelhouse restore --fw 1.3             # Apple's 1.3 back, same safety checks
+```
+
+The 1.3 profiles are `core` and `clicker` (`full` there is `clicker`);
+custom firmware on the 5.5G is not yet checked on a device.
+
+### One iPod at a time
+
+wheelhouse works on one iPod at a time. While more than one iPod is
+connected, of any kind it knows (an iPod classic in disk mode, 05ac:1261,
+or in DFU, 05ac:1223; an iPod with video, 05ac:1209), `install`, `update`,
+`flash-osos` and `restore` refuse before touching any of them, the 5.5G's
+`--fw 1.3` and its `--dry-run` included (`--disk` names the one 5.5G; it
+no longer picks among several):
+
+```
+2 iPods are connected (iPod classic 000A270021414D71, iPod with video 000A2700150A0CFA): unplug all but the one to work on
+```
+
+The serial is the USB serial number, which in disk mode is the iPod's
+FireWire GUID; an iPod in DFU shows as "iPod classic in DFU mode" (its
+boot ROM gives no such serial).
+
+Each run is bound to the iPod it starts with: its serial, and the USB port
+it was last seen on (an install that starts in DFU learns the serial at its
+first disk-mode stage). At every reconnect (entering DFU, standard DFU
+again after the decrypt, the restart into Apple's firmware, disk mode, the
+restart after the flash that "Check that it started" waits for, the 5.5G's
+eject and return), and once more right before each write (the bootloader
+patch, the flash, the 5.5G's sectors), wheelhouse checks that the iPod is
+still the only one and the same one: in disk mode by its serial (and by the
+FireWire GUID its SysInfoExtended reports over the connection just opened);
+in DFU, where there is no serial, by its USB port, so plug it back into the
+same port. Otherwise it stops, writing nothing more:
+
+```
+a different iPod (iPod classic 000A27001111AAAA) appeared: reconnect iPod classic 000A270021414D71
+the iPod in DFU mode is on USB port 1-3, not on port 1-2, where iPod classic 000A270021414D71 was: in DFU mode wheelhouse can only tell an iPod by its port, so it stops rather than guess; plug the iPod into the port it was on and run again
+```
+
+The restart that finishes a flash (the updater's finalize and eject) goes
+to the connection already open and verified; it is not stopped halfway.
+
+For front ends: `status --json` lists every iPod connected (`ipods`: `kind`
+"iPod classic" / "iPod with video", `mode` "disk" / "dfu", `serial` ("" in
+DFU or where it can't be read), `port`) and, with more than one,
+`ipods_error`, the message above (else ""). `identify` reports every iPod
+connected; `identify --json` prints one iPod's details as before, and with
+several `{"error": "<the message>", "ipods": [{"kind", "mode", "serial",
+"port", "ipod": {<the one-iPod details>}} or, where they can't be read,
+"error": "<why>" in place of "ipod"]}`, exiting 1 as its other errors do.
+The GUIs show the message in place of the iPod's details and keep Install
+and Restore disabled until one iPod is left.
+
+Platforms: on Linux the iPods come from sysfs (serial and port, no access
+to the devices needed). macOS and Windows use libusb's device list (port;
+the serial where libusb can read it: on Windows the storage driver owns an
+iPod in disk mode, so its serial isn't read there, and the iPod is told by
+the FireWire GUID it reports once opened; without libusb, Windows counts
+the iPod disks, of unknown kind). Where the system can't list iPods at
+all, only the FireWire GUID check remains.
+
+## How it's built
+
+wheelhouse is an orchestrator. The real work lives in two projects pulled
+in as submodules under `third_party/`:
+
+- [`freeboot`](third_party/freeboot) — the ONB patcher (ships one
+  universal, Apple-byte-free `install.dfu`, self-patching on-device).
+- [`bluewheel`](third_party/bluewheel) — the patched-OSOS firmware; also
+  the reference for wheelhouse's Go port of the DFU + recovery payload + decrypt
+  subset (see its `toolkit/wind3x.py`, device-tested).
+- `rockbox` — pulled transitively via `freeboot` (`--recursive`).
+
+The DFU protocol, `haxdfu` recovery payload and firmware-decrypt code
+are not a submodule: they are ported directly into wheelhouse's Go
+packages (mirroring bluewheel's Python port), with full attribution to
+upstream [wInd3x](https://github.com/freemyipod/wInd3x).
+
+The OSOS recipe (bluewheel's `--emit-recipe` output: payload blobs plus
+pinned hashes) is embedded into the binary at build
+time and never committed to this repository. The user's machine
+reconstructs every Apple-derived artifact from the user's own device,
+checks it against a device-tested hash, and refuses to flash on a
+mismatch.
+
+## Clone
+
+```sh
+git clone --recursive https://github.com/d3vil-st/ipod-classic-wheelhouse.git
+# or, after a plain clone:
+git submodule update --init --recursive
+```
+
+## Build (developers)
+
+Fill `assets/payloads/recipes` first, from either source:
+
+```sh
+# a recipe artifact (directory, .tar.gz, or https URL; optional RECIPES_SHA256)
+make recipes-fetch RECIPES=path/or/url
+# or build them yourself with bluewheel: every feature set on both firmwares
+# by default (160 recipes, ~4 min on 8 cores), or RECIPE_TARGETS="2.0.4/bt+flac
+# 1.1.2/bt" (needs its ARM toolchain and your own stock firmware inputs;
+# BLUEWHEEL=<checkout> overrides the submodule; it must be at a release tag,
+# or RECIPES_ALLOW_DEV_BLUEWHEEL=1 for a local development build)
+make recipes-local BLUEWHEEL_INPUTS=/path/to/inputs
+make recipes-audit   # each recipe reproduces its golden; no stock bytes
+
+make build
+./wheelhouse profiles # the features this build can install, and how to combine them
+```
+
+**Releases build their recipes in CI.** On a `v*`
+tag (or a manual run), `.github/workflows/recipes.yml` builds every set
+with bluewheel's `build.py --without-firmware`. Each set takes its goldens
+(the tested bundle's hashes) from bluewheel's committed
+`firmware/goldens.json`, but only for the same version and byte-identical
+output. The import refuses any recipe without them, and every platform
+build embeds the result.
+
+**wheelhouse pins bluewheel only at release tags.** bluewheel's version is
+its release tag (`v0.2.0`) for a build at that tag, and a development
+build's (`v0.2.1+dev-1a2b3c4`) for any other commit; its goldens are
+recorded only by its `release.py`, in the release commit. So
+`scripts/recipes.sh local` (`make recipes-local`, and CI's
+`scripts/recipes.sh check`) refuses a bluewheel checkout that isn't
+exactly at a `vMAJOR.MINOR.PATCH` tag, or has uncommitted changes to its
+build inputs, and `tools/recipes import` refuses a development build's
+recipes (told by the `+dev-` marker; a version that is neither is always
+refused). For local development only, `RECIPES_ALLOW_DEV_BLUEWHEEL=1` takes
+a development build anyway (with your own inputs; such recipes carry no
+committed goldens, so `RECIPES_WITHOUT_FIRMWARE=1` still can't pin them).
+`recipes.sh` refuses it where `CI` is set.
+
+A build with bluewheel's sysinfo names itself in one plist key,
+`Bluewheel`: `v0.2.0+318` (a release: the version and the features'
+bitmask) or `v0.1.2+318+dev-1b4e264` (a development build, and its commit).
+An iPod running a bluewheel release is compared with this wheelhouse's by
+release (semver): up to date (the same release of the same features),
+update available, or newer. One running a development build is "another
+build", never up to date, and so is an embedded development build.
+
+### Moving bluewheel to a release
+
+After a bluewheel release (there: `python3 release.py v0.2.0`, then the
+`git tag` / `git push` it prints, and its tag CI green):
+
+```sh
+git -C third_party/bluewheel fetch --tags origin
+git -C third_party/bluewheel checkout v0.2.0
+scripts/recipes.sh check                  # bluewheel v0.2.0: a release
+git add third_party/bluewheel
+git commit -m "bluewheel v0.2.0"
+```
+
+Then tag wheelhouse as usual; its CI builds the recipes at that release.
+
+Users combine features: Bluetooth (or Bluetooth with the phone companion),
+FLAC, Album Year, Clicker, the 24-hour clock (2.0.4), the resampler lock,
+and disks above 128 GiB (1.1.2). bluewheel defines them and the rules for
+combining them (`firmware/features.json` in the submodule).
+
+Every valid combination is pre-built, 96 on 2.0.4 and 64 on 1.1.2 with the
+demo variants. They are embedded as one zstd archive
+(`assets/payloads/recipes/recipes.tar.zst`) whose window spans all of them,
+so their shared bytes are stored once: 11.6 MB of recipes take 124 KB.
+
+### Updating custom firmware
+
+An iPod that already has the patched bootloader only needs its custom
+firmware replaced. That covers changing features or a newer build.
+`wheelhouse update`, or "Just update the firmware" in the GUI, skips the bootloader
+install. It also skips DFU mode when Apple's firmware is already decrypted
+on this computer; otherwise it uses DFU once to decrypt, then asks you to
+restart the iPod normally.
+
+The patched bootloader can't be read without DFU, so wheelhouse remembers
+which iPods it patched (by FireWire GUID, in its cache):
+- a full install records the iPod;
+- a restore clears it: Apple's bundle carries the bootloader updater
+  (`aupd`), which puts the stock bootloader back.
+
+For an iPod patched elsewhere (bluewheel, another computer), say so with
+`--freebooted` or the GUI's switch. Custom firmware on a stock bootloader
+doesn't start until a full install or a restore fixes it.
+
+The GUI shows a switch per feature. The command line takes any spelling,
+for example `wheelhouse install --profile flac+bt+clicker`. `full` (every
+feature, with the fullest Bluetooth the firmware has) is the default, and
+`core` means none.
+
+Without recipes the binary still builds; `install` then needs
+`--recipe <dir>` (a development override).
+
+### GUI (Linux, GTK4 + libadwaita)
+
+```sh
+make gtk           # builds ./wheelhouse with the GUI inside a Docker container
+./wheelhouse       # no arguments: the graphical installer; every CLI command still works
+WHEELHOUSE_GUI_DEMO=1 ./wheelhouse   # a simulated iPod: try the whole wizard safely
+```
+
+The container is the host's Fedora release, so the GTK, libadwaita and
+libusb development packages stay off the host while the binary links
+against the host's own runtime libraries. A build from scratch takes under
+a minute: the GUI binds only the GTK and libadwaita calls it makes
+(`internal/gui/gtk/ui`), so nothing large is compiled (caches in
+`~/.cache/wheelhouse-gtk-build`).
+
+On Windows, `scripts\windows-build.ps1` installs what's missing (Git, Go,
+MSYS2 with gcc/libusb/pkg-config — via winget, recorded so cleanup can
+undo exactly that) and builds `dist\windows\wheelhouse.exe`, the app (a
+native Win32 window, `-tags wingui`; it asks for administrator rights,
+which reading and flashing the iPod need), and `wheelhouse-cli.exe`, the
+command line. Each is one file that runs where it is: libusb and the GCC
+runtime are linked in, nothing is unpacked or installed, and the only
+thing either leaves behind is wheelhouse's cache (Apple's firmware as
+downloaded and decrypted), which "Remove wheelhouse's files" in the app,
+or `wheelhouse-cli uninstall`, deletes. `scripts\windows-cleanup.ps1`
+removes outputs and caches, and with `-Tools` the tools it installed
+(`-WhatIf` previews):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows-build.ps1 -Recipes C:\path\to\recipes.tar.gz
+powershell -ExecutionPolicy Bypass -File scripts\windows-cleanup.ps1 -Tools
+```
+
+Packages: `make flatpak` builds `dist/wheelhouse.flatpak` (GNOME 51
+runtime; Flathub's builder and SDK, ~4 GB the first time) and `make snap`
+the Ubuntu snap (core26 + gnome extension; needs snapcraft). CI builds both
+on `v*` tags (`.github/workflows/packages.yml`).
+
+Versions come from git tags: `scripts/version.sh` gives `1.2.0` for the
+tag `v1.2.0` (`1.2.0-3-gabc1234` past it, `0.0.0-dev+<commit>` with no
+tag; `WHEELHOUSE_VERSION=` overrides). Every build stamps it: `wheelhouse
+version`, the snap's version, the Flatpak's metainfo release, and the
+Windows exes' file and product version.
+
+Releases: pushing a `v*` tag runs `ci`, `packages` and `macos` for it,
+and once all three succeed `.github/workflows/release.yml` publishes one
+GitHub release with the Linux tarball (GTK GUI and CLI), the Windows app
+and CLI (an exe each), the macOS app (a .dmg), the Flatpak, the snap and
+`SHA256SUMS`, all at the tag's version. A tag that already has a release
+isn't published again.
+
+New releases: the apps ask GitHub once at start whether a newer
+wheelhouse is out, and if so show it with a link to its release page
+(`wheelhouse check-update` does the same on the command line, and
+`doctor` mentions it). Nothing is downloaded or replaced, and a check
+that can't get an answer (offline, or the repository not public) says
+nothing. `WHEELHOUSE_NO_UPDATE_CHECK=1` turns it off.
+
+### macOS (SwiftUI)
+
+On a Mac (Apple Silicon; Xcode's command-line tools and Homebrew):
+
+```sh
+scripts/macos-build.sh    # dist/macos/Wheelhouse.app and dist/wheelhouse-macos-arm64.dmg
+```
+
+The script installs what's missing of go, libusb and pkg-config with brew.
+It builds the Go core and the SwiftUI app (`gui/macos/Wheelhouse`), puts
+the core and libusb inside the app, makes the icon from
+`packaging/macos/AppIcon.svg`, and signs the app ad hoc.
+
+The recipe archive isn't committed: copy
+`assets/payloads/recipes/recipes.tar.zst` from where you built it, or set
+`RECIPES=<artifact>`.
+
+The app drives the core through its JSON events.
+macOS lets only root take over the iPod's USB connection from its storage
+driver, so the core reruns itself with `sudo`:
+- from the app, macOS shows a password dialog (askpass), once per flash;
+- in a terminal, `sudo` prompts there.
+
+The iPod's details come from its mounted volume
+(`iPod_Control/Device/SysInfoExtended`), with no password.
+
+CI builds it on the `getmac` runner (`.github/workflows/macos.yml`), on
+request (Actions > macos > Run workflow) and on release tags.
+
+### USB access and uninstalling (Linux)
+
+The iPod's USB device is root-only on many systems. wheelhouse doesn't
+change that behind your back, and its window never runs as root:
+
+- **Standalone binary:** where your user can't reach the iPod, the GUI
+  starts its privileged part (`pkexec wheelhouse helper`) the first time it
+  needs the iPod. That asks for the administrator password once per
+  session, and the helper exits with the window. Nothing on the system
+  changes. On the command line, use `sudo wheelhouse install`; downloads
+  still go to your own cache. Optionally, "Always allow…"
+  (`wheelhouse setup-usb`) installs a udev rule (`TAG+="uaccess"` for the
+  iPod's two USB IDs) so it stops asking; `setup-usb --remove` takes the
+  rule out. Where the system already tags iPods as media players, there is
+  nothing to do.
+- **Snap:** the snap's own root service (`wheelhouse serve`) reaches the
+  iPod. It starts when the GUI connects, asks polkit (the same password
+  prompt) before serving it, and exits when idle. Connect `raw-usb`,
+  `hardware-observe`, `block-devices` and `polkit` once. `sudo snap remove
+  --purge wheelhouse` removes the service, its socket and its polkit
+  policy with it.
+- **Flatpak:** a sandbox can't ask for the password, so the GUI shows the
+  choices. Either install the udev rule on the host, or run it as root
+  without the window, changing nothing:
+  `sudo flatpak run --command=wheelhouse io.github.d3vil_st.wheelhouse install`.
+
+`wheelhouse uninstall` (or **Uninstall wheelhouse…** in the GUI's menu)
+lists and removes what wheelhouse put on the computer:
+- its cache: Apple's firmware as downloaded, and the firmware your iPod
+  decrypted;
+- the udev rule, if you chose "Always allow";
+- the program itself (`--keep-program` keeps it).
+
+In a Flatpak or snap it shows the command that removes the package
+instead. The iPod is not touched: run Restore first to put Apple's
+firmware back.
+
+## License
+
+GPL-3.0-only; see [LICENSE](LICENSE). Builds on
+[wInd3x](https://github.com/freemyipod/wInd3x),
+[Rockbox](https://github.com/Rockbox/rockbox), and the author's
+freeboot / bluewheel projects.
+
+iPod and iPod Classic are trademarks of Apple Inc., used here only to
+describe the hardware this project targets. Not affiliated with, endorsed
+by, or sponsored by Apple Inc.

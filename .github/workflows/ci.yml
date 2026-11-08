@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Continuous integration for Linux and Windows: tests, and the builds that
+# end users get (the GTK binary; wheelhouse.exe, the Win32 app, and
+# wheelhouse-cli.exe: one file each).
+#
+# Recipes are never committed: on v* tags and manual runs recipes.yml builds
+# them and every build embeds them; other pushes build without recipes (the
+# tests don't need them).
+#
+# The bluewheel submodule (the only one the build needs) is private: set
+# the repository secret SUBMODULES_TOKEN to a fine-grained token with
+# read-only Contents access to d3vil-st/ipod-classic-bluewheel
+# (packages.yml uses it too).
+#
+# Flatpak and snap: packages.yml. Both run on v* tags, and release.yml
+# publishes the tag's release from those two runs' artifacts. Every build's
+# version is the tag (scripts/version.sh).
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+    # A v* tag's run is what release.yml publishes (its version is the tag).
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recipes:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/recipes.yml
+    secrets: inherit
+
+  linux:
+    name: Linux (tests, CLI, GTK GUI)
+    needs: recipes
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    # Fedora: the GUI needs libadwaita >= 1.6, which Ubuntu's runners (24.04)
+    # don't have.
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install the build dependencies
+        run: >
+          dnf -y install --setopt=install_weak_deps=False
+          git golang gcc pkgconf-pkg-config libusb1-devel gtk4-devel libadwaita-devel
+
+      - uses: actions/checkout@v4
+
+      # Only bluewheel is needed (its firmware pins are embedded). It is
+      # private, which the run's own token can't read: SUBMODULES_TOKEN is
+      # a read-only token for it.
+      - name: Fetch the bluewheel submodule
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            exit 1
+          fi
+          # Containers run as another user than the checkout's owner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel
+
+      - name: Restore the Go caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-linux-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: go-linux-${{ hashFiles('go.sum') }}-
+
+      - name: Embed this run's recipes
+        if: needs.recipes.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+
+      - name: Vet and test
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Work out the version
+        run: echo "LDFLAGS=-X github.com/d3vil-st/ipod-classic-wheelhouse/internal/version.Version=$(scripts/version.sh)" >> "$GITHUB_ENV"
+
+      - name: Build the CLI
+        env:
+          GOTOOLCHAIN: local
+        run: go build -trimpath -ldflags "$LDFLAGS" -o wheelhouse-cli ./cmd/wheelhouse
+
+      - name: Build with the GTK GUI
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go vet -tags gtk ./internal/gui/... ./cmd/...
+          go build -tags gtk -trimpath -ldflags "$LDFLAGS" -o wheelhouse ./cmd/wheelhouse
+
+      # `version` prints the version, then the embedded recipes. A tag's
+      # build (a release) must embed them.
+      - name: Check the binaries' version (and, on a tag, their recipes)
+        shell: bash
+        run: |
+          want="wheelhouse $(scripts/version.sh)"
+          for bin in ./wheelhouse ./wheelhouse-cli; do
+            got=$("$bin" version | head -1)
+            [ "$got" = "$want" ] || { echo "::error::$bin version says '$got', not '$want'"; exit 1; }
+            "$bin" version | tail -n +2
+            if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! "$bin" version | grep -q '^recipes: [1-9]'; then
+              echo "::error::$bin embeds no recipes: a release must"; exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheelhouse-linux-x86_64
+          path: |
+            wheelhouse
+            wheelhouse-cli
+
+  windows:
+    name: Windows (tests, Win32 app, CLI)
+    needs: recipes
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only bluewheel is needed (its firmware pins are embedded). It is
+      # private, which the run's own token can't read: SUBMODULES_TOKEN is
+      # a read-only token for it.
+      - name: Fetch the bluewheel submodule
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            exit 1
+          fi
+          # Containers run as another user than the checkout's owner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel
+
+      - name: Embed this run's recipes
+        if: needs.recipes.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install MinGW gcc, libusb and pkg-config (MSYS2 UCRT64)
+        run: >
+          C:\msys64\usr\bin\bash.exe -lc
+          "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-pkgconf"
+
+      - name: Vet and test
+        run: |
+          $env:Path = "C:\msys64\ucrt64\bin;$env:Path"
+          $env:CGO_ENABLED = '1'
+          $env:CC = 'gcc'
+          $env:PKG_CONFIG = if (Test-Path C:\msys64\ucrt64\bin\pkg-config.exe) { 'C:\msys64\ucrt64\bin\pkg-config.exe' } else { 'C:\msys64\ucrt64\bin\pkgconf.exe' }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go vet -tags wingui ./internal/gui/... ./cmd/...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build wheelhouse.exe and wheelhouse-cli.exe
+        run: ./scripts/windows-build.ps1 -SkipInstall
+
+      # The app starts, draws its window and stays up (demo mode: no iPod).
+      # The screenshot is in the run's artifacts.
+      - name: Open the app (demo mode) and take a screenshot
+        run: |
+          $env:WHEELHOUSE_GUI_DEMO = '1'
+          $app = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
+          Start-Sleep -Seconds 6
+          if ($app.HasExited) { throw "wheelhouse.exe exited ($($app.ExitCode))" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          $g = [System.Drawing.Graphics]::FromImage($shot)
+          $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $shot.Save("$PWD\screenshot-windows.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          Stop-Process -Id $app.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-windows
+          path: screenshot-windows.png
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheelhouse-windows-x64
+          path: |
+            dist/windows/wheelhouse.exe
+            dist/windows/wheelhouse-cli.exe
+          if-no-files-found: error

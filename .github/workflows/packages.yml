@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Builds the Linux packages: the Flatpak (GNOME runtime) and the snap
+# (core26 + gnome extension), with the recipes recipes.yml builds.
+#
+# Their version is the tag (scripts/version.sh); release.yml publishes a v*
+# tag's release from this run's and ci.yml's artifacts.
+name: packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  recipes:
+    uses: ./.github/workflows/recipes.yml
+    secrets: inherit
+
+  flatpak:
+    needs: recipes
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only bluewheel is needed (its firmware pins are embedded). It is
+      # private, which the run's own token can't read: SUBMODULES_TOKEN is
+      # a read-only token for it.
+      - name: Fetch the bluewheel submodule
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            exit 1
+          fi
+          # Containers run as another user than the checkout's owner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel
+      # The snap and the Flatpak build in a sandbox without git or this
+      # run's environment: scripts/version.sh reads the version from here.
+      - name: Work out the version (the tag)
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          version=$(scripts/version.sh)
+          echo "$version" > .version
+          echo "version $version"
+      - name: Embed this run's recipes
+        if: needs.recipes.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: wheelhouse.flatpak
+          manifest-path: packaging/flatpak/io.github.d3vil_st.wheelhouse.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+
+  snap:
+    needs: recipes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only bluewheel is needed (its firmware pins are embedded). It is
+      # private, which the run's own token can't read: SUBMODULES_TOKEN is
+      # a read-only token for it.
+      - name: Fetch the bluewheel submodule
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            exit 1
+          fi
+          # Containers run as another user than the checkout's owner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel
+      - name: Embed this run's recipes
+        if: needs.recipes.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+      # The snap and the Flatpak build in a sandbox without git or this
+      # run's environment: scripts/version.sh reads the version from here.
+      - name: Work out the version (the tag)
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          version=$(scripts/version.sh)
+          echo "$version" > .version
+          echo "version $version"
+      - uses: snapcore/action-build@v1
+        id: snap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheelhouse-snap
+          path: ${{ steps.snap.outputs.snap }}

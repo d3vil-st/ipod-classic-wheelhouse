@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Snap build of wheelhouse's GTK4 + libadwaita GUI for Ubuntu (make snap, or
+# CI). The gnome extension provides GTK and libadwaita; the GUI needs
+# libadwaita >= 1.6 (internal/gui/gtk/ui): core26 (Ubuntu 26.04). core24's
+# GNOME 46 (libadwaita 1.5) is too old.
+#
+# The GUI runs as the user. The iPod is reached by the snap's own root
+# service (`wheelhouse serve`): socket-activated when the GUI connects,
+# exiting when idle, and asking polkit (the administrator password, once
+# per GUI session) before it serves anyone. Nothing outside the snap
+# changes; `snap remove --purge wheelhouse` takes all of it away.
+#
+# These interfaces are not auto-connected (until the store grants it);
+# after installing:
+#   sudo snap connect wheelhouse:raw-usb
+#   sudo snap connect wheelhouse:hardware-observe
+#   sudo snap connect wheelhouse:block-devices   # device details
+#   sudo snap connect wheelhouse:polkit
+name: wheelhouse
+base: core26
+# The version is the git tag (scripts/version.sh), set by the part below.
+adopt-info: wheelhouse
+summary: Install custom firmware on an iPod Classic
+description: |
+  wheelhouse takes a stock iPod Classic to custom firmware in a few guided
+  steps: it reads the iPod's model, lets you choose what to install
+  (Bluetooth audio, FLAC playback, Album Year, the click-wheel clicker and
+  more), and flashes it over USB.
+license: GPL-3.0-only
+grade: devel
+confinement: strict
+icon: internal/gui/gtk/icons/wheelhouse.svg
+
+apps:
+  wheelhouse:
+    command: bin/wheelhouse
+    extensions: [gnome]
+    common-id: io.github.d3vil_st.wheelhouse
+    desktop: usr/share/applications/io.github.d3vil_st.wheelhouse.desktop
+    plugs:
+      - hardware-observe # seeing the iPod arrive (sysfs)
+      # For `sudo wheelhouse install` etc. without the GUI and its service:
+      - network
+      - raw-usb
+      - block-devices
+
+  # The privileged part, as root (internal/helper). The GUI-less build:
+  # no GTK in a root process.
+  service:
+    command: bin/wheelhouse-cli serve
+    daemon: simple
+    restart-condition: never
+    sockets:
+      helper:
+        listen-stream: $SNAP_COMMON/helper.sock
+        socket-mode: 0666 # anyone may connect; polkit decides who is served
+    plugs:
+      - network          # Apple's firmware download
+      - network-bind     # its socket: snapd requires it for an app with sockets
+      - raw-usb          # the iPod in DFU and disk mode
+      - hardware-observe # finding the iPod (sysfs)
+      - block-devices    # its SCSI node, for the device details
+      - polkit
+
+plugs:
+  polkit:
+    interface: polkit
+    action-prefix: io.github.d3vil_st.wheelhouse
+
+parts:
+  wheelhouse:
+    plugin: go
+    source: .
+    build-snaps:
+      - go/1.24/stable
+    build-packages:
+      - git # scripts/version.sh: git describe, when CI's .version isn't there
+      - libusb-1.0-0-dev
+      - pkg-config
+    stage-packages:
+      - libusb-1.0-0
+    override-build: |
+      version=$(sh scripts/version.sh)
+      craftctl set version="$version"
+      ldflags="-X github.com/d3vil-st/ipod-classic-wheelhouse/internal/version.Version=$version"
+      go build -tags gtk -trimpath -buildvcs=false -ldflags "$ldflags" -o "$CRAFT_PART_INSTALL/bin/wheelhouse" ./cmd/wheelhouse
+      go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$CRAFT_PART_INSTALL/bin/wheelhouse-cli" ./cmd/wheelhouse
+      install -Dm644 packaging/linux/io.github.d3vil_st.wheelhouse.desktop \
+        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.d3vil_st.wheelhouse.desktop"
+      sed -i 's|^Icon=.*|Icon=${SNAP}/meta/gui/icon.svg|' \
+        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.d3vil_st.wheelhouse.desktop"
+      install -Dm644 packaging/linux/io.github.d3vil_st.wheelhouse.metainfo.xml \
+        "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml"
+      sh scripts/stamp-metainfo.sh \
+        "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml" "$version"
+    override-prime: |
+      craftctl default
+      # snapd installs meta/polkit/<plug>.*.policy when the polkit plug is
+      # connected, and removes it with the snap.
+      install -Dm644 "$CRAFT_PROJECT_DIR/packaging/linux/io.github.d3vil_st.wheelhouse.policy" \
+        "$CRAFT_PRIME/meta/polkit/polkit.io.github.d3vil_st.wheelhouse.policy"

@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//go:build windows
+
+package win32
+
+import (
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
+)
+
+// backend is what the GUI drives: the flows themselves, in this process
+// (the GUI runs as administrator: its manifest asks for it), or the demo.
+type backend struct {
+	present func() (diskMode, dfu bool)
+	// several is the refusal while more than one iPod is connected
+	// (flow.Attached), "" otherwise.
+	several func() string
+	info    func() (device.DeviceInfo, error) // SysInfo, without disturbing the iPod
+	detect  func(flow.UI) (device.DeviceInfo, error)
+	install func(ui flow.UI, fw, profile string) error
+	update  func(ui flow.UI, fw, profile string, freebooted bool) error
+	restore func(flow.UI) error
+	// abort asks the running flow to stop where it writes nothing
+	// (flow.Abort); flow.ErrWriting while it writes.
+	abort func() error
+}
+
+func realBackend() backend {
+	return backend{
+		present: device.Present,
+		several: func() string { _, msg := flow.Attached(); return msg },
+		info: func() (device.DeviceInfo, error) {
+			info, _, err := flow.ReadIPodInfo()
+			return info, err
+		},
+		// The model is read through the iPod's disk (it stays mounted);
+		// else by taking over its USB connection.
+		detect: func(ui flow.UI) (device.DeviceInfo, error) {
+			ui.Info("Reading the iPod…")
+			if info, _, err := flow.ReadIPodInfo(); err == nil {
+				ui.Detected(info)
+				return info, nil
+			}
+			ui.Info("Taking over the iPod's USB connection to read the model…")
+			return flow.DetectIPod(ui)
+		},
+		install: func(ui flow.UI, fw, profile string) error {
+			return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile})
+		},
+		update: func(ui flow.UI, fw, profile string, freebooted bool) error {
+			return flow.Update(ui, flow.UpdateOptions{Firmware: fw, Profile: profile, Freebooted: freebooted})
+		},
+		restore: func(ui flow.UI) error { return flow.Restore(ui, flow.RestoreOptions{}) },
+		abort:   flow.Abort,
+	}
+}
+
+// demoBackend simulates an iPod classic 160 GB (2.0.4) and the flows'
+// reports, for developing and previewing the GUI (WHEELHOUSE_GUI_DEMO=1).
+// It never opens USB. As the GTK app's (internal/gui/gtk/demo.go).
+var demoStop atomic.Bool
+
+func demoAbortable(ui flow.UI, ok bool) {
+	if a, is := ui.(flow.AbortableUI); is {
+		a.Abortable(ok)
+	}
+}
+
+func demoPause(d time.Duration) error {
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if demoStop.Load() {
+			return fmt.Errorf("%w: nothing was written to the iPod (demo)", flow.ErrAborted)
+		}
+	}
+	return nil
+}
+
+var demoBackend = backend{
+	abort:   func() error { demoStop.Store(true); return nil },
+	present: func() (bool, bool) { return true, false },
+	several: func() string { return "" },
+	info: func() (device.DeviceInfo, error) {
+		info := demoInfo()
+		info.DiskBytes = 160_041_885_696
+		return info, nil
+	},
+	detect: func(ui flow.UI) (device.DeviceInfo, error) {
+		time.Sleep(1500 * time.Millisecond)
+		info := demoInfo()
+		ui.Detected(info)
+		return info, nil
+	},
+	install: func(ui flow.UI, fw, profile string) error {
+		demoStop.Store(false)
+		var stopped error
+		pause := func(d time.Duration) {
+			if stopped == nil {
+				stopped = demoPause(d)
+			}
+		}
+		for i, s := range flow.Steps {
+			if stopped != nil {
+				return stopped
+			}
+			demoAbortable(ui, i != 2 && i != 4 && i != 5) // the bootloader patch, flash, restart write
+			ui.Step(i+1, len(flow.Steps), s.Name)
+			switch i {
+			case 0:
+				ui.Info("iPod classic (late 2009), firmware " + fw)
+				ui.Instruct("Put the iPod into DFU: hold Menu+Select about 8 seconds, until the screen goes blank.")
+				pause(3 * time.Second)
+				ui.Info("iPod in DFU")
+			case 1:
+				ui.Info("decrypting the firmware on the iPod: 15-20 min the first time, cached afterwards")
+				for f := 0.0; f <= 1; f += 0.04 {
+					ui.Progress("Decrypting", f)
+					pause(120 * time.Millisecond)
+				}
+				ui.Instruct("Decryption done. Now unplug the iPod, hold Menu+Select about 8 seconds " +
+					"until the screen goes blank, and plug it back in.")
+				pause(3 * time.Second)
+				ui.Info("bundle verified against the recipe's tested hash (" + profile + ")")
+			case 3:
+				ui.Instruct("The iPod restarts into its own firmware; reconnect the cable if it asks.")
+				pause(2 * time.Second)
+			case 4:
+				for f := 0.0; f <= 1; f += 0.05 {
+					ui.Progress("Flashing", f)
+					pause(150 * time.Millisecond)
+				}
+			default:
+				pause(800 * time.Millisecond)
+			}
+		}
+		return stopped
+	},
+	update: func(ui flow.UI, fw, profile string, freebooted bool) error {
+		demoStop.Store(false)
+		demoAbortable(ui, true)
+		var stopped error
+		pause := func(d time.Duration) {
+			if stopped == nil {
+				stopped = demoPause(d)
+			}
+		}
+		n := len(flow.UpdateSteps)
+		ui.Step(1, n, flow.UpdateSteps[0].Name)
+		ui.Info("bootloader patch: installed by wheelhouse (demo)")
+		pause(time.Second)
+		ui.Step(2, n, flow.UpdateSteps[1].Name+" "+fw)
+		ui.Info("firmware loaded from the cache (no DFU needed)")
+		pause(time.Second)
+		if stopped != nil {
+			return stopped
+		}
+		demoAbortable(ui, false) // flashing and the restart write
+		ui.Step(3, n, flow.UpdateSteps[2].Name)
+		for f := 0.0; f <= 1; f += 0.05 {
+			ui.Progress("Flashing", f)
+			pause(150 * time.Millisecond)
+		}
+		ui.Step(4, n, flow.UpdateSteps[3].Name)
+		pause(time.Second)
+		ui.Step(5, n, flow.UpdateSteps[4].Name)
+		return nil
+	},
+	restore: func(ui flow.UI) error {
+		ui.Step(1, 4, "Wait for the iPod in disk mode")
+		time.Sleep(time.Second)
+		ui.Step(2, 4, "Get Apple's firmware 2.0.4")
+		time.Sleep(time.Second)
+		ui.Step(3, 4, "Flash the stock firmware")
+		for f := 0.0; f <= 1; f += 0.05 {
+			ui.Progress("Flashing", f)
+			time.Sleep(150 * time.Millisecond)
+		}
+		ui.Step(4, 4, "Restart")
+		time.Sleep(time.Second)
+		return nil
+	},
+}
+
+// demoInfo is what a 160 GB iPod classic reports (made-up serials).
+func demoInfo() device.DeviceInfo {
+	return device.ParseSysInfo([]byte(`<key>UpdaterFamilyID</key><integer>35</integer>
+<key>FamilyID</key><integer>11</integer>
+<key>SerialNumber</key><string>DEMO0000000</string>
+<key>FireWireGUID</key><string>000A27000DEM0000</string>
+<key>BuildID</key><string>9.0.4</string>
+<key>VisibleBuildID</key><string>2.0.4</string>
+<key>RAM</key><integer>64</integer>
+<key>Language</key><string>en-US</string>
+<key>VolumeFormat</key><string>HFSPLUS</string>
+<key>CorruptDataPartition</key><false/>`))
+}

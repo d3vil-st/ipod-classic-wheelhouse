@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+import SwiftUI
+
+/// One step of a running flow, as the core reports it.
+struct StepRow: Identifiable {
+    let id: Int
+    var title: String
+    var note = ""
+    var state: Phase = .pending
+    enum Phase { case pending, running, done, failed }
+}
+
+enum Page: Equatable {
+    case welcome
+    case choose
+    case confirm(Plan)
+    case restoreConfirm
+    case running(String)
+    case uninstall
+}
+
+/// What the user chose to install.
+struct Plan: Equatable {
+    var firmware: String
+    var profile: String // bundle.Name: features joined by "+", or "core"
+    var summary: String
+    var update: Bool // keep the bootloader patch (wheelhouse update)
+    var freebooted: Bool // the user says it has the patch (not recorded)
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var page: Page = .welcome
+    @Published var status: Status?
+    @Published var ipod: IPod?
+    @Published var features: FeaturesInfo?
+    @Published var running = false
+    /// A newer release on GitHub, if there is one (checked once, quietly).
+    @Published var newer: UpdateInfo?
+
+    // The running flow.
+    @Published var steps: [StepRow] = []
+    @Published var instruction: String?
+    @Published var progressLabel = ""
+    @Published var progress: Double?
+    @Published var log = ""
+    @Published var canStop = false // nothing is being written: Stop works
+    @Published var stoppedFlow = false
+    /// The flow ended: its outcome shows under the steps (no page of its own).
+    @Published var finished = false
+    @Published var failure: String?
+
+    private var timer: Timer?
+    private var reading = false
+
+    func start() {
+        Task { features = await Core.json(FeaturesInfo.self, "features") }
+        Task {
+            if let u = await Core.json(UpdateInfo.self, "check-update", "--json"), u.version != nil {
+                newer = u
+            }
+        }
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    /// Connection state, and the iPod's details once per connection (from
+    /// its mounted volume: no password needed).
+    func refresh() {
+        guard !running else { return } // the flow owns the iPod meanwhile
+        Task {
+            let s = await Core.json(Status.self, "status")
+            status = s
+            if !(s?.ipodsError ?? "").isEmpty {
+                ipod = nil // several iPods: none of them is "this iPod"
+            } else if s?.diskMode == true && s?.dfu != true {
+                if ipod == nil && !reading {
+                    reading = true
+                    ipod = await Core.json(IPod.self, "identify", "--json")
+                    reading = false
+                }
+            } else {
+                ipod = nil
+            }
+        }
+    }
+
+    // MARK: flows
+
+    func install(_ plan: Plan) {
+        var args = [plan.update ? "update" : "install", "--json", "--yes",
+                    "--fw", plan.firmware, "--profile", plan.profile]
+        if plan.update && plan.freebooted { args.append("--freebooted") }
+        run(plan.update ? "Updating" : "Installing", args)
+    }
+
+    func restore() { run("Restoring", ["restore", "--json", "--yes"]) }
+
+    func stop() { canStop = false; Core.stop() }
+
+    private func run(_ title: String, _ args: [String]) {
+        canStop = false
+        stoppedFlow = false
+        finished = false
+        failure = nil
+        steps = []
+        instruction = nil
+        progress = nil
+        log = ""
+        running = true
+        page = .running(title)
+        Task {
+            let error = await Core.flow(args) { [weak self] e in self?.handle(e) }
+            running = false
+            canStop = false
+            if let i = steps.lastIndex(where: { $0.state == .running }) {
+                steps[i].state = error == nil ? .done : (stoppedFlow ? .pending : .failed)
+            }
+            if let error { log += "error: \(error)\n" }
+            ipod = nil // read again: the iPod restarted
+            failure = error
+            finished = true
+            page = .running(error == nil ? "Done" : (stoppedFlow ? "Stopped" : "Failed"))
+        }
+    }
+
+    private func handle(_ e: FlowEvent) {
+        switch e.event {
+        case "step":
+            for i in steps.indices where steps[i].state == .running { steps[i].state = .done }
+            let n = e.n ?? (steps.count + 1)
+            let title = e.title ?? ""
+            if let i = steps.firstIndex(where: { $0.id == n }) {
+                steps[i].title = title
+                steps[i].state = .running
+            } else {
+                steps.append(StepRow(id: n, title: title, state: .running))
+            }
+            instruction = nil
+            progress = nil
+            log += "== \(title)\n"
+        case "info":
+            let text = e.text ?? ""
+            log += text + "\n"
+            if let i = steps.lastIndex(where: { $0.state == .running }) {
+                steps[i].note = text.components(separatedBy: "\n").first ?? text
+            }
+        case "instruct":
+            instruction = e.text
+            log += "> " + (e.text ?? "") + "\n"
+        case "abortable":
+            canStop = e.value ?? false
+        case "error":
+            stoppedFlow = e.aborted ?? false
+        case "progress":
+            instruction = nil
+            progressLabel = e.label ?? ""
+            progress = e.fraction
+        default:
+            break
+        }
+    }
+}
+
+/// The feature rules (bluewheel's manifest), as bundle.Manifest applies them.
+struct Selection: Equatable {
+    var chosen: Set<String>
+    var demo = false
+    var alwaysOn: [String] = [] // carried by every install, not offered
+
+    static func preset(_ m: Manifest, _ fw: String, alwaysOn: [String]) -> Selection {
+        Selection(chosen: Set(m.presets["full"]?[fw] ?? []), alwaysOn: alwaysOn)
+    }
+
+    /// What the iPod runs now, from the name it reports ("bt+flac+sysinfo+demo").
+    static func running(_ profile: String, alwaysOn: [String]) -> Selection {
+        let parts = profile.split(separator: "+").map(String.init)
+        return Selection(chosen: Set(parts.filter { $0 != "demo" && $0 != "core" }),
+                         demo: parts.contains("demo"), alwaysOn: alwaysOn)
+    }
+
+    func excluded(_ f: String, _ m: Manifest) -> String? {
+        m.excludes[f]?.first(where: { chosen.contains($0) })
+    }
+
+    /// The chosen features (not the always-on ones).
+    func names(_ m: Manifest, _ fw: String) -> [String] {
+        m.features.filter { $0.firmwares.contains(fw) && chosen.contains($0.name) && excluded($0.name, m) == nil
+            && !alwaysOn.contains($0.name) }
+            .map(\.name)
+    }
+
+    func demoAllowed(_ m: Manifest) -> Bool {
+        (m.variants["demo"]?.needsAny ?? []).contains(where: chosen.contains)
+    }
+
+    /// The recipe name (bundle.Name).
+    func profile(_ m: Manifest, _ fw: String) -> String {
+        let extra = m.features.filter { $0.firmwares.contains(fw) && alwaysOn.contains($0.name) }.map(\.name)
+        var name = (names(m, fw) + extra).sorted().joined(separator: "+")
+        if name.isEmpty { name = "core" }
+        if demo && demoAllowed(m) { name += "+demo" }
+        return name
+    }
+
+    func summary(_ m: Manifest, _ fw: String) -> String {
+        let n = names(m, fw)
+        var parts = m.features.filter { n.contains($0.name) }.map(\.title)
+        if parts.isEmpty { parts = ["the custom-firmware framework alone"] }
+        if demo && demoAllowed(m) { parts.append("demo Bluetooth module") }
+        return parts.joined(separator: ", ")
+    }
+}

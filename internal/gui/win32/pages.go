@@ -1,0 +1,1088 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//go:build windows
+
+package win32
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/update"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/version"
+)
+
+// The pages, as the GTK app has them (internal/gui/gtk): welcome, read
+// the iPod and choose the features, confirm, the flow's progress with its
+// outcome under the steps, and uninstall.
+
+const pollTimer = 1
+
+// --- welcome ------------------------------------------------------------
+
+func (w *window) welcomePage() *page {
+	p := w.newPage("wheelhouse")
+	header := p.add(kPaint, "", fBody, cText)
+	header.measure = func(hdc uintptr, width int) int {
+		return max(w.s(56), w.textHeight(hdc, fTitle, "wheelhouse", width)+
+			w.textHeight(hdc, fBody, "Custom firmware", width)+w.s(2))
+	}
+	header.paint = func(hdc uintptr, r rect) {
+		s := w.s
+		if w.logo != 0 {
+			call(procDrawIconEx, hdc, 0, uintptr((int(r.Bottom)-s(56))/2), w.logo, uintptr(s(56)), uintptr(s(56)), 0, 0, diNormal)
+		}
+		x := int32(s(56 + 14))
+		th := w.textHeight(hdc, fTitle, "wheelhouse", int(r.Right))
+		sh := w.textHeight(hdc, fBody, "Custom firmware", int(r.Right))
+		y := (r.Bottom - int32(th+sh+s(2))) / 2
+		call(procSetBkMode, hdc, transparent)
+		call(procSetTextColor, hdc, uintptr(cText.rgb()))
+		w.drawText(hdc, fTitle, "wheelhouse", rect{x, y, r.Right, r.Bottom})
+		call(procSetTextColor, hdc, uintptr(cDim.rgb()))
+		w.drawText(hdc, fBody, "Custom firmware for the iPod Classic", rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
+	}
+	p.row(8, header)
+
+	// A newer release, if GitHub has one (checked once, quietly).
+	newer := p.banner("Update available", "", cAccent)
+	newerRow := p.row(14, newer).hide()
+	download := p.add(kLink, "Download", fBody, cText)
+	downloadRow := p.row(4, download).hide()
+	go func() {
+		r, ok := update.Check(context.Background(), version.String())
+		if !ok {
+			return
+		}
+		w.post(func() {
+			newer.setBanner("Update available", "wheelhouse "+r.Version+" is available.", cAccent)
+			download.set("Download wheelhouse " + r.Version)
+			download.onClick = func() { openURL(r.URL) }
+			newerRow.hidden, downloadRow.hidden = false, false
+			p.relayout()
+		})
+	}()
+
+	p.heading(20, "This iPod")
+	connection := p.dim(2, "…")
+	d := newDetails(p)
+
+	install := p.button("Install custom firmware", true, func() { w.push(w.detectPage()) })
+	restore := p.button("Restore stock firmware", false, func() { w.push(w.confirmRestorePage()) })
+	p.row(20, install, restore)
+
+	about := p.label(aboutText(), fCaption, cDim)
+	p.row(18, about)
+	uninstall := p.add(kLink, "Remove wheelhouse's files from this computer…", fCaption, cText)
+	uninstall.onClick = func() {
+		if !w.running {
+			w.push(w.uninstallPage())
+		}
+	}
+	p.row(4, uninstall)
+
+	// SysInfo is read once per connection, off the window's thread,
+	// through the system's SCSI layer (the iPod stays mounted).
+	var polling, reading, haveInfo bool
+	refresh := func() {
+		if polling || w.running || !w.isTop(p) {
+			return
+		}
+		polling = true
+		go func() {
+			diskMode, dfu := w.be.present()
+			several := w.be.several()
+			w.post(func() {
+				polling = false
+				// One iPod at a time: with several, no iPod's details, and
+				// no action until only one is left.
+				install.enable(several == "")
+				restore.enable(several == "")
+				switch {
+				case several != "":
+					connection.set(several)
+				case dfu:
+					connection.set("connected, in DFU mode")
+				case diskMode:
+					connection.set("connected")
+				default:
+					connection.set("not connected — plug the iPod into this computer")
+				}
+				if !diskMode || dfu || several != "" {
+					haveInfo = false
+					d.hide()
+					return
+				}
+				if haveInfo || reading {
+					return
+				}
+				reading = true
+				go func() {
+					info, err := w.be.info()
+					w.post(func() {
+						reading = false
+						switch {
+						case err == nil:
+							haveInfo = true
+							d.show(info)
+						case errors.Is(err, os.ErrPermission):
+							haveInfo = true
+							d.denied()
+						}
+						// Else: not attached to the system yet (the disk
+						// appears a moment after USB): next tick.
+					})
+				}()
+			})
+		}()
+	}
+	refresh()
+	w.every(pollTimer, 1000, refresh)
+	return p
+}
+
+func aboutText() string {
+	recipes, n := bundle.RecipesVersion()
+	text := "wheelhouse " + version.String()
+	if n == 0 {
+		return text + " · no recipes embedded"
+	}
+	return fmt.Sprintf("%s · %d recipes, bluewheel %s", text, n, recipes)
+}
+
+// details shows the iPod: its model and firmware, the custom firmware it
+// runs or what wheelhouse can install, and the rest under More details.
+type details struct {
+	p                               *page
+	model, custom, support          *control
+	modelRow, customRow, supportRow *row
+	corrupt                         *row
+	moreLink                        *row
+	more                            []*row
+	serial, capacity, disk, guid    *control
+	language, ram, build            *control
+	open                            bool
+	visible                         bool
+}
+
+func newDetails(p *page) *details {
+	d := &details{p: p}
+	kv := func(name string, field bool) (*control, *row) {
+		n := p.label(name, fBody, cText)
+		var v *control
+		if field {
+			v = p.add(kField, "", fBody, cDim)
+		} else {
+			v = p.label("", fBody, cDim)
+		}
+		return v, p.row(6, n, v).width(150, 0).hide()
+	}
+	d.model, d.modelRow = kv("Model", false)
+	d.corrupt = p.row(8, p.banner("Data partition", "The iPod reports it as corrupt: restore it before installing.", cError)).hide()
+	d.custom, d.customRow = kv("Custom firmware", false)
+	d.support, d.supportRow = kv("wheelhouse", false)
+	link := p.add(kLink, "More details", fCaption, cText)
+	link.onClick = func() {
+		d.open = !d.open
+		if d.open {
+			link.set("Fewer details")
+		} else {
+			link.set("More details")
+		}
+		d.update()
+	}
+	d.moreLink = p.row(8, link).hide()
+	add := func(name string, field bool) *control {
+		v, r := kv(name, field)
+		r.indented(16)
+		d.more = append(d.more, r)
+		return v
+	}
+	d.serial = add("Serial number", true)
+	d.capacity = add("Capacity", false)
+	d.disk = add("Disk format", false)
+	d.guid = add("FireWire GUID", true)
+	d.language = add("Language", false)
+	d.ram = add("Memory", false)
+	d.build = add("Internal build", true)
+	return d
+}
+
+func (d *details) hide() {
+	if !d.visible {
+		return
+	}
+	d.visible = false
+	d.update()
+}
+
+func (d *details) update() {
+	for _, r := range []*row{d.modelRow, d.moreLink} {
+		r.hidden = !d.visible
+	}
+	if !d.visible {
+		d.corrupt.hidden, d.customRow.hidden, d.supportRow.hidden = true, true, true
+	}
+	for _, r := range d.more {
+		r.hidden = !d.visible || !d.open
+	}
+	d.p.relayout()
+}
+
+// denied: Windows let wheelhouse see the iPod but not read it.
+func (d *details) denied() {
+	d.visible = true
+	d.model.set("its details can't be read: wheelhouse needs administrator rights")
+	d.modelRow.hidden = false
+	d.customRow.hidden, d.supportRow.hidden, d.corrupt.hidden = true, true, true
+	d.moreLink.hidden = true
+	for _, r := range d.more {
+		r.hidden = true
+	}
+	d.p.relayout()
+}
+
+func (d *details) show(info device.DeviceInfo) {
+	orDash := func(s string) string {
+		if s == "" {
+			return "—"
+		}
+		return s
+	}
+	d.visible = true
+	d.model.set(orDash(info.Model) + " · firmware " + orDash(info.VisibleBuildID))
+	d.serial.set(orDash(info.SerialNumber))
+	d.capacity.set(orDash(humanBytes(info.DiskBytes)))
+	d.disk.set(orDash(info.DiskFormat()))
+	d.guid.set(orDash(info.FireWireGUID))
+	d.language.set(orDash(info.Language))
+	if info.RAMMB > 0 {
+		d.ram.set(fmt.Sprintf("%d MB", info.RAMMB))
+	} else {
+		d.ram.set("—")
+	}
+	d.build.set(orDash(info.BuildID))
+	d.corrupt.hidden = !info.CorruptData
+	if fw, _, err := flow.ProfilesFor(info); err != nil {
+		d.support.set(err.Error())
+	} else {
+		d.support.set(fmt.Sprintf("can install custom firmware %s on it, with %d features to choose from",
+			fw, len(bundle.Features().Choosable(fw))))
+	}
+	d.customRow.hidden = true
+	if bs := flow.CheckBuild(info, info.Firmware); bs.Profile != "" {
+		names, _ := bundle.Features().Split(bs.Profile)
+		var titles []string
+		for _, f := range bundle.Features().Features {
+			if slices.Contains(names, f.Name) && !slices.Contains(bundle.AlwaysOn, f.Name) {
+				titles = append(titles, f.Title)
+			}
+		}
+		if len(titles) == 0 {
+			titles = []string{"the framework alone"}
+		}
+		sub := strings.Join(titles, ", ") + " (bluewheel " + bs.Version + ")"
+		switch bs.Update {
+		case "current":
+			sub += " — up to date"
+		case "available":
+			sub += " — update available: bluewheel " + bs.Available
+		case "ipod-newer":
+			sub += " — newer than this wheelhouse's (" + bs.Available + ")"
+		case "different":
+			sub += " — this wheelhouse has another build (" + bs.Available + ")"
+		}
+		d.custom.set(sub)
+		d.customRow.hidden = false
+	}
+	// What wheelhouse can do: said by the custom firmware row when there
+	// is one (its update status), else here.
+	d.supportRow.hidden = !d.customRow.hidden
+	d.update()
+}
+
+// humanBytes shows a capacity the way iPods are sold (decimal GB).
+func humanBytes(n int64) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n >= 1e12:
+		return fmt.Sprintf("%.1f TB", float64(n)/1e12)
+	default:
+		return fmt.Sprintf("%.0f GB", float64(n)/1e9)
+	}
+}
+
+// --- read the iPod, choose ----------------------------------------------
+
+func (w *window) detectPage() *page {
+	p := w.newPage("Install")
+	// The heading says what the page is for at each stage: connecting, then
+	// choosing (or why it can't).
+	heading := p.heading(8, "Connect the iPod")
+	hint := p.text(10, "Connect the iPod normally (not in DFU mode). It can stay mounted: wheelhouse "+
+		"never touches your music; it writes only to the iPod's firmware partition.")
+	status := p.dim(14, "Looking for the iPod…")
+	alive := true
+	p.onClose = func() { alive = false }
+
+	go func() {
+		if _, dfu := w.be.present(); dfu {
+			w.post(func() {
+				if !alive {
+					return
+				}
+				status.set("")
+				heading.set("Choose the firmware")
+				hint.set("The iPod is in DFU mode, where its model can't be read. Choose the firmware it " +
+					"runs (wheelhouse checks the model again before flashing anything firmware-specific):")
+				w.firmwareChooser(p)
+			})
+			return
+		}
+		info, err := w.be.detect(statusUI{w: w, set: func(s string) {
+			if alive {
+				status.set(s)
+			}
+		}})
+		var fw string
+		var perr error
+		if err == nil {
+			fw, _, perr = flow.ProfilesFor(info)
+		}
+		w.post(func() {
+			if !alive {
+				return
+			}
+			status.set("")
+			switch {
+			case err != nil:
+				heading.set("Couldn't read the iPod")
+				hint.set(upperFirst(err.Error()) + ".")
+				again := p.button("Try again", false, func() {
+					w.pop()
+					w.push(w.detectPage())
+				})
+				p.row(14, again).width(-1)
+			case perr != nil:
+				heading.set("wheelhouse can't install on this iPod")
+				hint.set(info.Model + ": " + perr.Error())
+			default:
+				heading.set("Choose what to install")
+				hint.set(fmt.Sprintf("%s, firmware %s.", info.Model, fw))
+				w.featureChooser(p, fw, &info)
+			}
+			p.relayout()
+		})
+	}()
+	return p
+}
+
+// firmwareChooser asks for the firmware when the model can't be read.
+func (w *window) firmwareChooser(p *page) {
+	names := map[string]string{
+		"2.0.4": "iPod classic, late 2009 (the thin 160 GB model)",
+		"1.1.2": "iPod classic, 2007 (80/160 GB) or 2008 (120 GB)",
+	}
+	p.heading(18, "Firmware")
+	var radios []*control
+	from := 0
+	chosen := ""
+	for _, fw := range device.SupportedFirmwares {
+		fw := fw
+		r := p.add(kRadio, fw+" — "+names[fw], fBody, cText)
+		radios = append(radios, r)
+		r.onClick = func() {
+			for _, o := range radios {
+				o.check(o == r)
+			}
+			if chosen == fw {
+				return
+			}
+			chosen = fw
+			p.truncate(from)
+			w.featureChooser(p, fw, nil)
+			p.relayout()
+		}
+		p.row(6, r)
+	}
+	from = len(p.rows)
+	p.relayout()
+}
+
+// truncate removes the rows from n on (a feature chooser for another
+// firmware).
+func (p *page) truncate(n int) {
+	if n >= len(p.rows) {
+		return
+	}
+	for _, r := range p.rows[n:] {
+		for _, c := range r.ctls {
+			delete(controls, c.id)
+			delete(byHwnd, c.hwnd)
+			delete(banners, c)
+			call(procDestroyWindow, c.hwnd)
+			p.ctls = slices.DeleteFunc(p.ctls, func(o *control) bool { return o == c })
+		}
+	}
+	p.rows = p.rows[:n]
+}
+
+// featureChooser offers the features of fw, as bluewheel's manifest
+// combines them: one choice per group (Bluetooth: off, audio, or audio
+// with the phone companion), a switch for each other feature, and the
+// demo module where Bluetooth is on. Every valid combination is an
+// embedded recipe; it starts on what the iPod runs, else on everything.
+//
+// info is the iPod read in disk mode (nil in DFU): then an update, which
+// keeps the iPod's bootloader patch and skips DFU, is offered too, and
+// chosen up front for an iPod wheelhouse knows it patched.
+func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
+	m := bundle.Features()
+	features := m.Choosable(fw)
+	if len(features) == 0 || len(bundle.EmbeddedProfiles(fw)) == 0 {
+		p.text(18, "This build of wheelhouse has nothing to install on firmware "+fw+".")
+		return
+	}
+
+	update, known := false, false
+	if info != nil {
+		var why string
+		if b, ok := flow.KnownBootloader(*info); ok {
+			known = true
+			if b.How == "running" {
+				why = "it runs custom firmware, which only starts on the patched bootloader"
+			} else {
+				why = "wheelhouse installed it on " + b.Since.Local().Format("2 January 2006")
+			}
+		} else if w.demo {
+			known, why = true, "wheelhouse installed it on a demo day"
+		}
+		p.heading(18, "How")
+		sw := p.add(kCheck, "Just update the firmware", fBody, cText)
+		p.row(8, sw)
+		desc := "Only if this iPod already has the patched bootloader (from bluewheel, or wheelhouse on " +
+			"another computer). On one that doesn't, custom firmware won't start until a full install " +
+			"or a restore."
+		if known {
+			desc = "This iPod has the patched bootloader (" + why + "). Skips the bootloader install and, " +
+				"with Apple's firmware already decrypted on this computer, DFU mode."
+			sw.check(true)
+			update = true
+		}
+		p.row(2, p.label(desc, fCaption, cDim)).indented(caption)
+		sw.onClick = func() { update = sw.checked() }
+	}
+
+	// Start from what the iPod runs (it names its build), else everything.
+	chosen := map[string]bool{}
+	demo := false
+	if info != nil && info.BluewheelProfile != "" {
+		names, variants := m.Split(info.BluewheelProfile)
+		for _, f := range names {
+			chosen[f] = true
+		}
+		demo = slices.Contains(variants, "demo")
+	} else {
+		for _, f := range m.Presets[bundle.DefaultProfile][fw] {
+			chosen[f] = true
+		}
+	}
+	inGroup := map[string]string{}
+	for g, members := range m.Groups {
+		for _, f := range members {
+			inGroup[f] = g
+		}
+	}
+
+	var refresh func()
+	type toggle struct {
+		check *control
+		desc  *control
+		rows  []*row
+	}
+	switches := map[string]*toggle{}
+
+	// Groups: a choice each, "Off" first, and the variants they allow.
+	groupNames := make([]string, 0, len(m.Groups))
+	for g := range m.Groups {
+		groupNames = append(groupNames, g)
+	}
+	slices.Sort(groupNames)
+	for _, g := range groupNames {
+		var members []bundle.Feature
+		for _, f := range features {
+			if inGroup[f.Name] == g {
+				members = append(members, f)
+			}
+		}
+		if len(members) == 0 {
+			continue
+		}
+		p.heading(20, strings.ToUpper(g[:1])+g[1:])
+		var radios []*control
+		addChoice := func(feature, title, desc string) {
+			r := p.add(kRadio, title, fBody, cText)
+			radios = append(radios, r)
+			on := feature == ""
+			for _, f := range m.Groups[g] {
+				if chosen[f] {
+					on = f == feature
+				}
+			}
+			r.check(on)
+			r.onClick = func() {
+				for _, o := range radios {
+					o.check(o == r)
+				}
+				for _, f := range m.Groups[g] {
+					chosen[f] = f == feature
+				}
+				refresh()
+			}
+			p.row(8, r)
+			if desc != "" {
+				p.row(0, p.label(desc, fCaption, cDim)).indented(caption)
+			}
+		}
+		addChoice("", "Off", "")
+		for _, f := range members {
+			addChoice(f.Name, f.Title, f.Description)
+		}
+		// Variants that need this group (the demo module).
+		for v, spec := range m.Variants {
+			if !slices.ContainsFunc(spec.NeedsAny, func(f string) bool { return inGroup[f] == g }) {
+				continue
+			}
+			sw := p.add(kCheck, variantTitle(v), fBody, cText)
+			sw.check(demo)
+			desc := p.label(spec.Description, fCaption, cDim)
+			t := &toggle{check: sw, desc: desc, rows: []*row{p.row(10, sw), p.row(0, desc).indented(caption)}}
+			sw.onClick = func() {
+				demo = sw.checked()
+				refresh()
+			}
+			switches["+"+v] = t
+		}
+	}
+
+	// Everything else: a switch each.
+	p.heading(20, "Features")
+	for _, f := range features {
+		if inGroup[f.Name] != "" {
+			continue
+		}
+		f := f
+		sw := p.add(kCheck, f.Title, fBody, cText)
+		sw.check(chosen[f.Name])
+		desc := p.label(f.Description, fCaption, cDim)
+		t := &toggle{check: sw, desc: desc, rows: []*row{p.row(8, sw), p.row(0, desc).indented(caption)}}
+		sw.onClick = func() {
+			chosen[f.Name] = sw.checked()
+			refresh()
+		}
+		switches[f.Name] = t
+	}
+
+	note := p.label("", fCaption, cDim)
+	p.row(16, note)
+	var next *control
+	next = p.button("Continue", true, nil)
+	p.row(12, next).width(-1)
+
+	excluded := func(f string) bool {
+		return slices.ContainsFunc(m.Excludes[f], func(o string) bool { return chosen[o] })
+	}
+	selection := func() (names []string, variants []string) {
+		for _, f := range features {
+			if chosen[f.Name] && !excluded(f.Name) {
+				names = append(names, f.Name)
+			}
+		}
+		if demo {
+			variants = append(variants, "demo")
+		}
+		return names, variants
+	}
+
+	refresh = func() {
+		// A feature another chosen one includes shows on, disabled, and
+		// says so; off again, it shows the user's own choice.
+		for f, others := range m.Excludes {
+			t, ok := switches[f]
+			if !ok {
+				continue
+			}
+			var by string
+			for _, o := range others {
+				if chosen[o] {
+					by = o
+				}
+			}
+			desc := ""
+			if feat, ok := m.Feature(f); ok {
+				desc = feat.Description
+			}
+			if by != "" {
+				byTitle := by
+				if feat, ok := m.Feature(by); ok {
+					byTitle = feat.Title
+				}
+				t.check.enable(false)
+				t.check.check(true)
+				t.desc.set("Included with " + byTitle + ". " + desc)
+			} else {
+				t.check.enable(true)
+				t.check.check(chosen[f])
+				t.desc.set(desc)
+			}
+		}
+		// Variants show where what they need is chosen.
+		for v, spec := range m.Variants {
+			t, ok := switches["+"+v]
+			if !ok {
+				continue
+			}
+			need := slices.ContainsFunc(spec.NeedsAny, func(f string) bool { return chosen[f] })
+			for _, r := range t.rows {
+				r.hidden = !need
+			}
+			if !need && v == "demo" {
+				demo = false
+				t.check.check(false)
+			}
+		}
+		names, variants := selection()
+		err := m.Check(fw, names, variants)
+		profile := bundle.Name(names, variants)
+		switch {
+		case err != nil:
+			note.set(err.Error())
+		case !bundle.Embedded(fw, profile):
+			err = bundle.ErrNoEmbeddedRecipe
+			note.set("This build of wheelhouse has no recipe for this combination.")
+		case len(names) == 0:
+			note.set("Nothing chosen: the custom-firmware framework alone, to check the iPod starts " +
+				"custom firmware.")
+		default:
+			note.set("")
+		}
+		next.enable(err == nil)
+		p.relayout()
+	}
+	refresh()
+
+	next.onClick = func() {
+		names, variants := selection()
+		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		if update {
+			// Not recorded here: the user's switch is their word for it.
+			w.push(w.confirmUpdatePage(fw, name, what, !known))
+			return
+		}
+		w.push(w.confirmInstallPage(fw, name, what))
+	}
+}
+
+// caption is how far a check box's or radio button's description is
+// indented: under its text, past the box.
+const caption = 22
+
+// summary names a selection for people: "Bluetooth audio, FLAC playback".
+func summary(m *bundle.Manifest, names, variants []string) string {
+	var parts []string
+	for _, f := range m.Features {
+		if slices.Contains(names, f.Name) {
+			parts = append(parts, f.Title)
+		}
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "the custom-firmware framework alone")
+	}
+	for _, v := range variants {
+		parts = append(parts, strings.ToLower(variantTitle(v)))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func variantTitle(v string) string {
+	if v == "demo" {
+		return "Demo Bluetooth module"
+	}
+	return v
+}
+
+// statusUI shows a short helper flow's (model detection's) latest report
+// in one line, so a wait (the iPod settling on USB) is explained.
+type statusUI struct {
+	w   *window
+	set func(string)
+}
+
+func (u statusUI) show(text string) {
+	line := strings.SplitN(text, "\n", 2)[0]
+	u.w.post(func() { u.set(line) })
+}
+
+func (u statusUI) Step(_, _ int, title string)     { u.show(title) }
+func (u statusUI) Info(text string)                { u.show(text) }
+func (u statusUI) Instruct(text string)            { u.show(text) }
+func (u statusUI) Progress(string, float64)        {}
+func (u statusUI) Detected(info device.DeviceInfo) { u.show("Found " + info.Model) }
+
+// --- confirm ------------------------------------------------------------
+
+func (w *window) confirmPage(title, heading, body, action string, start func()) *page {
+	p := w.newPage(title)
+	p.heading(8, heading)
+	p.text(12, body)
+	p.row(20, p.button(action, true, start)).width(-1)
+	return p
+}
+
+func (w *window) confirmInstallPage(fw, profile, summary string) *page {
+	return w.confirmPage("Install", "Install custom firmware?",
+		"With "+summary+".\n\nwheelhouse patches the iPod's bootloader and flashes custom firmware "+fw+
+			". Keep the iPod connected until it is done; it will ask you to put it into DFU mode. "+
+			"You can go back to Apple's firmware with Restore at any time.",
+		"Install", func() {
+			w.runFlow("Installing", flow.Steps, func(ui flow.UI) error { return w.be.install(ui, fw, profile) })
+		})
+}
+
+func (w *window) confirmUpdatePage(fw, profile, summary string, freebooted bool) *page {
+	return w.confirmPage("Update", "Update the custom firmware?",
+		"With "+summary+".\n\nwheelhouse flashes custom firmware "+fw+" over the one on the iPod, keeping its "+
+			"bootloader patch: no bootloader install, and DFU mode only if Apple's firmware isn't "+
+			"decrypted on this computer yet. Keep the iPod connected until it is done.",
+		"Update", func() {
+			w.runFlow("Updating", flow.UpdateSteps, func(ui flow.UI) error {
+				return w.be.update(ui, fw, profile, freebooted)
+			})
+		})
+}
+
+func (w *window) confirmRestorePage() *page {
+	return w.confirmPage("Restore", "Restore Apple's firmware?",
+		"wheelhouse downloads Apple's firmware for this iPod, checks it, and flashes it. "+
+			"Connect the iPod normally (not in DFU mode) and keep it connected until it is done.",
+		"Restore", func() { w.runFlow("Restoring", nil, w.be.restore) })
+}
+
+// --- progress -----------------------------------------------------------
+
+// progress shows a flow as it runs; it implements flow.UI (and
+// flow.AbortableUI) from the flow's goroutine.
+type progress struct {
+	w        *window
+	p        *page
+	instruct *control
+	marks    []*control
+	titles   []*control
+	notes    []*row
+	current  int
+	stepsEnd int // the rows before the bar: new steps go here
+	bar      *control
+	barRow   *row
+	barText  *control
+	stop     *control
+	stopNote *control
+	stopRow  *row
+	outcome  *control
+	outRow   *row
+	actions  *row
+	log      *control
+}
+
+func (w *window) runFlow(title string, steps []flow.Step, run func(flow.UI) error) {
+	p := w.newPage(title)
+	pr := &progress{w: w, p: p, current: -1}
+	pr.instruct = p.banner("Do this now", "", cAccent)
+	p.row(8, pr.instruct).hide()
+	for i, s := range steps {
+		pr.addStep(i, s.Name)
+	}
+	pr.stepsEnd = len(p.rows)
+	pr.bar = p.add(kProgress, "", fBody, cText)
+	pr.barRow = p.row(16, pr.bar).hide()
+	pr.barText = p.label("", fCaption, cDim)
+	p.row(4, pr.barText)
+	pr.outcome = p.banner("", "", cSuccess)
+	pr.outRow = p.row(16, pr.outcome).hide()
+	pr.actions = p.row(12).hide()
+	pr.stop = p.button("Stop", false, func() {
+		pr.stop.enable(false)
+		if err := w.be.abort(); err != nil {
+			pr.stop.enable(true)
+			pr.stopNote.set("Writing to the iPod: it can't stop now")
+		}
+	})
+	pr.stop.enable(false) // the flow says when (Abortable)
+	pr.stopNote = p.label("", fCaption, cDim)
+	pr.stopRow = p.row(16, pr.stop, pr.stopNote).width(-1, 0)
+	details := p.add(kLink, "Details", fCaption, cText)
+	p.row(16, details)
+	pr.log = p.add(kLog, "", fMono, cText)
+	logRow := p.row(6, pr.log).hide()
+	details.onClick = func() {
+		logRow.hidden = !logRow.hidden
+		p.relayout()
+	}
+
+	w.running = true
+	w.push(p)
+	go func() {
+		err := run(pr)
+		w.post(func() { pr.finish(err) })
+	}()
+}
+
+// addStep adds step i's row (a mark, the title, and a note under it).
+func (pr *progress) addStep(i int, title string) {
+	p := pr.p
+	mark := p.label("○", fSymbol, cDim)
+	t := p.label(title, fBody, cText)
+	note := p.label("", fCaption, cDim)
+	r := &row{ctls: []*control{mark, t}, widths: []int{22, 0}, gap: 8}
+	nr := &row{ctls: []*control{note}, indent: 34, hidden: true}
+	if pr.stepsEnd > 0 && pr.stepsEnd <= len(p.rows) { // a step the list didn't name: before the bar
+		p.rows = slices.Insert(p.rows, pr.stepsEnd, r, nr)
+		pr.stepsEnd += 2
+	} else {
+		p.rows = append(p.rows, r, nr)
+	}
+	for len(pr.marks) <= i {
+		pr.marks, pr.titles, pr.notes = append(pr.marks, nil), append(pr.titles, nil), append(pr.notes, nil)
+	}
+	pr.marks[i], pr.titles[i], pr.notes[i] = mark, t, nr
+}
+
+func (pr *progress) mark(i int, state string) {
+	if i < 0 || i >= len(pr.marks) || pr.marks[i] == nil {
+		return
+	}
+	m := pr.marks[i]
+	switch state {
+	case "running":
+		m.setColor(cAccent)
+		m.set("▶")
+	case "done":
+		m.setColor(cSuccess)
+		m.set("✓")
+	case "failed":
+		m.setColor(cError)
+		m.set("✗")
+	default:
+		m.setColor(cDim)
+		m.set("○")
+	}
+}
+
+func (pr *progress) appendLog(text string) {
+	text = winText(text) + "\r\n"
+	n := call(procGetWindowTextLengthW, pr.log.hwnd)
+	sendMessage(pr.log.hwnd, emSetSel, n, n)
+	sendMessage(pr.log.hwnd, emReplaceSel, 0, ptrString(text))
+	sendMessage(pr.log.hwnd, emScrollCaret, 0, 0)
+}
+
+// Step implements flow.UI.
+func (pr *progress) Step(n, total int, title string) {
+	pr.w.post(func() {
+		pr.mark(pr.current, "done")
+		i := n - 1
+		if i < 0 {
+			i = len(pr.marks)
+		}
+		if i >= len(pr.marks) || pr.marks[i] == nil {
+			pr.addStep(i, title)
+		} else {
+			pr.titles[i].set(title)
+		}
+		pr.current = i
+		pr.mark(i, "running")
+		pr.instructRow().hidden = true
+		pr.barRow.hidden = true
+		pr.barText.set("")
+		pr.appendLog("== " + title)
+		pr.p.relayout()
+	})
+}
+
+func (pr *progress) instructRow() *row { return pr.p.rows[0] }
+
+// Info implements flow.UI.
+func (pr *progress) Info(text string) {
+	pr.w.post(func() {
+		pr.appendLog(text)
+		if pr.current >= 0 && pr.current < len(pr.notes) && pr.notes[pr.current] != nil {
+			nr := pr.notes[pr.current]
+			nr.ctls[0].set(strings.SplitN(text, "\n", 2)[0])
+			nr.hidden = false
+			pr.p.relayout()
+		}
+	})
+}
+
+// Instruct implements flow.UI.
+func (pr *progress) Instruct(text string) {
+	pr.w.post(func() {
+		pr.appendLog("> " + text)
+		pr.instruct.set(text)
+		pr.instructRow().hidden = false
+		pr.p.relayout()
+		pr.p.scrollTo(0)
+	})
+}
+
+// Progress implements flow.UI.
+func (pr *progress) Progress(label string, fraction float64) {
+	pr.w.post(func() {
+		pr.instructRow().hidden = true
+		if pr.barRow.hidden {
+			pr.barRow.hidden = false
+			pr.p.relayout()
+		}
+		sendMessage(pr.bar.hwnd, pbmSetPos, uintptr(fraction*1000), 0)
+		pr.barText.set(fmt.Sprintf("%s %.1f%%", label, fraction*100))
+	})
+}
+
+// Abortable implements flow.AbortableUI: Stop is live while nothing is
+// being written to the iPod.
+func (pr *progress) Abortable(ok bool) {
+	pr.w.post(func() {
+		pr.stop.enable(ok)
+		if ok {
+			pr.stopNote.set("Possible while nothing is being written to the iPod")
+		} else {
+			pr.stopNote.set("Writing to the iPod: it can't stop now")
+		}
+	})
+}
+
+// Detected implements flow.UI.
+func (pr *progress) Detected(info device.DeviceInfo) { pr.Info("iPod: " + info.String()) }
+
+func (pr *progress) finish(err error) {
+	w, p := pr.w, pr.p
+	w.running = false
+	pr.instructRow().hidden = true
+	pr.barRow.hidden = true
+	pr.barText.set("")
+	pr.stopRow.hidden = true
+	aborted := errors.Is(err, flow.ErrAborted)
+	switch {
+	case aborted:
+		pr.mark(pr.current, "pending")
+	case err != nil:
+		pr.mark(pr.current, "failed")
+	default:
+		pr.mark(pr.current, "done")
+	}
+	// The outcome and what to do next, under the steps.
+	title := "Done"
+	switch {
+	case aborted:
+		pr.appendLog(err.Error())
+		state := strings.TrimPrefix(err.Error(), flow.ErrAborted.Error()+": ")
+		pr.outcome.setBanner("Stopped", upperFirst(state)+".", cWarning)
+		title = "Stopped"
+	case err != nil:
+		pr.appendLog("error: " + err.Error())
+		pr.outcome.setBanner("Failed", err.Error()+"\n\nNothing more will be written to the iPod. "+
+			"If it doesn't start, Restore puts Apple's firmware back.", cError)
+		title = "Failed"
+		restore := p.button("Restore stock firmware", true, func() { w.push(w.confirmRestorePage()) })
+		pr.actions.ctls = append(pr.actions.ctls, restore)
+	default:
+		pr.outcome.setBanner("Done", "You can disconnect the iPod once it shows its menu.", cSuccess)
+	}
+	start := p.button("Back to start", err == nil || aborted, func() { w.popToRoot() })
+	pr.actions.ctls = append(pr.actions.ctls, start)
+	pr.outRow.hidden = false
+	pr.actions.hidden = false
+	w.setTitle(p, title)
+	w.updateBar()
+	p.relayout()
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
+}
+
+// --- uninstall ----------------------------------------------------------
+
+func (w *window) uninstallPage() *page {
+	p := w.newPage("Uninstall")
+	p.heading(8, "Remove wheelhouse's files")
+	items := platform.Leftovers()
+	self := exeName()
+	if len(items) == 0 {
+		p.text(12, "wheelhouse left nothing on this computer. To remove it entirely, delete "+
+			self+" (and wheelhouse's command line, if you have it).")
+		return p
+	}
+	p.text(12, "This removes:")
+	for _, it := range items {
+		sub := it.Path
+		if it.Bytes >= 1<<20 {
+			sub += fmt.Sprintf(" — %.0f MB", float64(it.Bytes)/(1<<20))
+		}
+		p.row(10, p.label(it.What, fBody, cText)).indented(12)
+		f := p.add(kField, sub, fCaption, cDim)
+		p.row(2, f).indented(12)
+	}
+	p.dim(14, "Your iPod is not touched: to put Apple's firmware back, use Restore first. "+
+		self+" itself is all there is to the program: delete it when you no longer need it.")
+	var remove *control
+	remove = p.button("Remove", true, func() {
+		remove.enable(false)
+		go func() {
+			var err error
+			if !w.demo {
+				err = platform.RemoveLeftovers(items)
+			}
+			w.post(func() {
+				if err != nil {
+					remove.enable(true)
+					messageBox(w.hwnd, "Couldn't remove everything", err.Error(), mbIconError)
+					return
+				}
+				done := w.newPage("Removed")
+				done.heading(8, "wheelhouse's files are gone")
+				text := "Delete " + self + " when you no longer need it: nothing else of wheelhouse is left."
+				if w.demo {
+					text = "Demo mode: nothing was removed."
+				}
+				done.text(12, text)
+				done.row(20, done.button("Quit", true, func() { call(procDestroyWindow, w.hwnd) })).width(-1)
+				w.push(done)
+			})
+		}()
+	})
+	p.row(18, remove).width(-1)
+	return p
+}
+
+// exeName is the file name the program runs as (the release names it
+// wheelhouse-<version>-windows-x64.exe).
+func exeName() string {
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Base(exe)
+	}
+	return "wheelhouse.exe"
+}
