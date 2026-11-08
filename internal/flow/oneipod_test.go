@@ -148,13 +148,15 @@ func TestRecheckBeforeWrites(t *testing.T) {
 // TestReadRestartedChecksTheIPod: the Classic's "Check that it started"
 // reads only the iPod it flashed, alone.
 func TestReadRestartedChecksTheIPod(t *testing.T) {
-	saved := []any{present, readIPodInfo, bootWait}
+	saved := []any{present, readIPodInfo, bootWait, sysInfoFromDisk}
 	t.Cleanup(func() {
 		present = saved[0].(func() (bool, bool))
 		readIPodInfo = saved[1].(func() (device.DeviceInfo, []byte, error))
 		bootWait = saved[2].(time.Duration)
+		sysInfoFromDisk = saved[3].(bool)
 	})
 	bootWait = 2 * time.Second
+	sysInfoFromDisk = true // the faked read below, on macOS too (it goes over USB there)
 	present = func() (bool, bool) { return false, false }
 	ours := device.DeviceInfo{UpdaterFamilyID: 35, FireWireGUID: aClassic.Serial, BluewheelProfile: "sysinfo"}
 	theirs := ours

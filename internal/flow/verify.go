@@ -93,6 +93,12 @@ var (
 // on the volume is written by Finder, not by the running firmware: over
 // USB there. What comes back must be the bound iPod (b), alone: more than
 // one iPod connected, or another one, is an error.
+// sysInfoFromDisk: the restarted iPod's SysInfo is read through the
+// system's SCSI layer first, except on macOS, where the copy on the volume
+// is Finder's, not what the running firmware reports (over USB there).
+// A variable so tests take the same path on every system.
+var sysInfoFromDisk = runtime.GOOS != "darwin"
+
 func readRestarted(ui UI, b *device.Binding) (device.DeviceInfo, error) {
 	deadline := time.Now().Add(bootWait)
 	late := func() error {
@@ -127,7 +133,7 @@ func readRestarted(ui UI, b *device.Binding) (device.DeviceInfo, error) {
 		}
 	}
 	ui.Info("the iPod is back on USB; reading which firmware it runs")
-	if runtime.GOOS != "darwin" {
+	if sysInfoFromDisk {
 		for time.Now().Before(deadline) {
 			info, _, err := readIPodInfo()
 			if err == nil {
