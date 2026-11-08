@@ -11,17 +11,17 @@ struct WheelhouseApp: App {
     var body: some Scene {
         // One window (macOS runs one copy of the app; the core's lock keeps
         // other copies of wheelhouse away from the iPod meanwhile).
-        Window("wheelhouse", id: "main") {
+        Window("WheelHouse", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .onAppear { model.start(); delegate.model = model }
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("About wheelhouse") { showAbout() }
+                Button("About WheelHouse") { showAbout() }
             }
             CommandGroup(after: .appInfo) {
-                Button("Uninstall wheelhouse…") { model.page = .uninstall }
+                Button("Uninstall WheelHouse…") { model.page = .uninstall }
                     .disabled(model.running)
             }
         }
@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model?.running ?? false {
             let alert = NSAlert()
-            alert.messageText = "wheelhouse is writing to the iPod"
+            alert.messageText = "WheelHouse is writing to the iPod"
             alert.informativeText = "Wait until it is done."
             alert.runModal()
             return .terminateCancel

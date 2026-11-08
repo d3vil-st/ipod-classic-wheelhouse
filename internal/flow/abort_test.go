@@ -59,7 +59,7 @@ func TestAbortOnlyOutsideWrites(t *testing.T) {
 
 func TestStoppedMessage(t *testing.T) {
 	err := stopped(stoppedNothing)
-	if !errors.Is(err, ErrAborted) || err.Error() != "stopped: nothing was written to the iPod" {
+	if !errors.Is(err, ErrAborted) || err.Error() != "stopped: nothing was written to the iPod; it's as it was" {
 		t.Fatalf("stopped = %v", err)
 	}
 }

@@ -18,14 +18,15 @@
 //
 //	{"cmd":"info"}                               SysInfo, the iPod stays mounted
 //	{"cmd":"detect"}                             wait for disk mode, read the model
-//	{"cmd":"install","fw":"2.0.4","profile":"full"}
+//	{"cmd":"install","fw":"2.0.4","profile":"full","guid":"000A27..."}
 //	{"cmd":"restore","fw":""}
 //	{"cmd":"update","fw":"2.0.4","profile":"bt+flac","freebooted":false}
 //	{"cmd":"abort"}  stops the running request where it writes nothing to
 //	                 the iPod (flow.Abort); taken at once, answered only
 //	                 by an info event when refused
 //
-// it answers with flow.JSONUI's events, closed by done or error. Requests
+// it answers with flow.JSONUI's events, closed by done or error (which
+// says whether anything was written to the iPod: flow.Written). Requests
 // run one at a time; the server only runs these, with checked arguments.
 package helper
 
@@ -54,6 +55,9 @@ type Request struct {
 	Firmware   string `json:"fw,omitempty"`
 	Profile    string `json:"profile,omitempty"`
 	Freebooted bool   `json:"freebooted,omitempty"` // update: the user says the iPod has the patch
+	// install: the FireWire GUID of the iPod the GUI read, with fw chosen
+	// for it (flow.Options.IPodGUID): no second read of the model.
+	GUID string `json:"guid,omitempty"`
 }
 
 // Ops is what the helper runs: the real flows (DefaultOps), or fakes in
@@ -61,7 +65,7 @@ type Request struct {
 type Ops struct {
 	Info    func() (device.DeviceInfo, error)
 	Detect  func(flow.UI) (device.DeviceInfo, error)
-	Install func(ui flow.UI, fw, profile string) error
+	Install func(ui flow.UI, fw, profile, guid string) error
 	Restore func(ui flow.UI, fw string) error
 	Update  func(ui flow.UI, fw, profile string, freebooted bool) error
 	// After runs after every request.
@@ -84,8 +88,8 @@ func DefaultOps() Ops {
 			return info, err
 		},
 		Detect: flow.DetectIPod,
-		Install: func(ui flow.UI, fw, profile string) error {
-			return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile})
+		Install: func(ui flow.UI, fw, profile, guid string) error {
+			return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile, IPodGUID: guid})
 		},
 		Restore: func(ui flow.UI, fw string) error {
 			if fw == device.VideoFirmware {
@@ -114,6 +118,8 @@ type event struct {
 	IPod     *flow.DeviceJSON `json:"ipod,omitempty"`
 	Message  string           `json:"message,omitempty"`
 	Aborted  bool             `json:"aborted,omitempty"`
+	Written  *bool            `json:"written,omitempty"` // error: nil from a helper that doesn't say
+	Note     string           `json:"note,omitempty"`
 	Value    bool             `json:"value,omitempty"` // abortable
 }
 
@@ -126,7 +132,10 @@ func sendRefusal(w io.Writer, err error) error {
 	return json.NewEncoder(w).Encode(event{Event: "error", Message: err.Error()})
 }
 
-var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9+_-]{0,63}$`)
+var (
+	profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9+_-]{0,63}$`)
+	guidValue   = regexp.MustCompile(`^(0[xX])?[0-9A-Fa-f]{1,32}$`)
+)
 
 func (r Request) check() error {
 	if !slices.Contains([]string{"info", "detect", "install", "restore", "update"}, r.Cmd) {
@@ -137,6 +146,9 @@ func (r Request) check() error {
 	}
 	if r.Profile != "" && !profileName.MatchString(r.Profile) {
 		return fmt.Errorf("bad profile name %q", r.Profile)
+	}
+	if r.GUID != "" && (r.Cmd != "install" || !guidValue.MatchString(r.GUID)) {
+		return fmt.Errorf("bad iPod GUID %q", r.GUID)
 	}
 	return nil
 }
@@ -201,7 +213,7 @@ func run(ui flow.UI, req Request, ops Ops) error {
 		_, err := ops.Detect(ui)
 		return err
 	case "install":
-		return ops.Install(ui, req.Firmware, req.Profile)
+		return ops.Install(ui, req.Firmware, req.Profile, req.GUID)
 	case "restore":
 		return ops.Restore(ui, req.Firmware)
 	case "update":
@@ -314,11 +326,15 @@ func (c *Client) do(req Request, ui flow.UI) (*device.DeviceInfo, error) {
 		case "done":
 			return last, nil
 		case "error":
+			err := errors.New(e.Message)
 			if e.Aborted {
-				return last, fmt.Errorf("%w: %s", flow.ErrAborted,
+				err = fmt.Errorf("%w: %s", flow.ErrAborted,
 					strings.TrimPrefix(e.Message, flow.ErrAborted.Error()+": "))
 			}
-			return last, errors.New(e.Message)
+			if e.Written != nil {
+				err = flow.WithOutcome(err, *e.Written, e.Note)
+			}
+			return last, err
 		}
 	}
 	c.broken = ErrGone
@@ -345,9 +361,10 @@ func (c *Client) Info() (device.DeviceInfo, error) { return c.identity("info", n
 // Detect waits for the iPod in disk mode and reads its model.
 func (c *Client) Detect(ui flow.UI) (device.DeviceInfo, error) { return c.identity("detect", ui) }
 
-// Install runs the install flow (flow.Run).
-func (c *Client) Install(ui flow.UI, fw, profile string) error {
-	_, err := c.do(Request{Cmd: "install", Firmware: fw, Profile: profile}, ui)
+// Install runs the install flow (flow.Run); guid: the iPod the GUI read
+// (flow.Options.IPodGUID), "" for none.
+func (c *Client) Install(ui flow.UI, fw, profile, guid string) error {
+	_, err := c.do(Request{Cmd: "install", Firmware: fw, Profile: profile, GUID: guid}, ui)
 	return err
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Package flow is the OS-agnostic guided install state machine. It owns
-// the seven-step flow, drives the device
+// the install's steps (Steps), drives the device
 // and bundle layers, and reports to a front end through UI (TextUI for the
 // CLI; the GUIs implement their own).
 //
@@ -58,6 +58,13 @@ type Options struct {
 	Firmware  string // optional explicit firmware; empty = device.IdentifyOF
 	Profile   string // embedded recipe profile; empty = bundle.DefaultProfile
 
+	// IPodGUID is the FireWire GUID of the iPod a front end has already
+	// read (its start page: SysInfoExtended) and chosen Firmware for: the
+	// install binds to it and doesn't read the model again; the model is
+	// still checked before anything firmware-specific is flashed. Ignored
+	// without Firmware. Empty (the command line): step 1 reads the iPod.
+	IPodGUID string
+
 	// The 5.5G (Firmware "1.3") only:
 	Disk   string // the iPod's whole-disk node; empty = the only one attached
 	IPSW   string // Apple's iPod_25.1.3.ipsw; empty = download into the cache
@@ -70,7 +77,7 @@ func errVideoOnly(cmd string) error {
 		device.VideoFirmware)
 }
 
-// FlashOSOSOptions drives FlashOSOS (steps 4-6 only).
+// FlashOSOSOptions drives FlashOSOS (the flash, restart and check only).
 type FlashOSOSOptions struct {
 	RecipeDir string // development override: a bluewheel --emit-recipe dir
 	Firmware  string // empty = default supported firmware
@@ -193,17 +200,22 @@ func requestedFirmware(explicit string) string {
 	return explicit
 }
 
-// identify reads the iPod's model over an open disk-mode handle and picks
-// the firmware: the detected one, or the requested one if it matches the
-// hardware (device.ResolveDetected refuses a mismatch).
-func identify(ui UI, d *device.Device, requested string) (string, error) {
-	_, fw, err := identifyInfo(ui, d, requested)
-	return fw, err
-}
+// The device calls the install's first steps make, replaceable in tests.
+var (
+	identifyDevice = (*device.Device).Identify
+	readWaitDisk   = (*device.Device).WaitDiskMode
+	enterWaitDFU   = device.WaitDFU
+)
 
-// identifyInfo is identify, also returning what the iPod reported.
+// enterDFUWait is how long the install waits for the iPod in DFU mode.
+var enterDFUWait = 2 * time.Minute
+
+// identifyInfo reads the iPod's model over an open disk-mode handle and
+// picks the firmware: the detected one, or the requested one if it matches
+// the hardware (device.ResolveDetected refuses a mismatch). It returns what
+// the iPod reported too.
 func identifyInfo(ui UI, d *device.Device, requested string) (device.DeviceInfo, string, error) {
-	info, err := d.Identify()
+	info, err := identifyDevice(d)
 	if err != nil {
 		return info, "", err
 	}
@@ -233,6 +245,12 @@ type RestoreOptions struct {
 	IPSW     string // local path; empty = download into the cache
 	PinsFile string // development override: a bluewheel firmware.json
 
+	// FromDFU restores through DFU mode (restoreFromDFU) even though the
+	// iPod is connected in disk mode: the user is asked to put it into DFU.
+	// Without it, an iPod found in DFU (or in Apple's recovery loader) is
+	// restored from DFU, and one in disk mode from disk mode.
+	FromDFU bool
+
 	// The 5.5G (Firmware "1.3") only:
 	Disk         string // the iPod's whole-disk node; empty = the only one attached
 	DryRun       bool   // plan and report, write nothing
@@ -246,7 +264,7 @@ type state struct {
 	dev        *device.Device
 	bound      *device.Binding // the iPod this run works on (device.Binding)
 	requested  string // --fw / $WHEELHOUSE_FW; "" = autodetect
-	identified bool   // st.of was read off the iPod (step 1)
+	identified bool   // st.of was read off the iPod (step 1, or a front end's start page)
 	info       device.DeviceInfo // the iPod, once read in disk mode
 	of         string // firmware identity, e.g. "2.0.4"
 	osos  []byte   // decrypted stock OSOS
@@ -254,13 +272,15 @@ type state struct {
 	donor [][]byte // donor pieces the recipe copies (lba48), in recipeSource.donors() order
 
 	bundle []byte // pre-built patched bundle; nil = build in stepFlashOSOS
-	inDFU  bool   // the iPod waits in DFU (Update's decrypt): a stop says how to restart it
+	inDFU  bool   // the iPod is (or was seen) in DFU: a stop or a failure says how to restart it
 	flashed bool  // the custom firmware is flashed: a stop says so
 }
 
-// Steps is the canonical seven-step flow.
+// Steps is the install, one step per thing the user sees happen: the
+// model read (in disk mode), then DFU mode, then the rest.
 var Steps = []Step{
-	{"Identify the iPod, enter DFU mode", stepWaitDFU},
+	{"Read the iPod", stepReadIPod},
+	{"Put the iPod into DFU mode", stepEnterDFU},
 	{"Get and decrypt Apple's firmware", stepExtract},
 	{"Install the bootloader patch", stepInstallONB},
 	{"Restart into Apple's firmware", stepWaitOSOS},
@@ -269,8 +289,16 @@ var Steps = []Step{
 	{"Check that it started", stepDone},
 }
 
-// Run executes the guided flow, reporting each step to ui.
+// Run executes the guided flow, reporting each step to ui. Its error says
+// whether anything was written to the iPod (Written, OutcomeNote).
 func Run(ui UI, opts Options) error {
+	beginRun()
+	inDFU := false
+	err := install(ui, opts, &inDFU)
+	return ended(err, inDFU)
+}
+
+func install(ui UI, opts Options, inDFU *bool) error {
 	if opts.Firmware == device.VideoFirmware {
 		return installVideo(ui, opts)
 	}
@@ -295,6 +323,7 @@ func Run(ui UI, opts Options) error {
 	startFlow(ui)
 	defer endFlow(ui)
 	defer func() { st.dev.Close() }()
+	defer func() { *inDFU = st.inDFU }()
 	for i, s := range Steps {
 		err := checkAbort()
 		if err == nil {
@@ -302,11 +331,13 @@ func Run(ui UI, opts Options) error {
 			err = s.Do(st)
 		}
 		if errors.Is(err, ErrAborted) {
-			// Steps 1-2 write nothing; step 3 is the bootloader patch.
+			// Steps 1-3 write nothing; step 4 is the bootloader patch.
 			switch {
 			case st.flashed:
 				return stopped(stoppedFlashed)
-			case i < 3:
+			case i == 0 && !st.inDFU:
+				return stopped(stoppedNothing)
+			case i < 4:
 				return stopped(stoppedInDFU)
 			}
 			return stopped(stoppedPatched)
@@ -353,6 +384,13 @@ var UpdateSteps = []Step{
 // normally afterwards. The bundle is built and hash-gated before anything
 // is written.
 func Update(ui UI, opts UpdateOptions) error {
+	beginRun()
+	inDFU := false
+	err := update(ui, opts, &inDFU)
+	return ended(err, inDFU)
+}
+
+func update(ui UI, opts UpdateOptions, inDFU *bool) error {
 	if opts.Firmware == device.VideoFirmware {
 		// No bootloader patch on the 5.5G: an update is an install.
 		if opts.Freebooted || opts.CacheOnly {
@@ -385,6 +423,7 @@ func Update(ui UI, opts UpdateOptions) error {
 	startFlow(ui)
 	defer endFlow(ui)
 	defer func() { st.dev.Close() }()
+	defer func() { *inDFU = st.inDFU }()
 	if err := updateSteps(st, opts); err != nil {
 		if errors.Is(err, ErrAborted) {
 			switch {
@@ -411,7 +450,7 @@ func updateSteps(st *state, opts UpdateOptions) error {
 	}
 	ui.Instruct("Connect the iPod with its firmware running.")
 	if err := st.dev.WaitDiskMode(); err != nil {
-		return fmt.Errorf("update: %w", err)
+		return fmt.Errorf("update: %w", plainTimeout(ui, err, textNoDiskMode))
 	}
 	info, fw, err := identifyInfo(ui, st.dev, opts.Firmware)
 	if err != nil {
@@ -476,9 +515,9 @@ func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device
 	ui.Info("Apple's firmware isn't decrypted on this computer yet: that needs DFU mode " +
 		"once (nothing is written to the iPod there).")
 	ui.Instruct("Put the iPod into DFU: hold Menu+Select about 8 seconds, until the screen goes blank.")
-	dev, err := device.WaitDFU(2*time.Minute, st.bound)
+	dev, err := device.WaitDFU(enterDFUWait, st.bound)
 	if err != nil {
-		return nil, err
+		return nil, plainTimeout(ui, err, textNoDFU)
 	}
 	dev.Log = ui.Info
 	st.dev = dev
@@ -543,139 +582,6 @@ func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device
 func FlashOSOS(ui UI, opts FlashOSOSOptions) error {
 	return Update(ui, UpdateOptions{RecipeDir: opts.RecipeDir, Firmware: opts.Firmware,
 		Profile: opts.Profile, Freebooted: true, CacheOnly: true})
-}
-
-// Restore flashes the user's own stock firmware back onto the iPod,
-// from disk mode (05ac:1261). It is the first line of defence against
-// a bad install: the device is expected to already be in disk mode
-// (either because the install flow got there, or because the iPod
-// booted stock OSOS normally), and Restore does nothing but
-// re-flash the Apple-provided MSE through the 0xC6 USBMS updater.
-//
-// Pins (embedded, or opts.PinsFile / $WHEELHOUSE_FIRMWARE_JSON) gate
-// every byte before the flash starts. If the hashes don't match (wrong firmware, corrupt IPSW, …)
-// Restore refuses to flash and returns.
-//
-// Flow:
-//  1. open libusb, WaitDiskMode (poll 05ac:1261), identify the model
-//     (SCSI INQUIRY) and pick its firmware; refuse a --fw it can't run.
-//  2. extract stock MSE from the IPSW (download if --ipsw omitted).
-//  3. verify stock MSE sha256 against firmware.json.
-//  4. FlashBundle over the 0xC6 updater.
-//  5. Reboot (finalize + eject).
-func Restore(ui UI, opts RestoreOptions) error {
-	startFlow(ui)
-	defer endFlow(ui)
-	err := restore(ui, opts)
-	if errors.Is(err, ErrAborted) {
-		return stopped(stoppedNothing)
-	}
-	return err
-}
-
-func restore(ui UI, opts RestoreOptions) error {
-	if opts.Firmware == device.VideoFirmware {
-		return restoreVideo(ui, opts)
-	}
-	if opts.Disk != "" || opts.DryRun {
-		return fmt.Errorf("restore: --disk and --dry-run are for --fw %s (the 5.5G)",
-			device.VideoFirmware)
-	}
-	// One iPod at a time; an iPod with video never shows up as a Classic in
-	// disk mode: say what it is instead of waiting for one.
-	if err := onlyOneIPod(true); err != nil {
-		return fmt.Errorf("restore: %w", err)
-	}
-	var override *device.FirmwarePins
-	if opts.PinsFile != "" { // fail before USB on an unreadable override
-		var err error
-		if override, err = device.LoadFirmwarePins(opts.PinsFile); err != nil {
-			return fmt.Errorf("restore: %w", err)
-		}
-	}
-	if opts.Firmware != "" { // fail before USB on a bad explicit choice
-		if _, err := device.ResolveFirmware(opts.Firmware); err != nil {
-			return fmt.Errorf("restore: %w", err)
-		}
-	}
-
-	// Identify first (INQUIRY only): the model decides which stock
-	// firmware is restored.
-	ui.Step(1, 4, "Wait for the iPod in disk mode")
-	ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play for disk mode).")
-	d := newDevice(ui, newClassic())
-	if err := d.WaitDiskMode(); err != nil {
-		return err
-	}
-	defer d.Close()
-	info, fw, err := identifyInfo(ui, d, opts.Firmware)
-	if err != nil {
-		return fmt.Errorf("restore: %w", err)
-	}
-	pf, err := device.PinsFor(fw)
-	if err != nil {
-		return fmt.Errorf("restore: %w", err)
-	}
-	if override != nil {
-		override.Firmware, override.IPSWName = pf.Firmware, pf.IPSWName
-		pf = override
-	}
-
-	// Resolve the IPSW path: either as given, or download it into the
-	// user's cache (same convention device.Device.DownloadFirmware uses).
-	ipsw := opts.IPSW
-	if ipsw == "" {
-		cache := osGetenv("WHEELHOUSE_IPSW_CACHE")
-		if cache == "" {
-			cacheRoot, _ := osUserCacheDir()
-			if cacheRoot == "" {
-				cacheRoot = osTempDir()
-			}
-			cache = filepathJoin(cacheRoot, "wheelhouse", "ipsw")
-		}
-		if err := osMkdirAll(cache, 0o755); err != nil {
-			return fmt.Errorf("restore: mkdir %s: %w", cache, err)
-		}
-		ipsw = filepathJoin(cache, pf.IPSWName)
-		ui.Step(2, 4, "Get Apple's firmware "+fw)
-		ui.Info("cache: " + ipsw)
-		if err := device.DownloadIPSW(fw, ipsw); err != nil {
-			return err
-		}
-	} else {
-		ui.Step(2, 4, "Read Apple's firmware "+fw)
-	}
-	ui.Info("extracting and checking " + pf.MSEName)
-	mse, err := device.ExtractMSEFromIPSW(ipsw, pf.MSEName)
-	if err != nil {
-		return err
-	}
-	if err := device.VerifyBytes("stock MSE", mse, pf.MSEBytes, pf.MSESHA256); err != nil {
-		return fmt.Errorf("restore: %w", err)
-	}
-	ui.Info("sha256 " + pf.MSESHA256 + " matches the pin")
-
-	ui.Step(3, 4, "Flash the stock firmware")
-	if err := recheck(d.Bound, device.KindClassic, device.ModeDisk); err != nil {
-		return fmt.Errorf("restore: %w; nothing was written", err)
-	}
-	if err := beginWrite(ui); err != nil {
-		return err
-	}
-	defer endWrite(ui) // the flash and the restart that finishes it
-	err = d.FlashBundle(mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
-	if err != nil {
-		return err
-	}
-	// Apple's bundle carries its bootloader updater, which puts the stock
-	// bootloader back on the next start: an install is needed again.
-	recordStock(ui, info)
-	ui.Step(4, 4, "Restart")
-	if err := d.Reboot(); err != nil {
-		return err
-	}
-	ui.Info("done: the iPod restarts on the stock firmware (and Apple's bootloader).")
-	return nil
 }
 
 // Doctor reports host readiness: can we open libusb, is an iPod
@@ -749,67 +655,199 @@ func (st *state) useFirmware(fw string) error {
 	return st.recipe.check()
 }
 
-func stepWaitDFU(st *state) error {
+// The instructions and timeouts of the install's first two steps, in
+// people's words (the command line's too).
+const (
+	instructRead = "Keep the iPod connected as it is: its model is read first; don't press anything yet."
+	instructDFU  = "Now hold Menu+Select about 8 seconds, until the screen goes blank."
+	// instructConnectDFU: no iPod was connected when the install started.
+	instructConnectDFU = "Connect the iPod, then hold Menu+Select about 8 seconds, until the screen goes blank."
+	textNoDFU          = "the iPod didn't appear in DFU mode within 2 minutes: hold Menu+Select " +
+		"about 8 seconds, until the screen goes blank, with the iPod connected to this computer"
+	textNoDiskMode = "the iPod didn't appear in disk mode within a minute: connect it with its " +
+		"firmware running (its menu on the screen)"
+	textLostDiskMode = "the iPod left disk mode before its model was read, and didn't come back " +
+		"within a minute: connect it with its menu on the screen, then try again"
+)
+
+// stepReadIPod reads the iPod's model in disk mode, before DFU hides it,
+// and fixes the firmware: the detected one (or the requested one if the
+// hardware runs it). An iPod already in DFU, or put into DFU while it is
+// read (its user quicker than the instructions), or none connected, goes
+// on with the requested or default firmware: stepWaitOSOS checks the
+// model before anything firmware-specific is flashed. Never waits for disk
+// mode once the iPod is in DFU. A front end that already read the iPod
+// (Options.IPodGUID) skips the read.
+func stepReadIPod(st *state) error {
 	ui := st.ui
 	if err := onlyOneIPod(true); err != nil {
 		return err
 	}
-	diskMode, dfu := device.Present()
-	wait := 30 * time.Second
-	if diskMode && !dfu {
-		// Plugged in normally: read the model before DFU hides it.
-		ui.Info("iPod connected in disk mode; reading its model...")
+	if st.opts.IPodGUID != "" && st.requested != "" {
+		return st.alreadyRead()
+	}
+	diskMode, dfu := present()
+	switch {
+	case dfu:
+		st.inDFU = true
+		ui.Info("the iPod is already in DFU mode, where its model can't be read")
+		return st.assumeFirmware()
+	case !diskMode:
+		ui.Info("no iPod is connected yet")
+		return st.assumeFirmware()
+	}
+	ui.Instruct(instructRead)
+	ui.Info("iPod connected in disk mode; reading its model...")
+	for try := 0; ; try++ {
 		d := newDevice(ui, st.bound)
-		err := d.WaitDiskMode()
+		d.StopInDFU = true
+		err := readWaitDisk(d)
 		var fw string
 		if err == nil {
-			fw, err = identify(ui, d, st.requested)
+			_, fw, err = identifyInfo(ui, d, st.requested)
 		}
 		d.Close()
-		if err != nil {
-			return err
+		switch {
+		case err == nil:
+			if err := st.useFirmware(fw); err != nil {
+				return err
+			}
+			st.identified = true
+			return nil
+		case errors.Is(err, device.ErrInDFU):
+			st.inDFU = true
+			ui.Info("the iPod went into DFU mode before its model was read")
+			return st.assumeFirmware()
+		case try == 0 && leftDiskMode(err):
+			// Most likely on its way into DFU: look for it again, in disk
+			// mode or in DFU.
+			ui.Info("the iPod left disk mode while its model was read (" + err.Error() + ")")
+			continue
+		case try > 0:
+			return plainTimeout(ui, err, textLostDiskMode)
 		}
-		if err := st.useFirmware(fw); err != nil {
-			return err
-		}
-		st.identified = true
-		wait = 2 * time.Minute
-	} else {
-		fw, err := device.ResolveFirmware(st.requested)
-		if err != nil {
-			return err
-		}
-		if err := st.useFirmware(fw); err != nil {
-			return err
-		}
-		ui.Info(fmt.Sprintf("The model can't be read in DFU; assuming firmware %s. Step 4 checks\n"+
-			"the model before anything firmware-specific is flashed. (Connect the iPod\n"+
-			"normally first to have it detected up front.)", fw))
+		return plainTimeout(ui, err, textNoDiskMode)
 	}
-	ui.Instruct("Put the iPod into DFU: hold Menu+Select about 8 seconds, until the screen goes blank.")
-	dev, err := device.WaitDFU(wait, st.bound)
+}
+
+// leftDiskMode: the read failed (err) because the iPod is no longer in
+// disk mode, not for what it said or for another iPod.
+func leftDiskMode(err error) bool {
+	for _, not := range []error{ErrAborted, device.ErrSeveralIPods, device.ErrOtherIPod, device.ErrTimedOut} {
+		if errors.Is(err, not) {
+			return false
+		}
+	}
+	if list, ok := listIPods(); ok {
+		return len(list) == 0 || list[0].Mode != device.ModeDisk
+	}
+	diskMode, _ := present()
+	return !diskMode
+}
+
+// alreadyRead is stepReadIPod for an iPod a front end has read: bound to
+// its FireWire GUID (and, found in disk mode, its USB port) with the
+// firmware chosen for it. Another iPod in disk mode is refused here.
+func (st *state) alreadyRead() error {
+	fw, err := device.ResolveFirmware(st.requested)
+	if err != nil {
+		return err
+	}
+	st.bound.Serial = st.opts.IPodGUID
+	if list, ok := listIPods(); ok && len(list) == 1 {
+		switch p := list[0]; p.Mode {
+		case device.ModeDisk:
+			if _, err := st.bound.Check(list, device.KindClassic, device.ModeDisk); err != nil {
+				return err
+			}
+			st.bound.Bind(p)
+		case device.ModeDFU:
+			st.inDFU = true
+		}
+	}
+	if err := st.useFirmware(fw); err != nil {
+		return err
+	}
+	st.identified = true
+	st.ui.Info("the model was read before the install began (firmware " + fw + "); it is checked " +
+		"again before anything firmware-specific is flashed")
+	return nil
+}
+
+// assumeFirmware fixes the firmware without the model: the requested one,
+// else the default.
+func (st *state) assumeFirmware() error {
+	fw, err := device.ResolveFirmware(st.requested)
+	if err != nil {
+		return err
+	}
+	if err := st.useFirmware(fw); err != nil {
+		return err
+	}
+	how := "assuming firmware " + fw
+	if st.requested != "" {
+		how = "firmware " + fw + ", as chosen"
+	}
+	st.ui.Info(how + "; the model is checked when the iPod restarts into Apple's firmware, " +
+		"before anything firmware-specific is flashed. (Connect the iPod normally first to " +
+		"have it read up front.)")
+	return nil
+}
+
+// stepEnterDFU waits for the iPod in DFU mode (bound to the USB port it
+// was seen on). An iPod already there is taken as it is.
+func stepEnterDFU(st *state) error {
+	ui := st.ui
+	if !ipodInDFU() {
+		if connected() {
+			ui.Instruct(instructDFU)
+		} else {
+			ui.Instruct(instructConnectDFU)
+		}
+		ui.Info("waiting for the iPod in DFU mode…")
+	}
+	dev, err := enterWaitDFU(enterDFUWait, st.bound)
 	if err != nil {
 		// An iPod with video has no DFU mode (Menu+Select only resets it):
 		// say what is connected.
 		if verr := onlyOneIPod(true); verr != nil {
 			return verr
 		}
-		return err
+		return plainTimeout(ui, err, textNoDFU)
 	}
 	dev.Log = ui.Info
 	st.dev = dev
-	ui.Info("iPod in DFU")
+	st.inDFU = true
+	ui.Info("iPod in DFU mode")
 	return nil
+}
+
+// ipodInDFU and connected look at the bus: the lone iPod is in DFU mode;
+// an iPod is connected at all.
+func ipodInDFU() bool {
+	if list, ok := listIPods(); ok {
+		return len(list) == 1 && list[0].Mode == device.ModeDFU
+	}
+	_, dfu := present()
+	return dfu
+}
+
+func connected() bool {
+	if list, ok := listIPods(); ok {
+		return len(list) > 0
+	}
+	diskMode, dfu := present()
+	return diskMode || dfu
 }
 
 func stepExtract(st *state) error {
 	ui := st.ui
-	// NOTE: no up-front Haxdfu here — install.dfu (step 3) must run
+	// NOTE: no up-front Haxdfu here — install.dfu (step 4) must run
 	// in standard DFU. DownloadFirmware only Haxdfus on cache miss
 	// (where we really do need to decrypt via the recovery-entry
-	// payload); the user is then asked to re-enter DFU before step 3
+	// payload); the user is then asked to re-enter DFU before step 4
 	// so the ONB installer runs against the stock DFU loader.
-	of := st.of // fixed in step 1 (detected, requested or the default)
+	of := st.of // fixed in step 1 (detected, chosen or the default)
 	ui.Info("firmware: " + of)
 	ranges, err := st.recipe.donors()
 	if err != nil {
@@ -853,7 +891,7 @@ func stepExtract(st *state) error {
 		ui.Info("firmware loaded from the cache (no on-device decrypt needed)")
 	}
 
-	// Build + hash-gate the patched bundle now, before step 3 writes
+	// Build + hash-gate the patched bundle now, before step 4 writes
 	// anything to the device: a bad recipe or input fails here instead
 	// of after the ONB is already patched.
 	ui.Info("assembling the firmware bundle from the recipe (" + st.recipe.String() + ")")
@@ -888,7 +926,7 @@ func stepWaitOSOS(st *state) error {
 		}
 		return err
 	}
-	// Step 5 is the first firmware-specific write: confirm the model now.
+	// The flash (step 6) is the first firmware-specific write: confirm the model now.
 	requested := st.requested
 	if st.identified {
 		requested = st.of
@@ -972,16 +1010,13 @@ func identifySeveral(out io.Writer, raw bool, list []device.AttachedIPod) error 
 		infos = append(infos, read{info, plist})
 	}
 	for _, p := range list {
-		where := "disk mode"
-		if p.Mode == device.ModeDFU {
-			where = "DFU mode"
-		}
+		where := modeName(p.Mode)
 		if p.Port != "" {
 			where += ", USB port " + p.Port
 		}
 		fmt.Fprintf(out, "==> %s (%s)\n", p, where)
-		if p.Mode == device.ModeDFU {
-			fmt.Fprintln(out, "    model:      can't be read in DFU mode")
+		if device.NoSerial(p.Mode) {
+			fmt.Fprintln(out, "    model:      can't be read in "+modeName(p.Mode))
 			continue
 		}
 		i := slices.IndexFunc(infos, func(r read) bool {
@@ -1046,7 +1081,7 @@ func printClassic(out io.Writer, info device.DeviceInfo) {
 				orUnknown(bs.Available))
 		}
 	} else if b, ok := KnownBootloader(info); ok {
-		fmt.Fprintf(out, "    bootloader: patched by wheelhouse on %s\n", b.Since.Local().Format("2 Jan 2006"))
+		fmt.Fprintf(out, "    bootloader: patch %s\n", recordSays(b))
 	}
 	if info.CorruptData {
 		fmt.Fprintln(out, "    WARNING:    the iPod reports its data partition as corrupt; restore it first")
@@ -1159,7 +1194,7 @@ func orUnknown(s string) string {
 }
 
 func stepFlashOSOS(st *state) error {
-	// Normally built (and hash-gated) at the end of step 2; this is the
+	// Normally built (and hash-gated) at the end of step 3; this is the
 	// fallback for a caller that skipped it.
 	outMSE := st.bundle
 	if outMSE == nil {

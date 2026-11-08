@@ -21,11 +21,19 @@ import (
 
 // The kinds and modes AttachedIPod reports.
 const (
-	KindClassic = "iPod classic"    // 05ac:1261 in disk mode, 05ac:1223 in DFU
+	KindClassic = "iPod classic"    // 05ac:1261 in disk mode, 05ac:1223 in DFU, 05ac:124x in WTF
 	KindVideo   = "iPod with video" // 05ac:1209 (5G/5.5G; it has no DFU mode)
+	// KindNano3G is only ever seen in Apple's WTF recovery mode (05ac:1242):
+	// in DFU it shares the Classic's 05ac:1223, and only the recovery
+	// loader tells them apart. wheelhouse refuses it.
+	KindNano3G = "iPod nano (3rd generation)"
 
 	ModeDisk = "disk"
 	ModeDFU  = "dfu"
+	// ModeWTF is Apple's recovery loader ("WTF"), which a restore from DFU
+	// sends the iPod (wtf.go). Like DFU it runs from RAM and has no serial
+	// number: the iPod is told by its USB port.
+	ModeWTF = "wtf"
 )
 
 // ipodPIDs are the USB product IDs of every iPod wheelhouse knows.
@@ -33,7 +41,17 @@ var ipodPIDs = map[uint16]struct{ kind, mode string }{
 	USBMSProductID:     {KindClassic, ModeDisk},
 	USBProductDFU:      {KindClassic, ModeDFU},
 	IPodVideoProductID: {KindVideo, ModeDisk},
+	USBProductWTF6G:    {KindClassic, ModeWTF},
+	USBProductWTF2008:  {KindClassic, ModeWTF},
+	USBProductWTF2009:  {KindClassic, ModeWTF},
+	USBProductWTF205:   {KindClassic, ModeWTF},
+	USBProductWTFNano3: {KindNano3G, ModeWTF},
 }
+
+// NoSerial reports whether an iPod in mode has no serial number to tell it
+// by (DFU and WTF: the boot ROM's and the recovery loader's, never the
+// FireWire GUID), so it is told by its USB port.
+func NoSerial(mode string) bool { return mode == ModeDFU || mode == ModeWTF }
 
 // AttachedIPod is one iPod on the USB bus, as the bus describes it:
 // nothing is claimed to tell.
@@ -60,6 +78,8 @@ func (p AttachedIPod) String() string {
 	switch {
 	case p.Mode == ModeDFU:
 		return kind + " in DFU mode"
+	case p.Mode == ModeWTF:
+		return kind + " in recovery (WTF) mode"
 	case p.Serial != "":
 		return kind + " " + p.Serial
 	}
@@ -126,9 +146,14 @@ func (e *OtherIPodError) Error() string {
 		if e.Want.Serial != "" {
 			who = e.Want.String()
 		}
-		return fmt.Sprintf("the iPod in DFU mode is on USB port %s, not on port %s, where %s was: "+
-			"in DFU mode wheelhouse can only tell an iPod by its port, so it stops rather than "+
-			"guess; plug the iPod into the port it was on and run again", e.Found.Port, e.WasPort, who)
+		mode := "DFU mode"
+		if e.Found.Mode == ModeWTF {
+			mode = "recovery (WTF) mode"
+		}
+		return fmt.Sprintf("the iPod in %s is on USB port %s, not on port %s, where %s was: "+
+			"in %s wheelhouse can only tell an iPod by its port, so it stops rather than "+
+			"guess; plug the iPod into the port it was on and run again", mode, e.Found.Port,
+			e.WasPort, who, mode)
 	}
 	return fmt.Sprintf("a different iPod (%s) appeared: reconnect %s", e.Found, e.Want)
 }
@@ -161,7 +186,7 @@ func (b Binding) String() string {
 	case b.Serial != "":
 		return kind + " " + b.Serial
 	case b.Port != "":
-		return "the " + kind + " in DFU mode on USB port " + b.Port
+		return "the " + kind + " on USB port " + b.Port
 	}
 	return "the " + kind + " this run started with"
 }
@@ -181,8 +206,8 @@ func normalSerial(s string) string {
 //     the run knows which iPod it is): ErrNotAttached;
 //   - one of another kind, or in disk mode with another serial than the
 //     bound one: OtherIPodError;
-//   - waited for in DFU on another USB port than the bound iPod was last
-//     seen on: OtherIPodError (WasPort).
+//   - waited for in DFU or WTF (NoSerial) on another USB port than the
+//     bound iPod was last seen on: OtherIPodError (WasPort).
 //
 // A nil or zero Binding checks only that there is one iPod. Check doesn't
 // change b: Bind does, once the iPod is opened.
@@ -215,7 +240,7 @@ func (b *Binding) Check(list []AttachedIPod, kind, mode string) (AttachedIPod, e
 	if p.Mode != mode {
 		return p, ErrNotAttached
 	}
-	if mode == ModeDFU && want.Port != "" && p.Port != "" && p.Port != want.Port {
+	if NoSerial(mode) && want.Port != "" && p.Port != "" && p.Port != want.Port {
 		return p, &OtherIPodError{Found: p, Want: want, WasPort: want.Port}
 	}
 	return p, nil
@@ -266,6 +291,31 @@ func (b *Binding) CheckInfo(info DeviceInfo) error {
 	return nil
 }
 
+// ErrInDFU ends a wait for disk mode (Device.StopInDFU) when the iPod is
+// seen in DFU mode instead: its user put it into DFU before its model was
+// read.
+var ErrInDFU = errors.New("the iPod is in DFU mode")
+
+// inDFU reports whether list is one iPod classic, in DFU mode.
+func inDFU(list []AttachedIPod) bool {
+	return len(list) == 1 && list[0].Mode == ModeDFU && (list[0].Kind == "" || list[0].Kind == KindClassic)
+}
+
+// ErrTimedOut is wrapped by a wait for the iPod that ran out of time
+// (WaitDFU, WaitDiskMode): it wasn't seen in the mode waited for. The
+// message says what was waited for, in the terms of the USB layer (for
+// the log); a front end words it for people.
+var ErrTimedOut = errors.New("the iPod didn't appear in time")
+
+type timedOut struct{ msg string }
+
+func (e *timedOut) Error() string { return e.msg }
+func (e *timedOut) Unwrap() error { return ErrTimedOut }
+
+func lateError(format string, args ...any) error {
+	return &timedOut{fmt.Sprintf(format, args...)}
+}
+
 // waitPoll is how often waitIPod looks at the bus.
 var waitPoll = 250 * time.Millisecond
 
@@ -274,12 +324,22 @@ var waitPoll = 250 * time.Millisecond
 // this system can't list iPods: the caller then opens by VID/PID, as
 // before. A timeout returns ErrNotAttached.
 func waitIPod(b *Binding, kind, mode string, deadline time.Time) (p AttachedIPod, known bool, err error) {
+	return waitIPodOrDFU(b, kind, mode, deadline, false)
+}
+
+// waitIPodOrDFU is waitIPod; with stopDFU, a lone iPod classic seen in DFU
+// mode meanwhile ends the wait with ErrInDFU (and that iPod, whose port
+// the caller's WaitDFU then checks against the binding).
+func waitIPodOrDFU(b *Binding, kind, mode string, deadline time.Time, stopDFU bool) (p AttachedIPod, known bool, err error) {
 	for {
 		list, ok := attachedIPods()
 		if !ok {
 			return AttachedIPod{}, false, nil
 		}
 		p, err := b.Check(list, kind, mode)
+		if stopDFU && errors.Is(err, ErrNotAttached) && inDFU(list) {
+			return list[0], true, ErrInDFU
+		}
 		if !errors.Is(err, ErrNotAttached) {
 			return p, true, err
 		}

@@ -8,3 +8,6 @@ import "time"
 
 // EnumeratedAgo is unknown on macOS: callers wait the full settle time.
 func (d *USBDevice) EnumeratedAgo() (time.Duration, bool) { return 0, false }
+
+// sysfsPort: libusb reports the port here.
+func sysfsPort(bus, address int) string { return "" }

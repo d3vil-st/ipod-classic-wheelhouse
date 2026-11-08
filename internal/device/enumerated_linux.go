@@ -44,20 +44,43 @@ var sysUSBDevices = "/sys/bus/usb/devices"
 // connectedDuration reads power/connected_duration of the USB device at
 // bus/address.
 func connectedDuration(bus, address int) (time.Duration, bool) {
+	dir, ok := sysUSBDevice(bus, address)
+	if !ok {
+		return 0, false
+	}
+	ms, err := strconv.ParseInt(readSys(dir, "power/connected_duration"), 10, 64)
+	if err != nil || ms < 0 {
+		return 0, false
+	}
+	return time.Duration(ms) * time.Millisecond, true
+}
+
+// sysfsPort is the USB port path ("1-2", "3-1.4") of the device at
+// bus/address, from sysfs, where libusb can't tell it: in the Flatpak,
+// whose /sys libusb doesn't take for sysfs ("sysfs not mounted"), it
+// reads /dev/bus/usb only and reports no port numbers. "" if not found.
+func sysfsPort(bus, address int) string {
+	if dir, ok := sysUSBDevice(bus, address); ok {
+		return filepath.Base(dir)
+	}
+	return ""
+}
+
+// sysUSBDevice finds the sysfs directory of the USB device at bus/address.
+func sysUSBDevice(bus, address int) (string, bool) {
 	dirs, _ := filepath.Glob(filepath.Join(sysUSBDevices, "*"))
-	read := func(dir, name string) string {
-		b, _ := os.ReadFile(filepath.Join(dir, name))
-		return strings.TrimSpace(string(b))
-	}
 	for _, dir := range dirs {
-		if read(dir, "busnum") != strconv.Itoa(bus) || read(dir, "devnum") != strconv.Itoa(address) {
-			continue
+		if strings.Contains(filepath.Base(dir), ":") {
+			continue // an interface, not a device
 		}
-		ms, err := strconv.ParseInt(read(dir, "power/connected_duration"), 10, 64)
-		if err != nil || ms < 0 {
-			return 0, false
+		if readSys(dir, "busnum") == strconv.Itoa(bus) && readSys(dir, "devnum") == strconv.Itoa(address) {
+			return dir, true
 		}
-		return time.Duration(ms) * time.Millisecond, true
 	}
-	return 0, false
+	return "", false
+}
+
+func readSys(dir, name string) string {
+	b, _ := os.ReadFile(filepath.Join(dir, name))
+	return strings.TrimSpace(string(b))
 }

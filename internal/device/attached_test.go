@@ -205,3 +205,61 @@ func TestWaitDFUReentryRefusesTwoIPods(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// TestWaitDiskStopsInDFU: a wait for disk mode that may stop in DFU
+// (Device.StopInDFU) ends as soon as the lone iPod is seen in DFU mode,
+// while it waits and while it settles, and binds the port it was seen on in
+// disk mode; without it, DFU is just "not there yet".
+func TestWaitDiskStopsInDFU(t *testing.T) {
+	saved, savedPoll := attachedIPods, waitPoll
+	t.Cleanup(func() { attachedIPods, waitPoll = saved, savedPoll })
+	waitPoll = time.Millisecond
+	script := func(steps ...[]AttachedIPod) {
+		n := 0
+		attachedIPods = func() ([]AttachedIPod, bool) {
+			s := steps[min(n, len(steps)-1)]
+			n++
+			return s, true
+		}
+	}
+	soon := func() time.Time { return time.Now().Add(50 * time.Millisecond) }
+
+	script(nil, []AttachedIPod{classicDFU})
+	if _, _, err := waitIPodOrDFU(&Binding{}, KindClassic, ModeDisk, soon(), true); !errors.Is(err, ErrInDFU) {
+		t.Fatalf("DFU while waiting for disk mode: %v", err)
+	}
+	script(nil, []AttachedIPod{classicDFU})
+	if _, _, err := waitIPodOrDFU(&Binding{}, KindClassic, ModeDisk, soon(), false); !errors.Is(err, ErrNotAttached) {
+		t.Fatalf("without stopDFU: %v", err)
+	}
+	// Two iPods, one of them in DFU: the one-iPod refusal, not DFU.
+	script([]AttachedIPod{classicDFU, video})
+	if _, _, err := waitIPodOrDFU(&Binding{}, KindClassic, ModeDisk, soon(), true); !errors.Is(err, ErrSeveralIPods) {
+		t.Fatalf("two iPods: %v", err)
+	}
+
+	// While it settles.
+	script([]AttachedIPod{classicDisk}, nil, []AttachedIPod{classicDFU})
+	b := &Binding{Kind: KindClassic}
+	d := &Device{StopInDFU: true, Bound: b}
+	start := time.Now()
+	if err := d.settle(10*time.Second, b, classicDisk, true); !errors.Is(err, ErrInDFU) {
+		t.Fatalf("settle: %v", err)
+	}
+	if time.Since(start) > 5*time.Second || b.Port != classicDisk.Port {
+		t.Fatalf("settle took %s, bound %+v", time.Since(start), b)
+	}
+	script([]AttachedIPod{classicDisk})
+	if err := d.settle(20*time.Millisecond, b, classicDisk, true); err != nil {
+		t.Fatalf("settle in disk mode: %v", err)
+	}
+}
+
+// TestTimeoutsWrapErrTimedOut: the waits' timeouts can be told apart (and
+// worded for people) by front ends.
+func TestTimeoutsWrapErrTimedOut(t *testing.T) {
+	err := lateError("WaitDFU: no iPod in DFU (%04x:%04x) after %s", USBVendorID, USBProductDFU, time.Minute)
+	if !errors.Is(err, ErrTimedOut) || err.Error() != "WaitDFU: no iPod in DFU (05ac:1223) after 1m0s" {
+		t.Fatalf("%v", err)
+	}
+}

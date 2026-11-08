@@ -109,7 +109,10 @@ var FamilyFirmware = map[int]Family{
 	// Model names carry no capacity: storage is often swapped (flash
 	// adapters); DeviceInfo.DiskBytes says what is fitted.
 	24: {"iPod classic (6th generation, 2007)", "1.1.2", PlatformClassic},
-	33: {"iPod classic (2008)", "1.1.2", PlatformClassic},
+	// The 2008 120 GB model ships with 2.0.0/2.0.1 (Apple's catalogue:
+	// iPod_33.2.0.1.ipsw), not 1.1.2 as bluewheel's FAMILY_FIRMWARE had it;
+	// wheelhouse doesn't support 2.0.1, so it is recognised and refused.
+	33: {"iPod classic (2008)", "2.0.1", PlatformClassic},
 	35: {"iPod classic (late 2009)", "2.0.4", PlatformClassic},
 	13: {"iPod with video (5th generation, 2005)", "1.3", PlatformPP502x},
 	20: {"iPod with video (5th generation, 2005, revised)", "1.3", PlatformPP502x},
@@ -255,6 +258,13 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 	}
 	if fam, ok := FamilyFirmware[info.UpdaterFamilyID]; ok {
 		info.Model, info.Firmware = fam.Model, fam.Firmware
+		// Family 35 is also the later late-2009 hardware that ships with
+		// 2.0.5 (bluewheel's ClassicC; its recovery mode is 05ac:1250),
+		// which 2.0.4 doesn't support: only the firmware it reports tells
+		// them apart (Apple never offered 2.0.5 to the 2.0.4 models).
+		if info.UpdaterFamilyID == 35 && info.VisibleBuildID == "2.0.5" {
+			info.Model, info.Firmware = "iPod classic (late 2009, 2.0.5)", "2.0.5"
+		}
 	}
 	return info
 }

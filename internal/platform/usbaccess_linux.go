@@ -25,15 +25,25 @@ var UdevRulePath = "/etc/udev/rules.d/70-wheelhouse.rules"
 // SysInfo while the desktop keeps it mounted): systemd-logind then gives
 // the user at the seat access, so wheelhouse itself never needs root.
 const UdevRule = `# wheelhouse: let the logged-in user reach the iPod Classic over USB
-# (DFU 05ac:1223 and disk mode 05ac:1261), and read its device information
-# through the iPod's SCSI generic node. Remove this file to undo.
+# (DFU 05ac:1223, disk mode 05ac:1261, and Apple's recovery loader 05ac:1241,
+# 1245, 1247, 1250 that a restore from DFU runs), and read its device
+# information through the iPod's SCSI generic node. Remove this file to undo.
 SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1223", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1261", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1241", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1245", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1247", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1250", TAG+="uaccess"
 SUBSYSTEM=="scsi_generic", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="1261", TAG+="uaccess"
 `
 
-// iPodPIDs are the USB product IDs wheelhouse opens (DFU, disk mode).
+// iPodPIDs are the USB product IDs wheelhouse opens in every flow (DFU,
+// disk mode); systemCoversIPod asks the system's rules about these.
 var iPodPIDs = []string{"1223", "1261"}
+
+// recoveryPIDs are Apple's recovery loader's, which only a restore from DFU
+// opens: a connected one must be reachable too.
+var recoveryPIDs = []string{"1241", "1245", "1247", "1250"}
 
 // CheckUSBAccess reports whether this user can open the iPod without root:
 // root, or wheelhouse's rule installed, or the system's own rules already
@@ -81,7 +91,8 @@ var connectedIPodNodes = func() []string {
 			b, _ := os.ReadFile(filepath.Join(d, name))
 			return strings.TrimSpace(string(b))
 		}
-		if read("idVendor") != "05ac" || !slices.Contains(iPodPIDs, read("idProduct")) {
+		pid := read("idProduct")
+		if read("idVendor") != "05ac" || !(slices.Contains(iPodPIDs, pid) || slices.Contains(recoveryPIDs, pid)) {
 			continue
 		}
 		bus, err1 := strconv.Atoi(read("busnum"))

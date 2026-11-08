@@ -18,19 +18,20 @@
 #   sudo snap connect wheelhouse:block-devices   # device details
 #   sudo snap connect wheelhouse:polkit
 name: wheelhouse
+title: WheelHouse
 base: core26
 # The version is the git tag (scripts/version.sh), set by the part below.
 adopt-info: wheelhouse
 summary: Install custom firmware on an iPod Classic
 description: |
-  wheelhouse takes a stock iPod Classic to custom firmware in a few guided
+  WheelHouse takes a stock iPod Classic to custom firmware in a few guided
   steps: it reads the iPod's model, lets you choose what to install
   (Bluetooth audio, FLAC playback, Album Year, the click-wheel clicker and
   more), and flashes it over USB.
 license: GPL-3.0-only
 grade: devel
 confinement: strict
-icon: internal/gui/gtk/icons/wheelhouse.svg
+icon: packaging/linux/io.github.d3vil_st.wheelhouse.svg
 
 apps:
   wheelhouse:

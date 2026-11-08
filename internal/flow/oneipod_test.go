@@ -58,7 +58,7 @@ func TestEveryWriteRefusesTwoIPods(t *testing.T) {
 	recipe := ppRecipeDir(t, "1.3")
 	runs := map[string]func() error{
 		"install (step 1)": func() error {
-			return stepWaitDFU(&state{ui: NewTextUI(&bytes.Buffer{}), bound: newClassic()})
+			return stepReadIPod(&state{ui: NewTextUI(&bytes.Buffer{}), bound: newClassic()})
 		},
 		"update (step 1)": func() error {
 			b := newClassic()

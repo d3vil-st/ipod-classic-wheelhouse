@@ -37,4 +37,18 @@ func TestConnectedDuration(t *testing.T) {
 	if _, ok := connectedDuration(2, 112); ok {
 		t.Fatal("found a device on another bus")
 	}
+	// The port, where libusb can't tell it (the Flatpak); an interface
+	// directory (1-9:1.0) is not a device.
+	write("1-9:1.0", "busnum", "1")
+	write("1-9:1.0", "devnum", "5")
+	write("3-1.4", "busnum", "3")
+	write("3-1.4", "devnum", "7")
+	for _, c := range []struct {
+		bus, addr int
+		want      string
+	}{{1, 112, "1-9"}, {1, 5, "1-1"}, {3, 7, "3-1.4"}, {2, 7, ""}} {
+		if got := sysfsPort(c.bus, c.addr); got != c.want {
+			t.Errorf("sysfsPort(%d, %d) = %q, want %q", c.bus, c.addr, got, c.want)
+		}
+	}
 }

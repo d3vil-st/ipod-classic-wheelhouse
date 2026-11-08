@@ -51,6 +51,12 @@ final class AppModel: ObservableObject {
     /// The flow ended: its outcome shows under the steps (no page of its own).
     @Published var finished = false
     @Published var failure: String?
+    /// The failed or stopped flow had begun writing to the iPod: offer Restore,
+    /// not Try again.
+    @Published var written = true
+    @Published var note = ""
+
+    private var last: (String, [String])? // the flow Try again runs again
 
     private var timer: Timer?
     private var reading = false
@@ -102,7 +108,14 @@ final class AppModel: ObservableObject {
 
     func stop() { canStop = false; Core.stop() }
 
+    func again() {
+        if let l = last { run(l.0, l.1) }
+    }
+
     private func run(_ title: String, _ args: [String]) {
+        last = (title, args)
+        written = true
+        note = ""
         canStop = false
         stoppedFlow = false
         finished = false
@@ -156,6 +169,8 @@ final class AppModel: ObservableObject {
             canStop = e.value ?? false
         case "error":
             stoppedFlow = e.aborted ?? false
+            written = e.written ?? true
+            note = e.note ?? ""
         case "progress":
             instruction = nil
             progressLabel = e.label ?? ""

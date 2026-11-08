@@ -45,19 +45,23 @@ func (d *Device) WaitDiskMode() error {
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	late := func() error {
-		return fmt.Errorf("WaitDiskMode: no iPod in disk mode (%04x:%04x) after 60s",
+		return lateError("WaitDiskMode: no iPod in disk mode (%04x:%04x) after 60s",
 			USBVendorID, USBMSProductID)
 	}
 	settled := false // waited the full settle time (its age unknown)
 	for {
-		p, known, err := waitIPod(b, KindClassic, ModeDisk, deadline)
+		p, known, err := waitIPodOrDFU(b, KindClassic, ModeDisk, deadline, d.StopInDFU)
 		if errors.Is(err, ErrNotAttached) {
 			return late()
 		}
 		if err != nil {
 			return err
 		}
-		dev, err := d.ctx.OpenAt(USBVendorID, USBMSProductID, p.Port) // p.Port "" (unknown): the first
+		err = d.ctx.Rescan() // the bus as it is now: no device is open on it here (see Rescan)
+		var dev *USBDevice
+		if err == nil {
+			dev, err = d.ctx.OpenAt(USBVendorID, USBMSProductID, p.Port) // p.Port "" (unknown): the first
+		}
 		if err != nil {
 			if time.Now().After(deadline) {
 				return late()
@@ -83,7 +87,7 @@ func (d *Device) WaitDiskMode() error {
 				d.log("iPod in disk mode; waiting %.0fs for it to settle...", wait.Seconds())
 				settled = true
 			}
-			if err := sleep(wait); err != nil {
+			if err := d.settle(wait, b, p, known); err != nil {
 				return err
 			}
 			continue

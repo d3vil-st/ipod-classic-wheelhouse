@@ -46,9 +46,9 @@ func fakeOps(t *testing.T, afters *int) Ops {
 			ui.Detected(fakeIPod)
 			return fakeIPod, nil
 		},
-		Install: func(ui flow.UI, fw, profile string) error {
-			if fw != "2.0.4" || profile != "full+demo" {
-				t.Errorf("install got fw=%q profile=%q", fw, profile)
+		Install: func(ui flow.UI, fw, profile, guid string) error {
+			if fw != "2.0.4" || profile != "full+demo" || guid != "000A270021414D71" {
+				t.Errorf("install got fw=%q profile=%q guid=%q", fw, profile, guid)
 			}
 			ui.Step(1, 2, "one")
 			ui.Instruct("do it")
@@ -104,15 +104,16 @@ func TestSessionRoundTrip(t *testing.T) {
 	}
 
 	rec = &recorder{}
-	if err := c.Install(rec, "2.0.4", "full+demo"); err != nil {
+	if err := c.Install(rec, "2.0.4", "full+demo", "000A270021414D71"); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(rec.events, ","); got != "step:one,instruct:do it,progress:Flashing" {
 		t.Fatalf("Install events = %s", got)
 	}
 
-	if err := c.Restore(nil, ""); err == nil || err.Error() != "restore broke" {
-		t.Fatalf("Restore error = %v", err)
+	if err := c.Restore(nil, ""); err == nil || err.Error() != "restore broke" || !flow.Written(err) ||
+		flow.OutcomeNote(err) != flow.WrittenNote {
+		t.Fatalf("Restore error = %v (written %v, note %q)", err, flow.Written(err), flow.OutcomeNote(err))
 	}
 	rec = &recorder{}
 	if err := c.Update(rec, "1.1.2", "bt", true); err != nil || len(rec.events) != 1 {
@@ -135,11 +136,14 @@ func TestRequestsAreChecked(t *testing.T) {
 	afters := 0
 	c, _ := session(t, fakeOps(t, &afters))
 	defer c.Close()
-	if err := c.Install(nil, "../../etc", "full"); err == nil || !strings.Contains(err.Error(), "unsupported firmware") {
+	if err := c.Install(nil, "../../etc", "full", ""); err == nil || !strings.Contains(err.Error(), "unsupported firmware") {
 		t.Fatalf("bad firmware: %v", err)
 	}
-	if err := c.Install(nil, "2.0.4", "--recipe=/tmp/x"); err == nil || !strings.Contains(err.Error(), "bad profile") {
+	if err := c.Install(nil, "2.0.4", "--recipe=/tmp/x", ""); err == nil || !strings.Contains(err.Error(), "bad profile") {
 		t.Fatalf("bad profile: %v", err)
+	}
+	if err := c.Install(nil, "2.0.4", "full", "--fw=1.3"); err == nil || !strings.Contains(err.Error(), "bad iPod GUID") {
+		t.Fatalf("bad GUID: %v", err)
 	}
 	if _, err := c.do(Request{Cmd: "setup-usb"}, nil); err == nil || !strings.Contains(err.Error(), "unknown request") {
 		t.Fatalf("unknown request: %v", err)
@@ -162,7 +166,7 @@ func TestHelperGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Install(nil, "2.0.4", "full"); !errors.Is(err, ErrGone) {
+	if err := c.Install(nil, "2.0.4", "full", ""); !errors.Is(err, ErrGone) {
 		t.Fatalf("err = %v; want ErrGone", err)
 	}
 	if _, err := c.Info(); !errors.Is(err, ErrGone) {
@@ -205,5 +209,30 @@ func TestAbortWhileRunning(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the abort didn't reach the running request")
+	}
+}
+
+// TestOutcomeCrossesTheHelper: whether a flow wrote to the iPod, and the
+// note to show after its error, reach the GUI as the flow said them.
+func TestOutcomeCrossesTheHelper(t *testing.T) {
+	afters := 0
+	ops := fakeOps(t, &afters)
+	results := []error{
+		flow.WithOutcome(errors.New("the iPod didn't appear in DFU mode"), false, flow.NothingWritten),
+		flow.WithOutcome(fmt.Errorf("%w: nothing was written to the iPod; it's as it was", flow.ErrAborted),
+			false, ""),
+		flow.WithOutcome(errors.New("flash failed"), true, flow.WrittenNote),
+	}
+	n := 0
+	ops.Restore = func(ui flow.UI, fw string) error { n++; return results[n-1] }
+	c, _ := session(t, ops)
+	defer c.Close()
+	for i, want := range results {
+		err := c.Restore(nil, "")
+		if err == nil || err.Error() != want.Error() || flow.Written(err) != flow.Written(want) ||
+			flow.OutcomeNote(err) != flow.OutcomeNote(want) ||
+			errors.Is(err, flow.ErrAborted) != errors.Is(want, flow.ErrAborted) {
+			t.Fatalf("%d: got %v (written %v, note %q)", i, err, flow.Written(err), flow.OutcomeNote(err))
+		}
 	}
 }

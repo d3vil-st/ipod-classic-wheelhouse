@@ -33,7 +33,7 @@ const (
 )
 
 // errNeedsManualAccess is what the backend returns in accessManual.
-var errNeedsManualAccess = errors.New("wheelhouse can't reach the iPod from here")
+var errNeedsManualAccess = errors.New("WheelHouse can't reach the iPod from here")
 
 // currentAccess picks the way in, now (a rule may have been installed).
 func currentAccess() accessMode {
@@ -108,7 +108,8 @@ func (r *rootSession) get() (*helper.Client, error) {
 func (r *rootSession) use(call func(*helper.Client) error) error {
 	c, err := r.get()
 	if err != nil {
-		return err
+		// No helper (the password prompt was dismissed): nothing ran.
+		return flow.WithOutcome(err, false, flow.NothingWritten)
 	}
 	err = call(c)
 	if errors.Is(err, helper.ErrGone) {
@@ -131,9 +132,11 @@ func (r *rootSession) close() {
 // the session.
 func realBackend(rs *rootSession) backend {
 	direct := func() bool { return currentAccess() == accessDirect }
+	// Nothing reaches the iPod without access: a flow refused here
+	// wrote nothing (flow.Written).
 	needed := func() error {
 		if currentAccess() == accessManual {
-			return errNeedsManualAccess
+			return flow.WithOutcome(errNeedsManualAccess, false, flow.NothingWritten)
 		}
 		return nil
 	}
@@ -180,14 +183,14 @@ func realBackend(rs *rootSession) backend {
 			})
 			return info, err
 		},
-		install: func(ui flow.UI, fw, profile string) error {
+		install: func(ui flow.UI, fw, profile, guid string) error {
 			if direct() && rs.current() == nil {
-				return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile})
+				return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile, IPodGUID: guid})
 			}
 			if err := needed(); err != nil {
 				return err
 			}
-			return rs.use(func(c *helper.Client) error { return c.Install(ui, fw, profile) })
+			return rs.use(func(c *helper.Client) error { return c.Install(ui, fw, profile, guid) })
 		},
 		update: func(ui flow.UI, fw, profile string, freebooted bool) error {
 			if direct() && rs.current() == nil {

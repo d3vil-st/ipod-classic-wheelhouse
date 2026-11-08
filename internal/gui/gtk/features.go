@@ -7,6 +7,7 @@ package gtk
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -22,46 +23,46 @@ import (
 //
 // info is the iPod read in disk mode (nil in DFU): then an update, which
 // keeps the iPod's bootloader patch and skips DFU, is offered too, and
-// chosen up front for an iPod wheelhouse knows it patched.
+// chosen up front for an iPod that runs custom firmware.
 func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter {
 	m := bundle.Features()
 	box := ui.NewBox(ui.OrientationVertical, 18)
 	features := m.Choosable(fw)
 	if len(features) == 0 || len(bundle.EmbeddedProfiles(fw)) == 0 {
-		box.Append(label("This build of wheelhouse has nothing to install on firmware " + fw + "."))
+		box.Append(label("This build of WheelHouse has nothing to install on firmware " + fw + "."))
 		return box
 	}
 
-	// Update or full install.
+	// Update or full install. Chosen up front only on the iPod's own word
+	// (it runs custom firmware, which only the patched bootloader starts):
+	// this installation's record alone may be stale (a restore by another
+	// tool, or by another installation of wheelhouse, leaves it behind).
 	update := false
-	known := false
+	running := false
 	var updateRow *ui.SwitchRow
 	if info != nil {
-		var why string
-		if b, ok := flow.KnownBootloader(*info); ok {
-			known = true
-			if b.How == "running" {
-				why = "it runs custom firmware, which only starts on the patched bootloader"
-			} else {
-				why = "wheelhouse installed it on " + b.Since.Local().Format("2 January 2006")
-			}
-		} else if w.demo {
-			known, why = true, "wheelhouse installed it on a demo day"
+		b, known := flow.KnownBootloader(*info)
+		if !known && w.demo {
+			b, known = flow.Bootloader{Patched: true, How: "install", Since: time.Now()}, true
 		}
+		running = known && b.How == "running"
 		group := ui.NewPreferencesGroup()
 		group.SetTitle("How")
 		updateRow = ui.NewSwitchRow()
 		updateRow.SetUseMarkup(false)
 		updateRow.SetTitle("Just update the firmware")
-		if known {
-			updateRow.SetSubtitle("This iPod has the patched bootloader (" + why + "). " +
-				"Skips the bootloader install and, with Apple's firmware already decrypted on this " +
-				"computer, DFU mode.")
+		switch {
+		case running:
+			updateRow.SetSubtitle("This iPod has the patched bootloader (it runs custom firmware, which " +
+				"only starts on the patched bootloader). Skips the bootloader install and, with Apple's " +
+				"firmware already decrypted on this computer, DFU mode.")
 			updateRow.SetActive(true)
 			update = true
-		} else {
+		case known:
+			updateRow.SetSubtitle(flow.BootloaderNote(b))
+		default:
 			updateRow.SetSubtitle("Only if this iPod already has the patched bootloader (from bluewheel, " +
-				"or wheelhouse on another computer). On one that doesn't, custom firmware won't start " +
+				"or WheelHouse on another computer). On one that doesn't, custom firmware won't start " +
 				"until a full install or a restore.")
 		}
 		updateRow.NotifyProperty("active", func() { update = updateRow.Active() })
@@ -253,7 +254,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 			note.SetText(err.Error())
 		case !bundle.Embedded(fw, profile):
 			err = bundle.ErrNoEmbeddedRecipe
-			note.SetText("This build of wheelhouse has no recipe for this combination.")
+			note.SetText("This build of WheelHouse has no recipe for this combination.")
 		case len(names) == 0:
 			note.SetText("Nothing chosen: the custom-firmware framework alone, to check the iPod " +
 				"starts custom firmware.")
@@ -270,10 +271,14 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 		name, what := bundle.Name(names, variants), summary(m, names, variants)
 		if update {
 			// Not recorded here: the user's switch is their word for it.
-			w.nav.Push(w.confirmUpdatePage(fw, name, what, !known))
+			w.nav.Push(w.confirmUpdatePage(fw, name, what, !running))
 			return
 		}
-		w.nav.Push(w.confirmInstallPage(fw, name, what))
+		guid := "" // the iPod as read here: the install doesn't read it again
+		if info != nil {
+			guid = info.FireWireGUID
+		}
+		w.nav.Push(w.confirmInstallPage(fw, name, what, guid))
 	})
 	return box
 }

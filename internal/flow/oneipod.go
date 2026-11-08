@@ -56,7 +56,7 @@ func recheck(b *device.Binding, kind, mode string) error {
 // --json` report it.
 type AttachedJSON struct {
 	Kind   string `json:"kind"`   // "iPod classic", "iPod with video", "" (unknown)
-	Mode   string `json:"mode"`   // "disk" or "dfu"
+	Mode   string `json:"mode"`   // "disk", "dfu" or "wtf" (Apple's recovery loader)
 	Serial string `json:"serial"` // the USB serial (FireWire GUID) in disk mode; "" if unknown
 	Port   string `json:"port,omitempty"`
 }
@@ -72,7 +72,7 @@ func attachedOf(list []device.AttachedIPod) ([]AttachedJSON, string) {
 	out := make([]AttachedJSON, len(list))
 	for i, p := range list {
 		out[i] = AttachedJSON{Kind: p.Kind, Mode: p.Mode, Serial: p.Serial, Port: p.Port}
-		if p.Mode == device.ModeDFU {
+		if device.NoSerial(p.Mode) {
 			out[i].Serial = "" // the boot ROM's, never the FireWire GUID
 		}
 	}
@@ -81,6 +81,17 @@ func attachedOf(list []device.AttachedIPod) ([]AttachedJSON, string) {
 		msg = upperFirst(err.Error()) + "."
 	}
 	return out, msg
+}
+
+// modeName names an AttachedIPod mode for people.
+func modeName(mode string) string {
+	switch mode {
+	case device.ModeDFU:
+		return "DFU mode"
+	case device.ModeWTF:
+		return "recovery (WTF) mode"
+	}
+	return "disk mode"
 }
 
 func upperFirst(s string) string {
@@ -137,8 +148,8 @@ func IdentifyJSON() (any, error) {
 	for i, p := range list {
 		out.IPods[i].AttachedJSON = attached[i]
 		switch {
-		case p.Mode == device.ModeDFU:
-			out.IPods[i].Error = "its model can't be read in DFU mode"
+		case device.NoSerial(p.Mode):
+			out.IPods[i].Error = "its model can't be read in " + modeName(p.Mode)
 			continue
 		case p.Serial != "":
 			for _, info := range infos {

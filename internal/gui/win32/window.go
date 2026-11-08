@@ -39,6 +39,7 @@ type window struct {
 	stack    []*page
 	nextID   uint16
 	running  bool // a flow is writing to the iPod: no going back, no closing
+	flows    int  // flows ended: the start page reads the iPod again after one
 	be       backend
 	demo     bool
 
@@ -61,9 +62,9 @@ func Run() int {
 	demo := os.Getenv("WHEELHOUSE_GUI_DEMO") != ""
 	if !demo {
 		if err := platform.HoldInstanceLock(); errors.Is(err, platform.ErrAlreadyRunning) {
-			messageBox(0, "wheelhouse is already running",
-				"Another wheelhouse is using the iPod: on the command line, or another copy of it. "+
-					"Only one may use the iPod at a time. Close it, then open wheelhouse again.", mbIconWarning)
+			messageBox(0, "WheelHouse is already running",
+				"Another WheelHouse is using the iPod: on the command line, or another copy of it. "+
+					"Only one may use the iPod at a time. Close it, then open WheelHouse again.", mbIconWarning)
 			return 1
 		}
 	}
@@ -94,7 +95,7 @@ func Run() int {
 	r := rect{0, 0, int32(600 * dpi / 96), int32(720 * dpi / 96)}
 	call(procAdjustWindowRectExForDpi, ptr(&r), wsOverlappedWindow, 0, 0, uintptr(dpi))
 	w.hwnd = call(procCreateWindowExW, wsExControlParent,
-		uintptr(unsafe.Pointer(utf16(mainClass))), uintptr(unsafe.Pointer(utf16("wheelhouse"))),
+		uintptr(unsafe.Pointer(utf16(mainClass))), uintptr(unsafe.Pointer(utf16("WheelHouse"))),
 		wsOverlappedWindow|wsClipChildren, cwUseDefault, cwUseDefault,
 		uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, w.instance, 0)
 	if w.hwnd == 0 {
@@ -380,7 +381,7 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		return 0, true
 	case wmClose:
 		if w.running {
-			messageBox(w.hwnd, "wheelhouse", "wheelhouse is writing to the iPod: wait until it is done.", mbIconWarning)
+			messageBox(w.hwnd, "WheelHouse", "WheelHouse is writing to the iPod: wait until it is done.", mbIconWarning)
 			return 0, true
 		}
 		call(procDestroyWindow, w.hwnd)

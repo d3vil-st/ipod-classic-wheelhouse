@@ -56,7 +56,7 @@ func TestUSBRuleCheckAndWrite(t *testing.T) {
 	if a := CheckUSBAccess(); a.OK || !strings.Contains(a.Reason, "no access") {
 		t.Fatalf("unwritable node: got %+v", a)
 	}
-	for _, pid := range []string{"1223", "1261"} {
+	for _, pid := range []string{"1223", "1261", "1241", "1245", "1247", "1250"} {
 		if !strings.Contains(UdevRule, `ATTR{idProduct}=="`+pid+`", TAG+="uaccess"`) {
 			t.Fatalf("rule lacks %s", pid)
 		}

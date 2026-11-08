@@ -66,7 +66,7 @@ modules:
         /app/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml
       - sh scripts/stamp-metainfo.sh /app/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml
         "$(sh scripts/version.sh)"
-      - install -Dm644 internal/gui/gtk/icons/wheelhouse.svg
+      - install -Dm644 packaging/linux/io.github.d3vil_st.wheelhouse.svg
         /app/share/icons/hicolor/scalable/apps/io.github.d3vil_st.wheelhouse.svg
     sources:
       - type: dir

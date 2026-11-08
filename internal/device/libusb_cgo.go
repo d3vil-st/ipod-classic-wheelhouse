@@ -44,6 +44,29 @@ func (c *USBContext) Close() error {
 	return nil
 }
 
+// Rescan re-initializes the context, so that its device list is the bus as
+// it is now. A wait that opens a device it watched appear calls it before
+// each try, with no device open on the context: libusb learns of new
+// devices from hotplug events, which don't reach it everywhere. In the
+// Flatpak (libusb without udev), the kernel's netlink events arrive from
+// an unmapped uid in the sandbox's user namespace and libusb drops them,
+// so a context made before the iPod entered DFU never lists it.
+func (c *USBContext) Rescan() error {
+	if c == nil {
+		return errors.New("USB: no context")
+	}
+	if c.ctx != nil {
+		C.libusb_exit(c.ctx)
+		c.ctx = nil
+	}
+	var ctx *C.libusb_context
+	if rc := C.libusb_init(&ctx); rc != 0 {
+		return libusbErr("libusb_init", rc)
+	}
+	c.ctx = ctx
+	return nil
+}
+
 // PresentPIDs reports which of pids are on the bus for vendor vid, from
 // the device list alone: nothing is opened, so it needs no access to the
 // devices (macOS, where opening a device another driver owns may fail).
@@ -118,7 +141,8 @@ func portPath(dev *C.libusb_device) string {
 	var ports [8]C.uint8_t
 	n := C.libusb_get_port_numbers(dev, &ports[0], C.int(len(ports)))
 	if n <= 0 {
-		return ""
+		// libusb reading /dev/bus/usb only (the Flatpak): sysfs knows.
+		return sysfsPort(int(C.libusb_get_bus_number(dev)), int(C.libusb_get_device_address(dev)))
 	}
 	s := fmt.Sprintf("%d-%d", int(C.libusb_get_bus_number(dev)), int(ports[0]))
 	for _, p := range ports[1:n] {

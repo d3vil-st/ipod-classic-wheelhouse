@@ -17,10 +17,10 @@ import (
 // For a Flatpak or snap it shows the command that removes the package.
 func (w *window) uninstallPage() *ui.NavigationPage {
 	box := vbox(18)
-	box.Append(label("Uninstall wheelhouse", "title-2"))
+	box.Append(label("Uninstall WheelHouse", "title-2"))
 
 	if pkg := platform.PackageRemoval(); pkg != "" {
-		box.Append(label(fmt.Sprintf("wheelhouse is installed as a %s. Removing it also removes "+
+		box.Append(label(fmt.Sprintf("WheelHouse is installed as a %s. Removing it also removes "+
 			"its cache. Run this in a terminal:", platform.PackageName())))
 		box.Append(codeCard(pkg))
 		copyBtn := button("Copy commands", "pill")
@@ -59,7 +59,7 @@ func (w *window) uninstallPage() *ui.NavigationPage {
 		group.Add(row)
 	}
 	if len(items) == 0 && !programOK {
-		box.Append(label("wheelhouse left nothing on this computer."))
+		box.Append(label("WheelHouse left nothing on this computer."))
 		return w.page("Uninstall", box)
 	}
 	box.Append(group)
@@ -97,7 +97,7 @@ func (w *window) uninstallPage() *ui.NavigationPage {
 func (w *window) uninstalledPage(programGone bool) *ui.NavigationPage {
 	status := ui.NewStatusPage()
 	status.SetIconName("object-select-symbolic")
-	status.SetTitle("wheelhouse is uninstalled")
+	status.SetTitle("WheelHouse is uninstalled")
 	desc := "Its files are gone from this computer."
 	if !programGone {
 		desc += " The program is still there: delete it when you no longer need it."

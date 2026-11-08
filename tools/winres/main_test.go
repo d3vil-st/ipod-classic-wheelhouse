@@ -69,7 +69,13 @@ func TestObject(t *testing.T) {
 	if g := found[rtGroupIcon]; len(g) < 6 || int(le.Uint16(g[4:])) != 8 {
 		t.Errorf("icon group: % x", g)
 	}
-	if !strings.Contains(string(bytes.ReplaceAll(found[rtVersion], []byte{0}, nil)), "ProductVersion1.2.3-4-gabcdef") {
+	strs := string(bytes.ReplaceAll(found[rtVersion], []byte{0}, nil))
+	if !strings.Contains(strs, "ProductVersion1.2.3-4-gabcdef") {
 		t.Error("version info: no ProductVersion")
+	}
+	for _, want := range []string{"ProductNameWheelHouse", "FileDescriptionWheelHouse", "OriginalFilenamewheelhouse.exe"} {
+		if !strings.Contains(strs, want) {
+			t.Errorf("version info: no %s", want)
+		}
 	}
 }

@@ -101,8 +101,8 @@ cat >"$app/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key><string>io.github.d3vil_st.wheelhouse</string>
-	<key>CFBundleName</key><string>wheelhouse</string>
-	<key>CFBundleDisplayName</key><string>wheelhouse</string>
+	<key>CFBundleName</key><string>WheelHouse</string>
+	<key>CFBundleDisplayName</key><string>WheelHouse</string>
 	<key>CFBundleExecutable</key><string>Wheelhouse</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
@@ -146,7 +146,7 @@ trap 'rm -rf "$icon_tmp" "$stage"' EXIT
 ditto "$app" "$stage/Wheelhouse.app"
 ln -s /Applications "$stage/Applications"
 rm -f "$dmg"
-hdiutil create -volname wheelhouse -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" >/dev/null
+hdiutil create -volname WheelHouse -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" >/dev/null
 step "Done"
 echo "    app: $app"
 echo "    dmg: $dmg"

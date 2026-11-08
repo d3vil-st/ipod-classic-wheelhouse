@@ -32,6 +32,10 @@ struct IPod: Decodable, Equatable {
     let supportNote: String?
     let bootloaderPatched: Bool
     let bootloaderSince: String?
+    // How the patch is known: "running" (the iPod runs custom firmware:
+    // certain), else only wheelhouse's record ("install", "user"), which a
+    // restore by another tool leaves behind.
+    let bootloaderHow: String?
     // The custom firmware it runs, when it names itself (bluewheel's
     // sysinfo), and how that compares with what this app installs:
     // update is "current", "available", "ipod-newer" or "different".
@@ -39,6 +43,24 @@ struct IPod: Decodable, Equatable {
     let runningVersion: String?
     let update: String?
     let availableVersion: String?
+    // The welcome page's "This iPod" group in the words the other front
+    // ends use (flow.Summarize); nil from an older core.
+    let summary: IPodSummary?
+}
+
+struct IPodSummary: Decodable, Equatable {
+    let title: String
+    let subtitle: String
+    let status: String
+    let statusNote: String
+    let warning: Bool?
+    let details: [IPodDetail]
+}
+
+struct IPodDetail: Decodable, Equatable {
+    let label: String
+    let value: String
+    let copy: Bool?
 }
 
 struct Feature: Decodable, Identifiable, Hashable {
@@ -94,6 +116,8 @@ struct FlowEvent: Decodable {
     let message: String?
     let value: Bool?   // abortable: stopping is possible now
     let aborted: Bool? // error: the user stopped the flow
+    let written: Bool? // error: something was written to the iPod (Restore is worth offering)
+    let note: String?  // error: what to say after the message ("" for a stop)
 }
 
 /// Core runs the Go core.

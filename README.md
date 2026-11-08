@@ -10,24 +10,32 @@ steps.
 
 ## What it does
 
-The user puts the device into DFU once; wheelhouse does the rest:
+The user puts the device into DFU once; WheelHouse does the rest:
 
-1. **DFU** — user holds Menu+Select.
-2. **Extract & decrypt** — enter recovery via the DFU `haxdfu` payload,
+1. **Read the iPod** — its model, in disk mode, before DFU hides it: keep
+   it connected as it is (the apps have read it on their start page
+   already). An iPod put into DFU meanwhile is fine: the install goes on.
+2. **DFU** — user holds Menu+Select about 8 seconds, until the screen goes
+   blank.
+3. **Extract & decrypt** — enter recovery via the DFU `haxdfu` payload,
    read the device's own NOR, download Apple's firmware, decrypt the OSOS
    on the device. Nothing Apple ships with the binary; it is all
    reconstructed from *your* device.
-3. **Install ONB** — patch the NOR bootloader in place so it will boot a
+4. **Install ONB** — patch the NOR bootloader in place so it will boot a
    plaintext OSOS (the stock encrypted boot still works).
-4. **Reboot** into the original OSOS.
-5. **Flash** the patched, decrypted OSOS over the OSOS's own USB updater.
-6. **Reboot** again.
-7. **Profit** — custom firmware boots.
+5. **Reboot** into the original OSOS; the model is checked again.
+6. **Flash** the patched, decrypted OSOS over the OSOS's own USB updater.
+7. **Reboot** again.
+8. **Profit** — custom firmware boots.
+
+Steps 1-3 write nothing. An install that fails or is stopped there says
+"Nothing was written to the iPod; it's as it was." and offers to try
+again; Restore is offered only once something was written.
 
 ### iPod with video (5G / 5.5G)
 
 A different platform (PortalPlayer, no DFU, firmware in a disk partition),
-so none of the Classic's steps apply; wheelhouse recognises one and the
+so none of the Classic's steps apply; WheelHouse recognises one and the
 Classic paths and the GUIs say so instead of failing. On a 5.5G, from the
 command line on Linux (as root), it can install custom firmware built from
 bluewheel's 1.3 recipes (Apple's own 1.3 osos and rsrc from the IPSW, the
@@ -46,7 +54,7 @@ custom firmware on the 5.5G is not yet checked on a device.
 
 ### One iPod at a time
 
-wheelhouse works on one iPod at a time. While more than one iPod is
+WheelHouse works on one iPod at a time. While more than one iPod is
 connected, of any kind it knows (an iPod classic in disk mode, 05ac:1261,
 or in DFU, 05ac:1223; an iPod with video, 05ac:1209), `install`, `update`,
 `flash-osos` and `restore` refuse before touching any of them, the 5.5G's
@@ -67,7 +75,7 @@ first disk-mode stage). At every reconnect (entering DFU, standard DFU
 again after the decrypt, the restart into Apple's firmware, disk mode, the
 restart after the flash that "Check that it started" waits for, the 5.5G's
 eject and return), and once more right before each write (the bootloader
-patch, the flash, the 5.5G's sectors), wheelhouse checks that the iPod is
+patch, the flash, the 5.5G's sectors), WheelHouse checks that the iPod is
 still the only one and the same one: in disk mode by its serial (and by the
 FireWire GUID its SysInfoExtended reports over the connection just opened);
 in DFU, where there is no serial, by its USB port, so plug it back into the
@@ -82,7 +90,7 @@ The restart that finishes a flash (the updater's finalize and eject) goes
 to the connection already open and verified; it is not stopped halfway.
 
 For front ends: `status --json` lists every iPod connected (`ipods`: `kind`
-"iPod classic" / "iPod with video", `mode` "disk" / "dfu", `serial` ("" in
+"iPod classic" / "iPod with video", `mode` "disk" / "dfu" / "wtf" (Apple's recovery loader, during a restore from DFU), `serial` ("" in
 DFU or where it can't be read), `port`) and, with more than one,
 `ipods_error`, the message above (else ""). `identify` reports every iPod
 connected; `identify --json` prints one iPod's details as before, and with
@@ -100,22 +108,72 @@ the FireWire GUID it reports once opened; without libusb, Windows counts
 the iPod disks, of unknown kind). Where the system can't list iPods at
 all, only the FireWire GUID check remains.
 
+### Restoring Apple's firmware
+
+`wheelhouse restore` (Restore in the GUIs) puts Apple's firmware for the
+model back, from either of the iPod's USB modes, picked by what is
+connected:
+
+- **disk mode** (the iPod starts, or holds Select+Play): Apple's firmware
+  from the IPSW is flashed through the iPod's own updater;
+- **DFU mode** (a blank screen; an iPod whose boot flash no longer starts,
+  or one held in DFU with Menu+Select): as iTunes does, through Apple's
+  recovery mode. WheelHouse sends Apple's signed recovery loader (WTF) as a
+  plain DFU download, reads the model from the product ID the loader comes
+  up with, sends it Apple's recovery firmware for that model, and flashes
+  Apple's firmware through the disk mode that firmware serves. On the next
+  start Apple's bootloader updater in it rewrites the boot flash.
+  `restore --dfu` takes this path for an iPod in disk mode too (it asks you
+  to hold Menu+Select).
+
+```sh
+wheelhouse restore          # disk mode or DFU, whichever the iPod is in
+wheelhouse restore --dfu    # through DFU even if it is in disk mode
+```
+
+Either way **only the firmware is written: the music and other files stay.**
+iTunes' and Finder's restore also re-create the firmware partition and
+reformat the disk, which erases them; WheelHouse doesn't. (So an iPod with
+a blank or unpartitioned disk isn't made usable this way.)
+
+Apple's recovery images are not in WheelHouse: they are downloaded from
+Apple (iTunes' recovery bundles, `x12230000_Recovery.ipsw` and the model's
+`x12NN0000_Recovery.ipsw`, a few MB) and checked against hashes built into
+WheelHouse, as the IPSW is. Both run from the iPod's memory: until the flash
+starts, a stop or a failure leaves an iPod that Menu+Select resets back into
+DFU, and Restore starts again from there (from the recovery loader too, if
+it is still running). Restore from DFU covers the iPod classic of 2007
+(1.1.2, recovery mode 05ac:1241) and of late 2009 (2.0.4, 05ac:1247); the
+2008 120 GB model (05ac:1245) and the 2.0.5 models (05ac:1250) are refused
+before anything is written. On Linux, if you installed the udev rule
+(`setup-usb`) with an earlier version, install it again: it now covers the
+recovery mode. On Windows the recovery mode, like DFU, needs the WinUSB
+driver. The sequence is wInd3x's `restore`.
+
+Checked on a device (2026-11-08): an iPod classic (late 2009) running
+WheelHouse's custom firmware, put into DFU, restored with `wheelhouse
+restore`: the recovery loader came up as 05ac:1247, the recovery firmware's
+disk mode answered with the iPod's SysInfo (same serial), the flash and the
+restart went through, and the iPod came back on Apple's 2.0.4 with Apple's
+bootloader, its 4,127 music files (30 GB) untouched.
+
 ## How it's built
 
-wheelhouse is an orchestrator. The real work lives in two projects pulled
+WheelHouse is an orchestrator. The real work lives in two projects pulled
 in as submodules under `third_party/`:
 
 - [`freeboot`](third_party/freeboot) — the ONB patcher (ships one
   universal, Apple-byte-free `install.dfu`, self-patching on-device).
 - [`bluewheel`](third_party/bluewheel) — the patched-OSOS firmware; also
-  the reference for wheelhouse's Go port of the DFU + recovery payload + decrypt
+  the reference for WheelHouse's Go port of the DFU + recovery payload + decrypt
   subset (see its `toolkit/wind3x.py`, device-tested).
 - `rockbox` — pulled transitively via `freeboot` (`--recursive`).
 
 The DFU protocol, `haxdfu` recovery payload and firmware-decrypt code
-are not a submodule: they are ported directly into wheelhouse's Go
+are not a submodule: they are ported directly into WheelHouse's Go
 packages (mirroring bluewheel's Python port), with full attribution to
-upstream [wInd3x](https://github.com/freemyipod/wInd3x).
+upstream [wInd3x](https://github.com/freemyipod/wInd3x), as is the
+DFU → WTF → disk-mode sequence of its `restore` (restore from DFU).
 
 The OSOS recipe (bluewheel's `--emit-recipe` output: payload blobs plus
 pinned hashes) is embedded into the binary at build
@@ -159,7 +217,7 @@ with bluewheel's `build.py --without-firmware`. Each set takes its goldens
 output. The import refuses any recipe without them, and every platform
 build embeds the result.
 
-**wheelhouse pins bluewheel only at release tags.** bluewheel's version is
+**WheelHouse pins bluewheel only at release tags.** bluewheel's version is
 its release tag (`v0.2.0`) for a build at that tag, and a development
 build's (`v0.2.1+dev-1a2b3c4`) for any other commit; its goldens are
 recorded only by its `release.py`, in the release commit. So
@@ -176,7 +234,7 @@ committed goldens, so `RECIPES_WITHOUT_FIRMWARE=1` still can't pin them).
 A build with bluewheel's sysinfo names itself in one plist key,
 `Bluewheel`: `v0.2.0+318` (a release: the version and the features'
 bitmask) or `v0.1.2+318+dev-1b4e264` (a development build, and its commit).
-An iPod running a bluewheel release is compared with this wheelhouse's by
+An iPod running a bluewheel release is compared with this WheelHouse's by
 release (semver): up to date (the same release of the same features),
 update available, or newer. One running a development build is "another
 build", never up to date, and so is an embedded development build.
@@ -194,7 +252,7 @@ git add third_party/bluewheel
 git commit -m "bluewheel v0.2.0"
 ```
 
-Then tag wheelhouse as usual; its CI builds the recipes at that release.
+Then tag WheelHouse as usual; its CI builds the recipes at that release.
 
 Users combine features: Bluetooth (or Bluetooth with the phone companion),
 FLAC, Album Year, Clicker, the 24-hour clock (2.0.4), the resampler lock,
@@ -215,11 +273,18 @@ install. It also skips DFU mode when Apple's firmware is already decrypted
 on this computer; otherwise it uses DFU once to decrypt, then asks you to
 restart the iPod normally.
 
-The patched bootloader can't be read without DFU, so wheelhouse remembers
+The patched bootloader can't be read without DFU, so WheelHouse remembers
 which iPods it patched (by FireWire GUID, in its cache):
 - a full install records the iPod;
-- a restore clears it: Apple's bundle carries the bootloader updater
-  (`aupd`), which puts the stock bootloader back.
+- a restore clears it, from disk mode or from DFU: Apple's bundle carries
+  the bootloader updater (`aupd`), which puts the stock bootloader back.
+
+An iPod running custom firmware that names itself (bluewheel's sysinfo)
+says it has the patch, and the GUI's switch starts on. A record alone
+doesn't turn it on: each installation of WheelHouse (the command line, the
+Flatpak, the snap) keeps its own, and a restore by another one, or by any
+other tool, leaves it behind. The switch then says when the patch was
+recorded; `wheelhouse update` still goes by the record.
 
 For an iPod patched elsewhere (bluewheel, another computer), say so with
 `--freebooted` or the GUI's switch. Custom firmware on a stock bootloader
@@ -255,8 +320,8 @@ native Win32 window, `-tags wingui`; it asks for administrator rights,
 which reading and flashing the iPod need), and `wheelhouse-cli.exe`, the
 command line. Each is one file that runs where it is: libusb and the GCC
 runtime are linked in, nothing is unpacked or installed, and the only
-thing either leaves behind is wheelhouse's cache (Apple's firmware as
-downloaded and decrypted), which "Remove wheelhouse's files" in the app,
+thing either leaves behind is WheelHouse's cache (Apple's firmware as
+downloaded and decrypted), which "Remove WheelHouse's files" in the app,
 or `wheelhouse-cli uninstall`, deletes. `scripts\windows-cleanup.ps1`
 removes outputs and caches, and with `-Tools` the tools it installed
 (`-WhatIf` previews):
@@ -285,7 +350,7 @@ and CLI (an exe each), the macOS app (a .dmg), the Flatpak, the snap and
 isn't published again.
 
 New releases: the apps ask GitHub once at start whether a newer
-wheelhouse is out, and if so show it with a link to its release page
+WheelHouse is out, and if so show it with a link to its release page
 (`wheelhouse check-update` does the same on the command line, and
 `doctor` mentions it). Nothing is downloaded or replaced, and a check
 that can't get an answer (offline, or the repository not public) says
@@ -322,7 +387,7 @@ request (Actions > macos > Run workflow) and on release tags.
 
 ### USB access and uninstalling (Linux)
 
-The iPod's USB device is root-only on many systems. wheelhouse doesn't
+The iPod's USB device is root-only on many systems. WheelHouse doesn't
 change that behind your back, and its window never runs as root:
 
 - **Standalone binary:** where your user can't reach the iPod, the GUI
@@ -346,8 +411,8 @@ change that behind your back, and its window never runs as root:
   without the window, changing nothing:
   `sudo flatpak run --command=wheelhouse io.github.d3vil_st.wheelhouse install`.
 
-`wheelhouse uninstall` (or **Uninstall wheelhouse…** in the GUI's menu)
-lists and removes what wheelhouse put on the computer:
+`wheelhouse uninstall` (or **Uninstall WheelHouse…** in the GUI's menu)
+lists and removes what WheelHouse put on the computer:
 - its cache: Apple's firmware as downloaded, and the firmware your iPod
   decrypted;
 - the udev rule, if you chose "Always allow";

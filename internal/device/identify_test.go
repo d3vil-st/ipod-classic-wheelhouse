@@ -182,3 +182,35 @@ func TestResolveDetected(t *testing.T) {
 		})
 	}
 }
+
+// TestUnsupportedClassics: the 2008 model (family 33, firmware 2.0.1) and
+// the late-2009 hardware that ships with 2.0.5 (family 35 reporting 2.0.5)
+// are recognised and refused, never given 1.1.2's or 2.0.4's images.
+func TestUnsupportedClassics(t *testing.T) {
+	plist := func(family, visible string) []byte {
+		return []byte(`<plist version="1.0"><dict>
+	<key>UpdaterFamilyID</key><integer>` + family + `</integer>
+	<key>VisibleBuildID</key><string>` + visible + `</string>
+</dict></plist>`)
+	}
+	for _, c := range []struct {
+		family, visible, firmware, model string
+	}{
+		{"33", "2.0.1", "2.0.1", "iPod classic (2008)"},
+		{"35", "2.0.5", "2.0.5", "iPod classic (late 2009, 2.0.5)"},
+	} {
+		info := ParseSysInfo(plist(c.family, c.visible))
+		if info.Firmware != c.firmware || info.Model != c.model || info.Platform() != PlatformClassic {
+			t.Fatalf("family %s running %s: %+v", c.family, c.visible, info)
+		}
+		for _, requested := range []string{"", "2.0.4", "1.1.2"} {
+			if fw, err := ResolveDetected(requested, info); err == nil {
+				t.Fatalf("family %s running %s, --fw %q: resolved to %q", c.family, c.visible, requested, fw)
+			}
+		}
+	}
+	// The 2.0.4 models still resolve to 2.0.4.
+	if fw, err := ResolveDetected("", ParseSysInfo(plist("35", "2.0.4"))); err != nil || fw != "2.0.4" {
+		t.Fatalf("family 35 running 2.0.4: %q, %v", fw, err)
+	}
+}

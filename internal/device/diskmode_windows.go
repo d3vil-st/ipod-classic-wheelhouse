@@ -32,11 +32,11 @@ func (d *Device) WaitDiskMode() error {
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	late := func() error {
-		return fmt.Errorf("WaitDiskMode: no iPod disk after 60s (connect it with its firmware running)")
+		return lateError("WaitDiskMode: no iPod disk after 60s (connect it with its firmware running)")
 	}
 	// find is the one iPod disk, checked.
 	find := func() (AttachedIPod, bool, string, error) {
-		p, known, err := waitIPod(b, KindClassic, ModeDisk, deadline)
+		p, known, err := waitIPodOrDFU(b, KindClassic, ModeDisk, deadline, d.StopInDFU)
 		if err != nil {
 			return p, known, "", err
 		}
@@ -54,10 +54,10 @@ func (d *Device) WaitDiskMode() error {
 		return p, known, drives[0], nil
 	}
 	for {
-		_, _, path, err := find()
+		p, known, path, err := find()
 		if err == nil {
 			d.log("iPod in disk mode; waiting %ds for it to settle...", DiskModeSettleSeconds)
-			if err := sleep(DiskModeSettleSeconds * time.Second); err != nil {
+			if err := d.settle(DiskModeSettleSeconds*time.Second, b, p, known); err != nil {
 				return err
 			}
 			deadline = time.Now().Add(5 * time.Second) // it is there: look again, briefly

@@ -41,6 +41,12 @@ type Device struct {
 	// one.
 	Bound *Binding
 
+	// StopInDFU: WaitDiskMode returns ErrInDFU as soon as the iPod is seen
+	// in DFU mode, also while it settles, instead of waiting on for disk
+	// mode (an install whose user put the iPod into DFU before its model
+	// was read).
+	StopInDFU bool
+
 	// disk is the open disk-mode SCSI transport (WaitDiskMode): USB
 	// mass storage over d.dev, or the OS's SCSI pass-through (Windows),
 	// which diskClose releases.
@@ -87,6 +93,35 @@ func Present() (diskMode, dfu bool) {
 		}
 	}
 	return diskMode, dfu
+}
+
+// settle waits d for the iPod in disk mode to settle (WaitDiskMode). With
+// d.StopInDFU it looks at the bus meanwhile: the iPod seen in DFU mode
+// ends the wait with ErrInDFU, its disk-mode self (p, where the bus listed
+// it: known) bound first, so that WaitDFU finds it on the same USB port.
+func (d *Device) settle(wait time.Duration, b *Binding, p AttachedIPod, known bool) error {
+	if !d.StopInDFU {
+		return sleep(wait)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if list, ok := attachedIPods(); ok && inDFU(list) {
+			if known {
+				b.Bind(p)
+			}
+			return ErrInDFU
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil
+		}
+		if left > waitPoll {
+			left = waitPoll
+		}
+		if err := sleep(left); err != nil {
+			return err
+		}
+	}
 }
 
 // binding is d.Bound, made on first use.
@@ -159,7 +194,7 @@ func WaitDFU(timeout time.Duration, b *Binding) (*Device, error) {
 	}
 	deadline := time.Now().Add(timeout)
 	late := func() error {
-		return fmt.Errorf("WaitDFU: no iPod in DFU (%04x:%04x) after %s",
+		return lateError("WaitDFU: no iPod in DFU (%04x:%04x) after %s",
 			USBVendorID, USBProductDFU, timeout)
 	}
 	for {
@@ -172,7 +207,11 @@ func WaitDFU(timeout time.Duration, b *Binding) (*Device, error) {
 			ctx.Close()
 			return nil, err
 		}
-		dev, err := ctx.OpenAt(USBVendorID, USBProductDFU, p.Port) // p.Port "" (unknown): the first
+		err = ctx.Rescan() // the bus as it is now (see Rescan)
+		var dev *USBDevice
+		if err == nil {
+			dev, err = ctx.OpenAt(USBVendorID, USBProductDFU, p.Port) // p.Port "" (unknown): the first
+		}
 		if err == nil {
 			if cerr := dev.Claim(0); cerr != nil {
 				dev.Close()

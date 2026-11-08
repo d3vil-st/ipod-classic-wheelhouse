@@ -22,7 +22,9 @@ type backend struct {
 	several func() string
 	info    func() (device.DeviceInfo, error) // SysInfo, without disturbing the iPod
 	detect  func(flow.UI) (device.DeviceInfo, error)
-	install func(ui flow.UI, fw, profile string) error
+	// install: guid is the FireWire GUID of the iPod read on the start
+	// page (flow.Options.IPodGUID), "" when its model wasn't read.
+	install func(ui flow.UI, fw, profile, guid string) error
 	update  func(ui flow.UI, fw, profile string, freebooted bool) error
 	restore func(flow.UI) error
 	// abort asks the running flow to stop where it writes nothing
@@ -49,8 +51,8 @@ func realBackend() backend {
 			ui.Info("Taking over the iPod's USB connection to read the model…")
 			return flow.DetectIPod(ui)
 		},
-		install: func(ui flow.UI, fw, profile string) error {
-			return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile})
+		install: func(ui flow.UI, fw, profile, guid string) error {
+			return flow.Run(ui, flow.Options{Firmware: fw, Profile: profile, IPodGUID: guid})
 		},
 		update: func(ui flow.UI, fw, profile string, freebooted bool) error {
 			return flow.Update(ui, flow.UpdateOptions{Firmware: fw, Profile: profile, Freebooted: freebooted})
@@ -74,7 +76,8 @@ func demoAbortable(ui flow.UI, ok bool) {
 func demoPause(d time.Duration) error {
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if demoStop.Load() {
-			return fmt.Errorf("%w: nothing was written to the iPod (demo)", flow.ErrAborted)
+			return flow.WithOutcome(fmt.Errorf("%w: nothing was written to the iPod; it's as it was (demo)",
+				flow.ErrAborted), false, "")
 		}
 	}
 	return nil
@@ -95,7 +98,7 @@ var demoBackend = backend{
 		ui.Detected(info)
 		return info, nil
 	},
-	install: func(ui flow.UI, fw, profile string) error {
+	install: func(ui flow.UI, fw, profile, guid string) error {
 		demoStop.Store(false)
 		var stopped error
 		pause := func(d time.Duration) {
@@ -107,15 +110,23 @@ var demoBackend = backend{
 			if stopped != nil {
 				return stopped
 			}
-			demoAbortable(ui, i != 2 && i != 4 && i != 5) // the bootloader patch, flash, restart write
+			demoAbortable(ui, i != 3 && i != 5 && i != 6) // the bootloader patch, flash, restart write
 			ui.Step(i+1, len(flow.Steps), s.Name)
 			switch i {
 			case 0:
+				if guid != "" {
+					ui.Info("the model was read before the install began (firmware " + fw + ")")
+					break
+				}
+				ui.Instruct("Keep the iPod connected as it is: its model is read first; don't press anything yet.")
+				pause(2 * time.Second)
 				ui.Info("iPod classic (late 2009), firmware " + fw)
-				ui.Instruct("Put the iPod into DFU: hold Menu+Select about 8 seconds, until the screen goes blank.")
-				pause(3 * time.Second)
-				ui.Info("iPod in DFU")
 			case 1:
+				ui.Instruct("Now hold Menu+Select about 8 seconds, until the screen goes blank.")
+				ui.Info("waiting for the iPod in DFU mode…")
+				pause(3 * time.Second)
+				ui.Info("iPod in DFU mode")
+			case 2:
 				ui.Info("decrypting the firmware on the iPod: 15-20 min the first time, cached afterwards")
 				for f := 0.0; f <= 1; f += 0.04 {
 					ui.Progress("Decrypting", f)
@@ -125,10 +136,10 @@ var demoBackend = backend{
 					"until the screen goes blank, and plug it back in.")
 				pause(3 * time.Second)
 				ui.Info("bundle verified against the recipe's tested hash (" + profile + ")")
-			case 3:
+			case 4:
 				ui.Instruct("The iPod restarts into its own firmware; reconnect the cable if it asks.")
 				pause(2 * time.Second)
-			case 4:
+			case 5:
 				for f := 0.0; f <= 1; f += 0.05 {
 					ui.Progress("Flashing", f)
 					pause(150 * time.Millisecond)

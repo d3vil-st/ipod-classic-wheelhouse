@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
@@ -39,7 +38,9 @@ type backend struct {
 	several func() string
 	info    func() (device.DeviceInfo, error) // SysInfo, without disturbing the iPod
 	detect  func(flow.UI) (device.DeviceInfo, error)
-	install func(ui flow.UI, fw, profile string) error
+	// install: guid is the FireWire GUID of the iPod read on the start
+	// page (flow.Options.IPodGUID), "" when its model wasn't read.
+	install func(ui flow.UI, fw, profile, guid string) error
 	restore func(flow.UI) error
 	// update: custom firmware without DFU or the bootloader patch (flow.Update)
 	update func(ui flow.UI, fw, profile string, freebooted bool) error
@@ -92,14 +93,14 @@ func Run() int {
 // command line, or another installation of wheelhouse).
 func alreadyRunningWindow(app *ui.Application) *ui.ApplicationWindow {
 	win := ui.NewApplicationWindow(app)
-	win.SetTitle("wheelhouse")
+	win.SetTitle("WheelHouse")
 	win.SetDefaultSize(480, 420)
 	status := ui.NewStatusPage()
 	status.SetIconName("dialog-warning-symbolic")
-	status.SetTitle("wheelhouse is already running")
-	status.SetDescription("Another wheelhouse is using the iPod: on the command line, or another " +
+	status.SetTitle("WheelHouse is already running")
+	status.SetDescription("Another WheelHouse is using the iPod: on the command line, or another " +
 		"installation of it (a Flatpak, a snap). Only one may use the iPod at a time. Close it, " +
-		"then open wheelhouse again.")
+		"then open WheelHouse again.")
 	quit := button("Close", "pill")
 	quit.ConnectClicked(func() { app.Quit() })
 	status.SetChild(quit)
@@ -118,12 +119,16 @@ type window struct {
 	nav     *ui.NavigationView
 	toasts  *ui.ToastOverlay
 	running bool // a flow is writing to the iPod: no closing, no going back
+	// flows counts the flows that have ended: the start page reads the
+	// iPod again after one (it was restarted, changed, maybe swapped),
+	// as it doesn't watch the bus while a flow runs.
+	flows int
 }
 
 func newWindow(app *ui.Application, be backend, demo bool) *window {
 	w := &window{be: be, demo: demo, icon: installIcon(),
 		win: ui.NewApplicationWindow(app)}
-	w.win.SetTitle("wheelhouse")
+	w.win.SetTitle("WheelHouse")
 	w.win.SetDefaultSize(560, 640) // fits a laptop screen; longer pages scroll
 	w.nav = ui.NewNavigationView()
 	w.toasts = ui.NewToastOverlay()
@@ -131,7 +136,7 @@ func newWindow(app *ui.Application, be backend, demo bool) *window {
 	w.win.SetContent(w.toasts)
 	w.win.ConnectCloseRequest(func() bool {
 		if w.running {
-			w.toast("wheelhouse is writing to the iPod; wait until it is done")
+			w.toast("WheelHouse is writing to the iPod; wait until it is done")
 			return true // keep the window open
 		}
 		return false
@@ -139,7 +144,7 @@ func newWindow(app *ui.Application, be backend, demo bool) *window {
 	uninstall := ui.NewSimpleAction("uninstall", nil)
 	uninstall.ConnectActivate(func(*ui.Variant) {
 		if w.running {
-			w.toast("wheelhouse is writing to the iPod; wait until it is done")
+			w.toast("WheelHouse is writing to the iPod; wait until it is done")
 			return
 		}
 		w.nav.Push(w.uninstallPage())
@@ -156,7 +161,7 @@ func newWindow(app *ui.Application, be backend, demo bool) *window {
 // were built at.
 func (w *window) about() {
 	d := ui.NewAboutDialog()
-	d.SetApplicationName("wheelhouse")
+	d.SetApplicationName("WheelHouse")
 	d.SetApplicationIcon(AppID)
 	d.SetVersion(version.String())
 	recipes, n := bundle.RecipesVersion()
@@ -170,7 +175,7 @@ func (w *window) about() {
 	d.SetWebsite("https://github.com/d3vil-st/ipod-classic-wheelhouse")
 	d.SetIssueURL("https://github.com/d3vil-st/ipod-classic-wheelhouse/issues")
 	d.SetLicenseType(ui.LicenseGPL30_Only)
-	d.SetDebugInfo(fmt.Sprintf("wheelhouse %s\nrecipes: %d, bluewheel %s\nsandbox: %s\n",
+	d.SetDebugInfo(fmt.Sprintf("WheelHouse %s\nrecipes: %d, bluewheel %s\nsandbox: %s\n",
 		version.String(), n, recipes, platform.Sandbox()))
 	d.Present(w.win)
 }
@@ -279,7 +284,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	header.Append(icon)
 	titles := ui.NewBox(ui.OrientationVertical, 2)
 	titles.SetVAlign(ui.AlignCenter)
-	titles.Append(label("wheelhouse", "title-1"))
+	titles.Append(label("WheelHouse", "title-1"))
 	titles.Append(label("Custom firmware for the iPod Classic", "dim-label"))
 	header.Append(titles)
 	box.Append(header)
@@ -316,12 +321,17 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	// SysInfo is read once per connection, off the main loop, through the
 	// system's SCSI layer (the desktop keeps the iPod mounted).
 	var reading, haveInfo bool
+	seen := w.flows // the flows ended when the details were read
 	readInfo := func() {
 		reading = true
+		at := w.flows
 		go func() {
 			info, err := w.be.info()
 			ui.IdleAdd(func() {
 				reading = false
+				if at != w.flows {
+					return // read before a flow changed the iPod: again on the next tick
+				}
 				switch {
 				case err == nil:
 					haveInfo = true
@@ -338,6 +348,10 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	}
 
 	refresh := func() {
+		if seen != w.flows { // a flow ended: what was read may be stale
+			seen, haveInfo = w.flows, false
+			details.hide()
+		}
 		diskMode, dfu := w.be.present()
 		// One iPod at a time: with several, no iPod's details, and no
 		// action until only one is left.
@@ -375,9 +389,9 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		case mode == accessManual:
 			access.SetSubtitle(platform.CheckUSBAccess().Reason)
 		case sessionOpen:
-			access.SetSubtitle("allowed until you close wheelhouse")
+			access.SetSubtitle("allowed until you close WheelHouse")
 		default:
-			access.SetSubtitle("wheelhouse asks for the administrator password when it needs the iPod")
+			access.SetSubtitle("WheelHouse asks for the administrator password when it needs the iPod")
 		}
 		// The details come through the iPod's SCSI node, which can be
 		// closed to this user even where its USB device is open.
@@ -385,7 +399,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			details.needAccess.SetSubtitle("reading them asks for the administrator password (the iPod stays mounted)")
 			detailsGrant.SetLabel("Show…")
 		} else {
-			details.needAccess.SetSubtitle("this system doesn't let wheelhouse read them yet")
+			details.needAccess.SetSubtitle("this system doesn't let WheelHouse read them yet")
 			detailsGrant.SetLabel("How to allow…")
 		}
 	}
@@ -446,8 +460,8 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	restore.ConnectClicked(func() { w.nav.Push(w.confirmRestorePage()) })
 
 	menu := ui.NewMenu()
-	menu.Append("About wheelhouse", "win.about")
-	menu.Append("Uninstall wheelhouse…", "win.uninstall")
+	menu.Append("About WheelHouse", "win.about")
+	menu.Append("Uninstall WheelHouse…", "win.uninstall")
 	menuButton := ui.NewMenuButton()
 	menuButton.SetIconName("open-menu-symbolic")
 	menuButton.SetTooltipText("Main menu")
@@ -471,12 +485,12 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			return
 		}
 		ui.IdleAdd(func() {
-			newer.SetTitle("wheelhouse " + r.Version + " is available")
+			newer.SetTitle("WheelHouse " + r.Version + " is available")
 			newer.ConnectButtonClicked(func() { ui.LaunchURI(&w.win.Window, r.URL) })
 			newer.SetRevealed(true)
 		})
 	}()
-	p := ui.NewNavigationPage(view, "wheelhouse")
+	p := ui.NewNavigationPage(view, "WheelHouse")
 	p.SetTag("welcome")
 	return p
 }
@@ -486,16 +500,16 @@ func (w *window) welcomePage() *ui.NavigationPage {
 // snap, or no pkexec).
 func (w *window) accessStepsPage() *ui.NavigationPage {
 	box := vbox(18)
-	box.Append(label("Give wheelhouse access to the iPod", "title-2"))
-	why := "This system has no pkexec, so wheelhouse can't ask for the administrator password. " +
-		"Run wheelhouse with sudo, or let your user reach the iPod with this udev rule. " +
+	box.Append(label("Give WheelHouse access to the iPod", "title-2"))
+	why := "This system has no pkexec, so WheelHouse can't ask for the administrator password. " +
+		"Run WheelHouse with sudo, or let your user reach the iPod with this udev rule. " +
 		"Run these commands once in a terminal, then reconnect the iPod:"
 	if platform.CheckUSBAccess().OK {
 		why = "Installing and restoring work as they are. Only the device details on the start page " +
 			"need more: they are read through the iPod's disk device, which is open to root only. " +
 			"To show them, run these commands once in a terminal, then reconnect the iPod:"
 	}
-	undo := "Uninstall in wheelhouse's menu removes the rule again."
+	undo := "Uninstall in WheelHouse's menu removes the rule again."
 	switch platform.Sandbox() {
 	case "flatpak":
 		why = "A Flatpak can't ask for the administrator password, and the iPod is only open to root " +
@@ -508,11 +522,11 @@ func (w *window) accessStepsPage() *ui.NavigationPage {
 				"the administrator password. To show them, run these commands once in a terminal, " +
 				"then reconnect the iPod:"
 		}
-		undo = "Or, changing nothing on the system, run wheelhouse as root without its window:\n\n" +
+		undo = "Or, changing nothing on the system, run WheelHouse as root without its window:\n\n" +
 			"sudo flatpak run --command=wheelhouse " + AppID + " install\n\n" +
 			"To remove the rule later:\n\n" + platform.RemoveAccessSteps()
 	case "snap":
-		why = "wheelhouse's snap reaches the iPod through its own service, which needs these interfaces. " +
+		why = "WheelHouse's snap reaches the iPod through its own service, which needs these interfaces. " +
 			"Connect them once in a terminal:"
 		undo = "Removing the snap removes them with it."
 	}
@@ -533,16 +547,16 @@ func (w *window) accessStepsPage() *ui.NavigationPage {
 }
 
 // ipodDetails is the welcome page's "This iPod" group, filled from the
-// iPod's SysInfo: its model and firmware, the custom firmware it runs, and
-// the rest under More details. The group is always shown; its subtitle is
-// the connection.
+// iPod's SysInfo in people's words (flow.Summarize, as the other front
+// ends): its model and firmware, what wheelhouse can do with it, and the
+// rest under More details. The group is always shown; its subtitle is the
+// connection.
 type ipodDetails struct {
-	group                                *ui.PreferencesGroup
-	modelRow                             *ui.ActionRow
-	model, serial, capacity, disk        *ui.Label
-	more                                 *ui.ExpanderRow
-	guid, language, ram, build           *ui.Label
-	corrupt, support, needAccess, custom *ui.ActionRow
+	group        *ui.PreferencesGroup
+	ipod, status *ui.ActionRow
+	more         *ui.ExpanderRow
+	values       []*ui.Label // More details, in flow.DetailLabels' order
+	needAccess   *ui.ActionRow
 }
 
 // valueRow is a row showing a value on its right; selectable values can
@@ -560,35 +574,23 @@ func valueRow(title string, selectable bool) (*ui.ActionRow, *ui.Label) {
 func newIPodDetails() *ipodDetails {
 	d := &ipodDetails{group: ui.NewPreferencesGroup()}
 	d.group.SetTitle("This iPod")
-	d.modelRow, d.model = valueRow("Model", false)
-	d.group.Add(d.modelRow)
-	d.custom = newRow("Custom firmware", "")
-	d.group.Add(d.custom)
-	d.support = newRow("wheelhouse", "")
-	d.group.Add(d.support)
-	d.corrupt = newRow("Data partition", "the iPod reports it as corrupt — restore it before installing")
-	d.corrupt.AddCSSClass("error")
-	d.group.Add(d.corrupt)
+	d.ipod = newRow("", "")
+	d.group.Add(d.ipod)
+	d.status = newRow("", "")
+	d.group.Add(d.status)
 
 	d.more = ui.NewExpanderRow()
 	d.more.SetUseMarkup(false)
 	d.more.SetTitle("More details")
-	moreRow := func(title string, selectable bool) *ui.Label {
-		row, value := valueRow(title, selectable)
+	for i, title := range flow.DetailLabels {
+		row, value := valueRow(title, flow.DetailCopyable[i])
 		d.more.AddRow(row)
-		return value
+		d.values = append(d.values, value)
 	}
-	d.serial = moreRow("Serial number", true)
-	d.capacity = moreRow("Capacity", false)
-	d.disk = moreRow("Disk format", false)
-	d.guid = moreRow("FireWire GUID", true)
-	d.language = moreRow("Language", false)
-	d.ram = moreRow("Memory", false)
-	d.build = moreRow("Internal build", true)
 	d.group.Add(d.more)
 
 	d.needAccess = newRow("Device details",
-		"wheelhouse needs a one-time permission to read them (the iPod stays mounted)")
+		"WheelHouse needs a one-time permission to read them (the iPod stays mounted)")
 	d.group.Add(d.needAccess)
 	d.hide()
 	return d
@@ -596,7 +598,7 @@ func newIPodDetails() *ipodDetails {
 
 // hide: no iPod to describe (the group stays, with the connection).
 func (d *ipodDetails) hide() {
-	for _, r := range []ui.Widgetter{d.modelRow, d.custom, d.support, d.corrupt, d.more, d.needAccess} {
+	for _, r := range []ui.Widgetter{d.ipod, d.status, d.more, d.needAccess} {
 		ui.BaseWidget(r).SetVisible(false)
 	}
 }
@@ -607,77 +609,23 @@ func (d *ipodDetails) showNeedAccess() {
 }
 
 func (d *ipodDetails) show(info device.DeviceInfo) {
-	orDash := func(s string) string {
-		if s == "" {
-			return "—"
-		}
-		return s
-	}
-	d.model.SetText(orDash(info.Model))
-	d.modelRow.SetSubtitle("firmware " + orDash(info.VisibleBuildID))
-	d.serial.SetText(orDash(info.SerialNumber))
-	d.capacity.SetText(orDash(humanBytes(info.DiskBytes)))
-	d.disk.SetText(orDash(info.DiskFormat()))
-	d.guid.SetText(orDash(info.FireWireGUID))
-	d.language.SetText(orDash(info.Language))
-	if info.RAMMB > 0 {
-		d.ram.SetText(fmt.Sprintf("%d MB", info.RAMMB))
+	s := flow.Summarize(info)
+	d.ipod.SetTitle(s.Title)
+	d.ipod.SetSubtitle(s.Subtitle)
+	d.status.SetTitle(s.Status)
+	d.status.SetSubtitle(s.StatusNote)
+	if s.Warning {
+		d.status.AddCSSClass("error")
 	} else {
-		d.ram.SetText("—")
+		d.status.RemoveCSSClass("error")
 	}
-	d.build.SetText(orDash(info.BuildID))
-	d.modelRow.SetVisible(true)
-	d.more.SetVisible(true)
-	d.corrupt.SetVisible(info.CorruptData)
-	if fw, _, err := flow.ProfilesFor(info); err != nil {
-		d.support.SetSubtitle(err.Error())
-	} else {
-		d.support.SetSubtitle(fmt.Sprintf("can install custom firmware %s on it, with %d features to choose from",
-			fw, len(bundle.Features().Choosable(fw))))
+	for i, v := range s.Details {
+		d.values[i].SetText(v)
 	}
-	d.support.SetVisible(true)
-	d.custom.SetVisible(false)
-	if bs := flow.CheckBuild(info, info.Firmware); bs.Profile != "" {
-		names, _ := bundle.Features().Split(bs.Profile)
-		var titles []string
-		for _, f := range bundle.Features().Features {
-			if slices.Contains(names, f.Name) && !slices.Contains(bundle.AlwaysOn, f.Name) {
-				titles = append(titles, f.Title)
-			}
-		}
-		if len(titles) == 0 {
-			titles = []string{"the framework alone"}
-		}
-		sub := strings.Join(titles, ", ") + " (bluewheel " + bs.Version + ")"
-		switch bs.Update {
-		case "current":
-			sub += " — up to date"
-		case "available":
-			sub += " — update available: bluewheel " + bs.Available
-		case "ipod-newer":
-			sub += " — newer than this wheelhouse's (" + bs.Available + ")"
-		case "different":
-			sub += " — this wheelhouse has another build (" + bs.Available + ")"
-		}
-		d.custom.SetSubtitle(sub)
-		d.custom.SetVisible(true)
+	for _, r := range []ui.Widgetter{d.ipod, d.status, d.more} {
+		ui.BaseWidget(r).SetVisible(true)
 	}
-	// What wheelhouse can do: said by the custom firmware row when there
-	// is one (its update status), else here.
-	d.support.SetVisible(!d.custom.Visible())
 	d.needAccess.SetVisible(false)
-}
-
-// humanBytes shows a capacity the way iPods are sold (decimal GB).
-func humanBytes(n int64) string {
-	switch {
-	case n <= 0:
-		return ""
-	case n >= 1e12:
-		return fmt.Sprintf("%.1f TB", float64(n)/1e12)
-	default:
-		return fmt.Sprintf("%.0f GB", float64(n)/1e9)
-	}
 }
 
 // --- detect + choose -----------------------------------------------------
@@ -690,7 +638,7 @@ func (w *window) detectPage() *ui.NavigationPage {
 	// choosing (or why it can't).
 	heading := label("Connect the iPod", "title-2")
 	box.Append(heading)
-	hint := label("Connect the iPod normally (not in DFU mode). It can stay mounted: wheelhouse " +
+	hint := label("Connect the iPod normally (not in DFU mode). It can stay mounted: WheelHouse " +
 		"never touches your music; it writes only to the iPod's firmware partition.")
 	box.Append(hint)
 	spinner := ui.NewSpinner()
@@ -719,7 +667,7 @@ func (w *window) detectPage() *ui.NavigationPage {
 				status.SetVisible(false)
 				heading.SetText("Choose the firmware")
 				hint.SetText("The iPod is in DFU mode, where its model can't be read. " +
-					"Choose the firmware it runs (wheelhouse checks the model again before " +
+					"Choose the firmware it runs (WheelHouse checks the model again before " +
 					"flashing anything firmware-specific):")
 				choices.Append(w.firmwareChooser())
 			})
@@ -737,7 +685,7 @@ func (w *window) detectPage() *ui.NavigationPage {
 				spinner.SetVisible(false)
 				status.SetVisible(false)
 				heading.SetText("Couldn't read the iPod")
-				hint.SetText("wheelhouse can't reach the iPod from here.")
+				hint.SetText("WheelHouse can't reach the iPod from here.")
 				steps := button("Show how to allow it", "pill", "suggested-action")
 				steps.ConnectClicked(func() { w.nav.Push(w.accessStepsPage()) })
 				choices.Append(steps)
@@ -755,7 +703,7 @@ func (w *window) detectPage() *ui.NavigationPage {
 			case perr != nil:
 				spinner.SetVisible(false)
 				status.SetVisible(false)
-				heading.SetText("wheelhouse can't install on this iPod")
+				heading.SetText("WheelHouse can't install on this iPod")
 				hint.SetText(info.Model + ": " + perr.Error())
 			default:
 				show(fw, fmt.Sprintf("%s, firmware %s.", info.Model, fw), &info)
@@ -774,7 +722,7 @@ func (w *window) firmwareChooser() ui.Widgetter {
 	chosen := ""
 	names := map[string]string{
 		"2.0.4": "iPod classic, late 2009 (the thin 160 GB model)",
-		"1.1.2": "iPod classic, 2007 (80/160 GB) or 2008 (120 GB)",
+		"1.1.2": "iPod classic, 2007 (80/160 GB); not the 2008 120 GB model",
 	}
 	profiles := ui.NewBox(ui.OrientationVertical, 0)
 	for _, fw := range device.SupportedFirmwares {
@@ -818,15 +766,15 @@ func (w *window) confirmPage(title, heading, body, action string, start func()) 
 	return ui.NewNavigationPage(view, title)
 }
 
-func (w *window) confirmInstallPage(fw, profile, summary string) *ui.NavigationPage {
+func (w *window) confirmInstallPage(fw, profile, summary, guid string) *ui.NavigationPage {
 	return w.confirmPage("Install", "Install custom firmware?",
 		"With "+summary+".\n\n"+
-			"wheelhouse patches the iPod's bootloader and flashes custom firmware "+fw+
+			"WheelHouse patches the iPod's bootloader and flashes custom firmware "+fw+
 			". Keep the iPod connected until it is done; it will ask you to put it into DFU mode. "+
 			"You can go back to Apple's firmware with Restore at any time.",
 		"Install", func() {
 			w.runFlow("Installing", flow.Steps, func(ui flow.UI) error {
-				return w.be.install(ui, fw, profile)
+				return w.be.install(ui, fw, profile, guid)
 			})
 		})
 }
@@ -834,7 +782,7 @@ func (w *window) confirmInstallPage(fw, profile, summary string) *ui.NavigationP
 func (w *window) confirmUpdatePage(fw, profile, summary string, freebooted bool) *ui.NavigationPage {
 	return w.confirmPage("Update", "Update the custom firmware?",
 		"With "+summary+".\n\n"+
-			"wheelhouse flashes custom firmware "+fw+" over the one on the iPod, keeping its "+
+			"WheelHouse flashes custom firmware "+fw+" over the one on the iPod, keeping its "+
 			"bootloader patch: no bootloader install, and DFU mode only if Apple's firmware isn't "+
 			"decrypted on this computer yet. Keep the iPod connected until it is done.",
 		"Update", func() {
@@ -846,8 +794,11 @@ func (w *window) confirmUpdatePage(fw, profile, summary string, freebooted bool)
 
 func (w *window) confirmRestorePage() *ui.NavigationPage {
 	return w.confirmPage("Restore", "Restore Apple's firmware?",
-		"wheelhouse downloads Apple's firmware for this iPod, checks it, and flashes it. "+
-			"Connect the iPod normally (not in DFU mode) and keep it connected until it is done.",
+		"WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. "+
+			"Only the firmware is written: the music and other files on the iPod stay. "+
+			"Connect the iPod normally; one that only shows a blank screen (DFU mode) can be "+
+			"connected as it is, and is restored from DFU through Apple's recovery mode, as "+
+			"iTunes does. Keep it connected until it is done.",
 		"Restore", func() {
 			w.runFlow("Restoring", nil, w.be.restore)
 		})
@@ -858,6 +809,7 @@ func (w *window) confirmRestorePage() *ui.NavigationPage {
 // progressPage shows a flow as it runs; it implements flow.UI.
 type progressPage struct {
 	w        *window
+	again    func() // runs the same flow again (Try again)
 	page     *ui.NavigationPage
 	steps    *ui.PreferencesGroup
 	rows     []*ui.ActionRow
@@ -874,6 +826,10 @@ type progressPage struct {
 
 func (w *window) runFlow(title string, steps []flow.Step, run func(flow.UI) error) {
 	p := &progressPage{w: w, current: -1}
+	p.again = func() {
+		w.nav.Pop()
+		w.runFlow(title, steps, run)
+	}
 	box := vbox(18)
 	p.instruct = ui.NewBox(ui.OrientationHorizontal, 12)
 	p.instruct.AddCSSClass("card")
@@ -1039,6 +995,7 @@ func (p *progressPage) Detected(info device.DeviceInfo) {
 
 func (p *progressPage) finish(err error) {
 	p.w.running = false
+	p.w.flows++
 	p.page.SetCanPop(true)
 	p.instruct.SetVisible(false)
 	p.bar.SetVisible(false)
@@ -1053,20 +1010,34 @@ func (p *progressPage) finish(err error) {
 			p.icons[p.current].SetVisibleChildName("done")
 		}
 	}
-	// Reveal the outcome and what to do next under the steps.
+	// Reveal the outcome and what to do next under the steps: Restore only
+	// once something was written to the iPod; before that it is as it was,
+	// and the same flow can simply run again.
 	title, text, class := "Done", "Done. You can disconnect the iPod once it shows its menu.", "success"
+	written := flow.Written(err)
+	tryAgain := func() {
+		again := button("Try again", "pill", "suggested-action")
+		again.ConnectClicked(p.again)
+		p.actions.Append(again)
+	}
 	switch {
 	case aborted:
 		p.log(err.Error())
 		state := strings.TrimPrefix(err.Error(), flow.ErrAborted.Error()+": ")
 		title, text, class = "Stopped", "Stopped: "+state+".", "warning"
+		if !written {
+			tryAgain()
+		}
 	case err != nil:
 		p.log("error: " + err.Error())
-		title, text, class = "Failed", err.Error()+"\n\nNothing more will be written to the iPod. "+
-			"If it doesn't start, Restore puts Apple's firmware back.", "error"
-		restore := button("Restore stock firmware", "pill", "suggested-action")
-		restore.ConnectClicked(func() { p.w.nav.Push(p.w.confirmRestorePage()) })
-		p.actions.Append(restore)
+		title, text, class = "Failed", err.Error()+"\n\n"+flow.OutcomeNote(err), "error"
+		if written {
+			restore := button("Restore stock firmware", "pill", "suggested-action")
+			restore.ConnectClicked(func() { p.w.nav.Push(p.w.confirmRestorePage()) })
+			p.actions.Append(restore)
+		} else {
+			tryAgain()
+		}
 	}
 	p.outcome.SetText(text)
 	p.outcome.AddCSSClass(class)

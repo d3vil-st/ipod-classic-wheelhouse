@@ -5,9 +5,9 @@ package flow
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
@@ -21,7 +21,7 @@ import (
 // itself over USB; so wheelhouse remembers:
 //
 //   - a full install patches the bootloader: recorded once the patched
-//     bootloader has started the iPod (step 4);
+//     bootloader has started the iPod (step 5);
 //   - a restore flashes Apple's whole bundle, whose bootloader updater
 //     (aupd) puts the stock bootloader back on the next start: cleared;
 //   - wheelhouse's own bundles leave aupd out, so an update keeps it.
@@ -142,17 +142,37 @@ func recordPatched(ui UI, info device.DeviceInfo, how, fw, profile string) {
 	}
 }
 
-// recordStock notes that this iPod has Apple's bootloader again.
+// recordStock notes that this iPod has Apple's bootloader again: every
+// record of it goes, by its FireWire GUID (as its SysInfo or its USB serial
+// gives it) or its serial number.
 func recordStock(ui UI, info device.DeviceInfo) {
-	key := ipodKey(info)
 	r := readRecords()
-	if _, ok := r[key]; !ok || key == "" {
+	gone := false
+	for key := range r {
+		guid, byGUID := strings.CutPrefix(key, "guid:")
+		serial, bySerial := strings.CutPrefix(key, "serial:")
+		if (byGUID && info.FireWireGUID != "" && device.SameSerial(guid, info.FireWireGUID)) ||
+			(bySerial && info.SerialNumber != "" && serial == info.SerialNumber) {
+			delete(r, key)
+			gone = true
+		}
+	}
+	if !gone {
 		return
 	}
-	delete(r, key)
 	if err := writeRecords(r); err != nil {
 		ui.Info("note: couldn't update wheelhouse's record of this iPod: " + err.Error())
 	}
+}
+
+// recordSays is what a record says, for the command line: "installed by
+// wheelhouse on 7 Nov 2026", "present, as you said on 7 Nov 2026".
+func recordSays(b Bootloader) string {
+	date := b.Since.Local().Format("2 Jan 2006")
+	if b.How == "user" {
+		return "present, as you said on " + date
+	}
+	return "installed by wheelhouse on " + date
 }
 
 // checkFreebooted is Update's gate: the iPod is recorded as patched, or
@@ -162,7 +182,7 @@ func checkFreebooted(ui UI, info device.DeviceInfo, userSays bool, fw string) er
 		if b.How == "running" {
 			ui.Info("bootloader patch: present (the iPod runs custom firmware " + b.Profile + ")")
 		} else {
-			ui.Info(fmt.Sprintf("bootloader patch: installed by wheelhouse on %s", b.Since.Local().Format("2 Jan 2006")))
+			ui.Info("bootloader patch: " + recordSays(b))
 		}
 		return nil
 	}

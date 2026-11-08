@@ -29,7 +29,9 @@ Usage:
 
 Commands:
   install    Run the full guided install flow (headless).
-  restore    Flash the user's stock Apple firmware back over disk mode.
+  restore    Flash the user's stock Apple firmware back: over disk mode, or,
+             for an iPod that only reaches DFU mode, from DFU through Apple's
+             recovery mode, as iTunes does. The music stays either way.
              Safety net before/after an install attempt.
   update     Flash custom firmware on an iPod that already has the patched
              bootloader (an earlier install): no bootloader patch, and no
@@ -83,6 +85,17 @@ restore options:
   --ipsw <path>    local IPSW path; omitted = download into the cache
   --pins <path>    development override for the pinned hashes (a bluewheel
                    firmware.json); default: the pins built into wheelhouse
+  --dfu            restore from DFU mode even if the iPod is in disk mode
+                   (it asks you to hold Menu+Select). Without it an iPod in
+                   DFU mode (a blank screen) is restored from DFU anyway:
+                   Apple's recovery loader (WTF) and recovery firmware,
+                   downloaded from Apple and checked against pinned hashes,
+                   run from the iPod's memory, then the stock firmware is
+                   flashed as from disk mode and the iPod rewrites its boot
+                   flash on the next start. Nothing is formatted.
+                   iPod classic 2007 (1.1.2) and late 2009 (2.0.4) only;
+                   Linux and macOS; on Windows the recovery mode, like DFU,
+                   needs the WinUSB driver.
   --yes            don't ask for confirmation (required without a TTY)
 
 restore on an iPod with video 5.5G (Linux, as root):
@@ -125,9 +138,10 @@ a time.
 'install' asks you to put the iPod into DFU (hold Menu+Select) when it is
 ready for it; connected normally first, the iPod tells it its model, else
 --fw does.
-For 'restore', 'update', 'flash-osos' and 'identify' the iPod must be in
-disk mode (05ac:1261); they read its model first and refuse a --fw it
-can't run.
+For 'update', 'flash-osos' and 'identify' the iPod must be in disk mode
+(05ac:1261); they read its model first and refuse a --fw it can't run.
+'restore' takes it in disk mode or in DFU (05ac:1223); in DFU the model is
+read from Apple's recovery loader (05ac:1241 2007, 05ac:1247 late 2009).
 One iPod at a time: while more than one iPod is connected (an iPod classic in
 disk mode or DFU, an iPod with video), every command that writes refuses,
 naming them, '--fw 1.3 --dry-run' included; 'identify' reports each. A run
@@ -169,6 +183,7 @@ func main() {
 		fw := fs.String("fw", "", "iPod firmware version to restore (default: detected)")
 		ipsw := fs.String("ipsw", "", "local IPSW path (default: download into cache)")
 		pins := fs.String("pins", "", "development override: a bluewheel firmware.json (default: built-in pins)")
+		fromDFU := fs.Bool("dfu", false, "restore through DFU mode, as iTunes does, also for an iPod in disk mode")
 		disk := fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)")
 		dryRun := fs.Bool("dry-run", false, "--fw 1.3: check everything and show what would be written; write nothing")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
@@ -182,19 +197,27 @@ func main() {
 				device.VideoFirmware)
 			os.Exit(2)
 		}
+		if *fromDFU && *fw == device.VideoFirmware {
+			fmt.Fprintf(os.Stderr, "restore: the 5.5G has no DFU mode (--dfu is for the iPod classic)\n")
+			os.Exit(2)
+		}
 		elevate(*jsonOut)
 		mustBeOnlyInstance()
 		// A 5.5G dry run writes nothing, so there is nothing to confirm.
 		if !*dryRun {
 			what := "restore"
-			if *fw == device.VideoFirmware {
+			switch {
+			case *fw == device.VideoFirmware:
 				what = "restore --fw 1.3 (Apple's 1.3 into the 5.5G's firmware partition)"
+			case *fromDFU || flow.RestoresFromDFU():
+				what = "restore from DFU mode (Apple's recovery loader, then Apple's firmware; " +
+					"the music on the iPod stays)"
 			}
 			mustConfirm(*yes, what)
 		}
 		runFlow("restore", *jsonOut, func(ui flow.UI) error {
 			return flow.Restore(ui, flow.RestoreOptions{Firmware: *fw, IPSW: *ipsw, PinsFile: *pins,
-				Disk: *disk, DryRun: *dryRun})
+				FromDFU: *fromDFU, Disk: *disk, DryRun: *dryRun})
 		})
 	case "update":
 		fs := flag.NewFlagSet("update", flag.ExitOnError)
@@ -466,6 +489,9 @@ func runFlow(name string, jsonOut bool, run func(flow.UI) error) {
 	ui.Close()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, name+" failed:", err)
+		if note := flow.OutcomeNote(err); note != "" && !flow.Written(err) {
+			fmt.Fprintln(os.Stderr, note) // a stop's message says it itself
+		}
 		os.Exit(1)
 	}
 }

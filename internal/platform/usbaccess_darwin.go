@@ -84,9 +84,9 @@ func CanAskForRoot() bool {
 // macOS's own dialog through osascript and prints the answer for sudo.
 // Returns the exit status.
 func AskPass() int {
-	script := `display dialog "wheelhouse needs your password to take over the iPod's USB connection ` +
+	script := `display dialog "WheelHouse needs your password to take over the iPod's USB connection ` +
 		`(macOS allows that only to an administrator)." default answer "" with hidden answer ` +
-		`with title "wheelhouse" with icon caution buttons {"Cancel", "OK"} default button "OK"
+		`with title "WheelHouse" with icon caution buttons {"Cancel", "OK"} default button "OK"
 text returned of result`
 	out, err := exec.Command("/usr/bin/osascript", "-e", script).Output()
 	if err != nil {

@@ -6,11 +6,11 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>wheelhouse</vendor>
+  <vendor>WheelHouse</vendor>
   <vendor_url>https://github.com/d3vil-st/ipod-classic-wheelhouse</vendor_url>
   <action id="io.github.d3vil_st.wheelhouse.manage-ipod">
     <description>Read and flash a connected iPod Classic</description>
-    <message>Authentication is required to let wheelhouse read and flash the connected iPod</message>
+    <message>Authentication is required to let WheelHouse read and flash the connected iPod</message>
     <icon_name>io.github.d3vil_st.wheelhouse</icon_name>
     <defaults>
       <allow_any>auth_admin</allow_any>

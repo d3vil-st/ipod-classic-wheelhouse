@@ -69,7 +69,7 @@ func TestUpdateGate(t *testing.T) {
 	if err := checkFreebooted(ui, anIPod, false, "2.0.4"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "installed by wheelhouse") {
+	if !strings.Contains(out.String(), "present, as you said on") {
 		t.Fatalf("output: %s", out.String())
 	}
 }

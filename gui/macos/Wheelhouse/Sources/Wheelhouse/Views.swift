@@ -76,7 +76,7 @@ struct WelcomeView: View {
                 HStack(spacing: 14) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("wheelhouse").font(.title.bold())
+                        Text("WheelHouse").font(.title.bold())
                         Text("Custom firmware for the iPod Classic").foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -84,15 +84,14 @@ struct WelcomeView: View {
                 if let u = model.newer, let version = u.version,
                    let link = u.url.flatMap(URL.init(string:)) {
                     HStack {
-                        Label("wheelhouse \(version) is available", systemImage: "arrow.down.circle")
+                        Label("WheelHouse \(version) is available", systemImage: "arrow.down.circle")
                         Spacer()
                         Link("Download", destination: link)
                     }
                     .padding(10)
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 }
-                IPodDetails(ipod: model.ipod, features: model.features, connection: connection,
-                            access: model.status?.usbAccessNote ?? "")
+                IPodDetails(ipod: model.ipod, connection: connection, access: model.status?.usbAccessNote ?? "")
                 HStack(spacing: 12) {
                     Button("Install custom firmware") { model.page = .choose }
                         .buttonStyle(.borderedProminent)
@@ -111,50 +110,31 @@ struct WelcomeView: View {
 
 struct IPodDetails: View {
     let ipod: IPod?
-    let features: FeaturesInfo?
     let connection: String
     let access: String
 
+    // As the GTK and Windows apps show it (flow.Summarize): the model and
+    // its firmware, what wheelhouse can do with it, then More details.
     var body: some View {
         Form {
             Section {
-                if let ipod {
-                    LabeledContent {
-                        Text(ipod.model.isEmpty ? "—" : ipod.model)
-                    } label: {
-                        Text("Model")
-                        Text("firmware " + (ipod.runningFirmware.isEmpty ? "—" : ipod.runningFirmware))
-                    }
-                    if ipod.corruptData {
-                        Text("The iPod reports its data partition as corrupt — restore it before installing.")
-                            .foregroundStyle(.red)
-                    }
-                    if let running = ipod.runningProfile, !running.isEmpty {
-                        LabeledContent {
-                            Text(update(ipod))
-                        } label: {
-                            Text("Custom firmware")
-                            Text(titles(running) + " (bluewheel \(ipod.runningVersion ?? "?"))")
-                        }
-                    } else {
-                        LabeledContent("wheelhouse", value: ipod.supported
-                            ? "can install custom firmware \(ipod.firmware) on it" + choosable(ipod.firmware)
-                            : (ipod.supportNote ?? "not supported"))
-                    }
+                if let ipod, let s = ipod.summary {
+                    TwoLines(title: s.title, subtitle: s.subtitle)
+                    TwoLines(title: s.status, subtitle: s.statusNote, warning: s.warning ?? false)
                     DisclosureGroup("More details") {
-                        LabeledContent("Serial number") { Text(ipod.serial).textSelection(.enabled) }
-                        LabeledContent("Capacity", value: capacity(ipod.diskBytes))
-                        LabeledContent("Disk format", value: ipod.diskFormat.isEmpty ? "—" : ipod.diskFormat)
-                        LabeledContent("FireWire GUID") { Text(ipod.firewireGuid).textSelection(.enabled) }
-                        LabeledContent("Language", value: ipod.language.isEmpty ? "—" : ipod.language)
-                        LabeledContent("Memory", value: ipod.ramMb > 0 ? "\(ipod.ramMb) MB" : "—")
-                        LabeledContent("Internal build") {
-                            Text(ipod.internalBuild.isEmpty ? "—" : ipod.internalBuild).textSelection(.enabled)
-                        }
-                        if ipod.bootloaderPatched && (ipod.runningProfile ?? "").isEmpty {
-                            LabeledContent("Bootloader", value: "patched by wheelhouse: updates skip DFU")
+                        ForEach(s.details, id: \.label) { d in
+                            LabeledContent(d.label) {
+                                if d.copy ?? false {
+                                    Text(d.value).textSelection(.enabled)
+                                } else {
+                                    Text(d.value)
+                                }
+                            }
                         }
                     }
+                } else if let ipod {
+                    TwoLines(title: ipod.model.isEmpty ? "Unknown iPod" : ipod.model,
+                             subtitle: ipod.runningFirmware)
                 }
                 if !access.isEmpty {
                     LabeledContent("USB access") { Text(access).foregroundStyle(.secondary) }
@@ -167,40 +147,21 @@ struct IPodDetails: View {
         }
         .formStyle(.grouped)
     }
+}
 
-    func update(_ ipod: IPod) -> String {
-        let available = ipod.availableVersion ?? ""
-        switch ipod.update {
-        case "current": return "up to date"
-        case "available": return "update available: bluewheel \(available)"
-        case "ipod-newer": return "newer than this wheelhouse's (\(available))"
-        case "different": return "this wheelhouse has another build (\(available))"
-        default: return ""
+/// A row's title, and its subtitle under it.
+struct TwoLines: View {
+    let title: String
+    let subtitle: String
+    var warning: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).foregroundStyle(warning ? Color.red : Color.primary)
+            if !subtitle.isEmpty {
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
         }
-    }
-
-    /// A capacity the way iPods are sold (decimal GB; TB for a large card).
-    func capacity(_ n: Int64) -> String {
-        if n <= 0 { return "—" }
-        if n >= 1_000_000_000_000 { return String(format: "%.1f TB", Double(n) / 1e12) }
-        return String(format: "%.0f GB", Double(n) / 1e9)
-    }
-
-    /// The features the iPod runs, by title (not the always-on ones).
-    func titles(_ profile: String) -> String {
-        guard let info = features else { return profile.replacingOccurrences(of: "+", with: " + ") }
-        let names = Set(profile.split(separator: "+").map(String.init))
-        let always = info.alwaysOn ?? []
-        let t = info.manifest.features.filter { names.contains($0.name) && !always.contains($0.name) }.map(\.title)
-        return t.isEmpty ? "the framework alone" : t.joined(separator: ", ")
-    }
-
-    /// ", with N features to choose from", once the features are read.
-    func choosable(_ fw: String) -> String {
-        guard let info = features else { return "" }
-        let always = info.alwaysOn ?? []
-        let n = info.manifest.features.filter { $0.firmwares.contains(fw) && !always.contains($0.name) }.count
-        return ", with \(n) features to choose from"
     }
 }
 
@@ -221,15 +182,15 @@ struct ChooseView: View {
                     Text("\(ipod.model), firmware \(ipod.firmware).")
                 } else {
                     Text("The iPod is in DFU mode, or not read yet: choose the firmware it runs " +
-                         "(wheelhouse checks the model again before flashing anything firmware-specific).")
+                         "(WheelHouse checks the model again before flashing anything firmware-specific).")
                     Picker("Firmware", selection: $firmware) {
                         Text("2.0.4 — iPod classic, late 2009 (the thin 160 GB model)").tag("2.0.4")
-                        Text("1.1.2 — iPod classic, 2007 (80/160 GB) or 2008 (120 GB)").tag("1.1.2")
+                        Text("1.1.2 — iPod classic, 2007 (80/160 GB); not the 2008 120 GB model").tag("1.1.2")
                     }
                     .pickerStyle(.radioGroup)
                 }
                 if !firmware.isEmpty && (info.embedded[firmware] ?? []).isEmpty {
-                    Text("This build of wheelhouse has nothing to install on firmware \(firmware).")
+                    Text("This build of WheelHouse has nothing to install on firmware \(firmware).")
                 } else if !firmware.isEmpty {
                     if model.ipod != nil { howSection }
                     FeaturesForm(manifest: m, firmware: firmware, selection: $selection)
@@ -243,29 +204,44 @@ struct ChooseView: View {
         .onChange(of: firmware) { _ in reset() }
     }
 
+    /// The iPod's own word on its bootloader patch: it runs custom
+    /// firmware, which only the patched bootloader starts. Only then does
+    /// "Just update" start on: wheelhouse's record alone may be stale (a
+    /// restore by another tool, or another installation, leaves it).
+    var runsCustom: Bool {
+        model.ipod?.bootloaderHow == "running" || !(model.ipod?.runningProfile ?? "").isEmpty
+    }
+
     var howSection: some View {
-        let known = model.ipod?.bootloaderPatched ?? false
-        let running = !(model.ipod?.runningProfile ?? "").isEmpty
-        var why = "installed by wheelhouse"
-        if running {
-            why = "it runs custom firmware, which only starts on the patched bootloader"
-        } else if let since = model.ipod?.bootloaderSince,
-                  let date = ISO8601DateFormatter().date(from: since) {
-            let f = DateFormatter()
-            f.dateFormat = "d MMMM yyyy"
-            why = "wheelhouse installed it on " + f.string(from: date)
+        let recorded = (model.ipod?.bootloaderPatched ?? false) && !runsCustom
+        var note = "Only if this iPod already has the patched bootloader (from bluewheel, or " +
+            "WheelHouse on another computer). On one that doesn't, custom firmware won't " +
+            "start until a full install or a restore."
+        if runsCustom {
+            note = "This iPod has the patched bootloader (it runs custom firmware, which only starts " +
+                "on the patched bootloader). Skips the bootloader install and, with Apple's firmware " +
+                "already decrypted on this Mac, DFU mode."
+        } else if recorded {
+            var when = ""
+            if let since = model.ipod?.bootloaderSince,
+               let date = ISO8601DateFormatter().date(from: since) {
+                let f = DateFormatter()
+                let thisYear = Calendar.current.component(.year, from: date) ==
+                    Calendar.current.component(.year, from: Date())
+                f.dateFormat = thisYear ? "d MMMM" : "d MMMM yyyy"
+                when = " on " + f.string(from: date)
+            }
+            let said = model.ipod?.bootloaderHow == "user"
+                ? "You told WheelHouse\(when) that this iPod has the bootloader patch"
+                : "WheelHouse installed the bootloader patch here\(when)"
+            note = said + "; if the iPod was restored since, with any tool, it's gone. " +
+                "Turn this on only if you know it's still there."
         }
         return GroupBox("How") {
             Toggle(isOn: $update) {
                 VStack(alignment: .leading) {
                     Text("Just update the firmware")
-                    Text(known
-                         ? "This iPod has the patched bootloader (\(why)). " +
-                           "Skips the bootloader install and, with Apple's firmware already decrypted on this Mac, DFU mode."
-                         : "Only if this iPod already has the patched bootloader (from bluewheel, or " +
-                           "wheelhouse on another computer). On one that doesn't, custom firmware won't " +
-                           "start until a full install or a restore.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(note).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)
@@ -278,7 +254,7 @@ struct ChooseView: View {
         let ok = embedded.contains(profile)
         return VStack(alignment: .leading, spacing: 8) {
             if !ok {
-                Text("This build of wheelhouse has no recipe for this combination.")
+                Text("This build of WheelHouse has no recipe for this combination.")
                     .foregroundStyle(.secondary)
             } else if selection.names(m, firmware).isEmpty {
                 Text("Nothing chosen: the custom-firmware framework alone, to check the iPod " +
@@ -288,7 +264,7 @@ struct ChooseView: View {
             Button("Continue") {
                 model.page = .confirm(Plan(firmware: firmware, profile: profile,
                                            summary: selection.summary(m, firmware), update: update,
-                                           freebooted: update && !(model.ipod?.bootloaderPatched ?? false)))
+                                           freebooted: update && !runsCustom))
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
             .disabled(!ok)
@@ -299,7 +275,7 @@ struct ChooseView: View {
         guard !ready else { return }
         ready = true
         firmware = model.ipod?.firmware ?? ""
-        update = model.ipod?.bootloaderPatched ?? false
+        update = runsCustom
         reset()
     }
 
@@ -410,10 +386,10 @@ struct ConfirmView: View {
         PageView(title: plan.update ? "Update the custom firmware?" : "Install custom firmware?") {
             Text("With \(plan.summary).")
             Text(plan.update
-                 ? "wheelhouse flashes custom firmware \(plan.firmware) over the one on the iPod, keeping " +
+                 ? "WheelHouse flashes custom firmware \(plan.firmware) over the one on the iPod, keeping " +
                    "its bootloader patch: no bootloader install, and DFU mode only if Apple's firmware isn't " +
                    "decrypted on this Mac yet. Keep the iPod connected until it is done."
-                 : "wheelhouse patches the iPod's bootloader and flashes custom firmware \(plan.firmware). " +
+                 : "WheelHouse patches the iPod's bootloader and flashes custom firmware \(plan.firmware). " +
                    "Keep the iPod connected until it is done; it will ask you to put it into DFU mode. " +
                    "You can go back to Apple's firmware with Restore at any time.")
             Text("macOS asks for your password: only an administrator may take over the iPod's USB connection.")
@@ -429,8 +405,11 @@ struct RestoreConfirmView: View {
 
     var body: some View {
         PageView(title: "Restore Apple's firmware?") {
-            Text("wheelhouse downloads Apple's firmware for this iPod, checks it, and flashes it. " +
-                 "Connect the iPod normally (not in DFU mode) and keep it connected until it is done.")
+            Text("WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. " +
+                 "Only the firmware is written: the music and other files on the iPod stay. " +
+                 "Connect the iPod normally; one that only shows a blank screen (DFU mode) can be " +
+                 "connected as it is, and is restored from DFU through Apple's recovery mode, as " +
+                 "iTunes does. Keep it connected until it is done.")
             Button("Restore", role: .destructive) { model.restore() }
                 .buttonStyle(.borderedProminent).controlSize(.large)
         }
@@ -449,15 +428,19 @@ struct FlowView: View {
             let state = error.hasPrefix("stopped: ") ? String(error.dropFirst(9)) : error
             Text("Stopped: " + state + ".").font(.title3).foregroundStyle(.orange)
         } else if let error = model.failure {
-            Text(error + "\n\nNothing more will be written to the iPod. If it doesn't start, " +
-                 "Restore puts Apple's firmware back.")
+            Text(error + "\n\n" + (model.note.isEmpty
+                 ? "Nothing more will be written to the iPod. If it doesn't start, Restore puts Apple's firmware back."
+                 : model.note))
                 .font(.title3).foregroundStyle(.red).textSelection(.enabled)
         } else {
             Text("Done. You can disconnect the iPod once it shows its menu.")
                 .font(.title3).foregroundStyle(.green)
         }
         HStack(spacing: 12) {
-            if model.failure != nil && !model.stoppedFlow {
+            if model.failure != nil && !model.written {
+                Button("Try again") { model.again() }
+                    .buttonStyle(.borderedProminent)
+            } else if model.failure != nil && !model.stoppedFlow {
                 Button("Restore stock firmware") { model.page = .restoreConfirm }
                     .buttonStyle(.borderedProminent)
             }
@@ -529,9 +512,9 @@ struct UninstallView: View {
     @State private var removed = false
 
     var body: some View {
-        PageView(title: "Uninstall wheelhouse") {
-            Text("This removes wheelhouse's cache (Apple's firmware as downloaded, the firmware your iPod " +
-                 "decrypted, which iPods wheelhouse patched) and moves the app to the Trash. Your iPod is " +
+        PageView(title: "Uninstall WheelHouse") {
+            Text("This removes WheelHouse's cache (Apple's firmware as downloaded, the firmware your iPod " +
+                 "decrypted, which iPods WheelHouse patched) and moves the app to the Trash. Your iPod is " +
                  "not touched: to put Apple's firmware back, use Restore first.")
             if !output.isEmpty {
                 Text(output).font(.system(.caption, design: .monospaced)).textSelection(.enabled)

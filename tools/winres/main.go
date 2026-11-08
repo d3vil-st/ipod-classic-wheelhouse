@@ -82,7 +82,7 @@ func build(ico []byte, version, name string, gui bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	vi, err := versionInfo(version, name)
+	vi, err := versionInfo(version, name, gui)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func manifest(gui bool) string {
 	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="io.github.d3vil_st.wheelhouse" version="1.0.0.0" processorArchitecture="amd64"/>
-  <description>wheelhouse</description>
+  <description>WheelHouse</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
@@ -161,7 +161,7 @@ func iconResources(ico []byte) ([]resource, []byte, error) {
 
 // versionInfo is the VS_VERSIONINFO resource (the file's Properties >
 // Details).
-func versionInfo(version, name string) ([]byte, error) {
+func versionInfo(version, name string, gui bool) ([]byte, error) {
 	numeric := regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,3}`).FindString(version)
 	if numeric == "" {
 		return nil, fmt.Errorf("version %q doesn't start with a number", version)
@@ -184,14 +184,19 @@ func versionInfo(version, name string) ([]byte, error) {
 		0x00040004, 1, 0, // VOS_NT_WINDOWS32, VFT_APP, subtype
 		0, 0, // date
 	})
-	desc := "wheelhouse: custom firmware for the iPod Classic"
+	// The product's name as people read it (Task Manager shows the
+	// FileDescription); the file names stay as they are.
+	desc := "WheelHouse"
+	if !gui {
+		desc = "WheelHouse command line"
+	}
 	strs := [][2]string{
 		{"FileDescription", desc},
 		{"FileVersion", numeric},
 		{"InternalName", strings.TrimSuffix(name, ".exe")},
 		{"LegalCopyright", "GPL-3.0-only"},
 		{"OriginalFilename", name},
-		{"ProductName", "wheelhouse"},
+		{"ProductName", "WheelHouse"},
 		{"ProductVersion", version},
 	}
 	var table []vnode

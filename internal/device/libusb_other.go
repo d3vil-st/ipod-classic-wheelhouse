@@ -27,6 +27,7 @@ const LibusbErrPipe = -9
 
 func NewUSBContext() (*USBContext, error)                  { return nil, errNoUSB }
 func (c *USBContext) Close() error                         { return nil }
+func (c *USBContext) Rescan() error                        { return errNoUSB }
 func (c *USBContext) OpenVIDPID(uint16, uint16) (*USBDevice, error) { return nil, errNoUSB }
 func (c *USBContext) PresentPIDs(uint16, ...uint16) map[uint16]bool { return nil }
 func (c *USBContext) ListIPods() []AttachedIPod                      { return nil }

@@ -181,7 +181,7 @@ func TestClassicPathsRefuseIPodVideo(t *testing.T) {
 			t.Fatalf("%s: got %v", name, err)
 		}
 	}
-	if err := stepWaitDFU(&state{ui: NewTextUI(&bytes.Buffer{})}); !errors.Is(err, device.ErrIPodVideo) {
+	if err := stepReadIPod(&state{ui: NewTextUI(&bytes.Buffer{})}); !errors.Is(err, device.ErrIPodVideo) {
 		t.Fatalf("install step 1: got %v", err)
 	}
 	if f.read || f.wrote {

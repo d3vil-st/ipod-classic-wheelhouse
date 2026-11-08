@@ -17,14 +17,17 @@ import (
 // line, for front ends that run wheelhouse as a subprocess (the macOS app;
 // any other native UI). Every object has "event":
 //
-//	{"event":"step","n":1,"total":7,"title":"..."}
+//	{"event":"step","n":1,"total":8,"title":"..."}
 //	{"event":"info","text":"..."}
 //	{"event":"instruct","text":"..."}
 //	{"event":"progress","label":"Flashing","fraction":0.42}
 //	{"event":"detected","ipod":{...DeviceJSON...}}
 //	{"event":"abortable","value":true}    (stopping is possible now, or not)
 //	{"event":"done"}                      (Finish(nil))
-//	{"event":"error","message":"...","aborted":true} (Finish(err); aborted: stopped by the user)
+//	{"event":"error","message":"...","aborted":true,"written":false,"note":"..."}
+//	    (Finish(err); aborted: stopped by the user; written: something was
+//	    written to the iPod, so Restore is worth offering (Written); note:
+//	    what to say after the message (OutcomeNote), "" for a stop)
 type JSONUI struct {
 	mu  sync.Mutex
 	enc *json.Encoder
@@ -66,6 +69,8 @@ type jsonEnd struct {
 	Event   string `json:"event"`
 	Message string `json:"message,omitempty"`
 	Aborted bool   `json:"aborted,omitempty"`
+	Written *bool  `json:"written,omitempty"` // error events only, always there
+	Note    string `json:"note,omitempty"`
 }
 
 type jsonAbortable struct {
@@ -91,7 +96,9 @@ func (j *JSONUI) Detected(info device.DeviceInfo) {
 // Finish writes the closing event: done, or error with its message.
 func (j *JSONUI) Finish(err error) {
 	if err != nil {
-		j.emit(jsonEnd{Event: "error", Message: err.Error(), Aborted: errors.Is(err, ErrAborted)})
+		written := Written(err)
+		j.emit(jsonEnd{Event: "error", Message: err.Error(), Aborted: errors.Is(err, ErrAborted),
+			Written: &written, Note: OutcomeNote(err)})
 		return
 	}
 	j.emit(jsonEnd{Event: "done"})
@@ -119,10 +126,16 @@ type DeviceJSON struct {
 	CorruptData bool   `json:"corrupt_data"`
 	Supported   bool   `json:"supported"`
 	SupportNote string `json:"support_note,omitempty"`
-	// What wheelhouse recorded about its bootloader (KnownBootloader): an
+	// What wheelhouse knows about its bootloader (KnownBootloader): an
 	// update can skip DFU and the bootloader patch when it is patched.
+	// bootloader_how says how it is known: "running" (the iPod runs
+	// custom firmware: certain), else only this installation's record,
+	// "install" (wheelhouse patched it) or "user" (the user said so) --
+	// which a restore by another tool leaves behind, so a front end
+	// doesn't choose an update on it alone.
 	BootloaderPatched bool   `json:"bootloader_patched"`
 	BootloaderSince   string `json:"bootloader_since,omitempty"` // RFC 3339
+	BootloaderHow     string `json:"bootloader_how,omitempty"`
 	// The custom firmware the iPod runs, when it names itself (sysinfo's
 	// Bluewheel key): its features ("clicker+sysinfo"; "unknown" when they
 	// can't be read) and bluewheel version ("v0.2.0", a development build
@@ -136,6 +149,25 @@ type DeviceJSON struct {
 	RunningCommit      string `json:"running_commit,omitempty"`
 	Update             string `json:"update,omitempty"`
 	AvailableVersion   string `json:"available_version,omitempty"`
+	// The welcome page's "This iPod" group, in people's words (Summarize).
+	Summary *SummaryJSON `json:"summary,omitempty"`
+}
+
+// SummaryJSON is Summary as front ends receive it.
+type SummaryJSON struct {
+	Title      string       `json:"title"`
+	Subtitle   string       `json:"subtitle"`
+	Status     string       `json:"status"`
+	StatusNote string       `json:"status_note"`
+	Warning    bool         `json:"warning,omitempty"`
+	Details    []DetailJSON `json:"details"`
+}
+
+// DetailJSON is one of More details' rows.
+type DetailJSON struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+	Copy  bool   `json:"copy,omitempty"` // an identifier people may copy
 }
 
 // DeviceToJSON converts an identity, adding whether this build can install
@@ -154,7 +186,7 @@ func DeviceToJSON(info device.DeviceInfo) DeviceJSON {
 		d.Supported = true
 	}
 	if b, ok := KnownBootloader(info); ok {
-		d.BootloaderPatched = true
+		d.BootloaderPatched, d.BootloaderHow = true, b.How
 		if !b.Since.IsZero() {
 			d.BootloaderSince = b.Since.Format(time.RFC3339)
 		}
@@ -163,6 +195,12 @@ func DeviceToJSON(info device.DeviceInfo) DeviceJSON {
 	d.RunningProfile, d.RunningVersion = bs.Profile, bs.Version
 	d.RunningDevelopment, d.RunningCommit = info.BluewheelDevelopment(), info.BluewheelCommit
 	d.Update, d.AvailableVersion = bs.Update, bs.Available
+	sum := Summarize(info)
+	d.Summary = &SummaryJSON{Title: sum.Title, Subtitle: sum.Subtitle, Status: sum.Status,
+		StatusNote: sum.StatusNote, Warning: sum.Warning}
+	for i, v := range sum.Details {
+		d.Summary.Details = append(d.Summary.Details, DetailJSON{DetailLabels[i], v, DetailCopyable[i]})
+	}
 	return d
 }
 
@@ -174,6 +212,9 @@ func DeviceFromJSON(d DeviceJSON) device.DeviceInfo {
 		FireWireGUID: d.FireWireGUID, Language: d.Language, VolumeFormat: d.VolumeFormat,
 		FamilyID: d.FamilyID, UpdaterFamilyID: d.UpdaterFamilyID, RAMMB: d.RAMMB,
 		CorruptData: d.CorruptData, DiskBytes: d.DiskBytes, Model: d.Model, Firmware: d.Firmware,
+		// The custom firmware the iPod says it runs: its own word on
+		// its bootloader patch (KnownBootloader), and the update status.
+		BluewheelProfile: d.RunningProfile, BluewheelVersion: d.RunningVersion, BluewheelCommit: d.RunningCommit,
 	}
 }
 

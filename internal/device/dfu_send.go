@@ -51,6 +51,16 @@ const (
 //
 // Returns nil when the device accepted the image.
 func SendDFUImage(ct ControlTransferer, img []byte) error {
+	return SendDFUImageBlocks(ct, img, DFUPacketSize)
+}
+
+// SendDFUImageBlocks is SendDFUImage with DNLOAD blocks of blockSize
+// bytes. Apple's WTF recovery loader is sent the recovery firmware in
+// 0x400-byte blocks (WTFPacketSize), as wInd3x sends it.
+func SendDFUImageBlocks(ct ControlTransferer, img []byte, blockSize int) error {
+	if blockSize <= 0 {
+		return fmt.Errorf("SendDFUImage: block size %d", blockSize)
+	}
 	if len(img) < 4 || string(img[:4]) != IMG1Magic {
 		return fmt.Errorf("SendDFUImage: input is not an IMG1 '8702' blob")
 	}
@@ -76,8 +86,9 @@ func SendDFUImage(ct ControlTransferer, img []byte) error {
 	buf := make([]byte, len(img)+4)
 	copy(buf, img)
 	binary.LittleEndian.PutUint32(buf[len(img):], crc)
-	dfudebug("image %d bytes + ~crc32 %08x → upload %d bytes in %d-block DNLOADs",
-		len(img), crc, len(buf), (len(buf)+DFUPacketSize-1)/DFUPacketSize)
+	blocks := (len(buf) + blockSize - 1) / blockSize
+	dfudebug("image %d bytes + ~crc32 %08x → upload %d bytes in %d DNLOADs of %d bytes",
+		len(img), crc, len(buf), blocks, blockSize)
 
 	st, err := DFUGetStatePoll(ct)
 	if err != nil {
@@ -101,8 +112,8 @@ func SendDFUImage(ct ControlTransferer, img []byte) error {
 	}
 
 	var block uint16
-	for offset := 0; offset < len(buf); offset += DFUPacketSize {
-		end := offset + DFUPacketSize
+	for offset := 0; offset < len(buf); offset += blockSize {
+		end := offset + blockSize
 		if end > len(buf) {
 			end = len(buf)
 		}
@@ -143,7 +154,7 @@ func SendDFUImage(ct ControlTransferer, img []byte) error {
 			return fmt.Errorf("SendDFUImage: block %d: bStatus %d, state %d",
 				block, finalStat.Err, finalStat.State)
 		}
-		if block%8 == 0 || int(block)+1 == (len(buf)+DFUPacketSize-1)/DFUPacketSize {
+		if block%8 == 0 || int(block)+1 == blocks {
 			dfudebug("block %d: state %d, bStatus %d", block, finalStat.State, finalStat.Err)
 		}
 		block++
