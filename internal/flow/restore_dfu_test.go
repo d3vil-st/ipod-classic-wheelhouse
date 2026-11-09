@@ -254,10 +254,10 @@ func TestRestoreFromDFU(t *testing.T) {
 	if !slices.Equal(f.calls, want) {
 		t.Fatalf("calls %q", f.calls)
 	}
-	steps := []string{"1/8 Wait for the iPod in DFU mode", "2/8 Get Apple's recovery loader",
-		"3/8 Start Apple's recovery loader", "4/8 Get Apple's recovery firmware",
-		"5/8 Get Apple's firmware 2.0.4", "6/8 Start Apple's recovery firmware",
-		"7/8 Flash the stock firmware", "8/8 Check that it started"}
+	steps := []string{"1/8 Wait for the iPod in DFU mode", "2/8 Get Apple's recovery mode",
+		"3/8 Start recovery mode", "4/8 Get Apple's recovery firmware",
+		"5/8 Get Apple's firmware 2.0.4", "6/8 Start the recovery firmware",
+		"7/8 Flash Apple's firmware", "8/8 Check that it started"}
 	if !slices.Equal(ui.steps, steps) {
 		t.Fatalf("steps %q", ui.steps)
 	}
@@ -268,8 +268,8 @@ func TestRestoreFromDFU(t *testing.T) {
 		t.Fatalf("binding %+v", f.b)
 	}
 	out := ui.out.String()
-	for _, say := range []string{"the music and other files on the iPod stay", "05ac:1247",
-		"rewrites its boot flash", "runs Apple's firmware 2.0.4"} {
+	for _, say := range []string{"your music stays", "iPod classic (late 2009)",
+		"Keep it connected", "runs Apple's firmware 2.0.4"} {
 		if !strings.Contains(out, say) {
 			t.Errorf("doesn't say %q:\n%s", say, out)
 		}

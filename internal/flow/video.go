@@ -119,8 +119,7 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 	if err := recheck(bound, device.KindVideo, device.ModeDisk); err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	ui.Info(fmt.Sprintf("iPod with video %s on %s (%d-byte sectors, %.0f GB)", v.Serial, v.Node,
-		v.SectorSize, float64(v.DiskBytes)/1e9))
+	ui.Info(fmt.Sprintf("Found the iPod with video (%.0f GB).", float64(v.DiskBytes)/1e9))
 	pins, err := device.VideoPinsFor(device.Video13.UpdaterFamilyID)
 	if err != nil {
 		return nil, err
@@ -136,14 +135,12 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 				orUnknown(info.Model), pins.UpdaterFamilyID)
 		}
 		if info.BluewheelProfile != "" {
-			ui.Info(fmt.Sprintf("it runs custom firmware %s (%s)", info.BluewheelProfile,
-				describeBluewheel(info)))
+			ui.Info("It runs custom firmware.")
 		}
 	} else {
 		// The partition checks identify a 5.5G on 1.3 on their own
 		// (2048-byte sectors, Apple's layout, 1.3's flash-ROM updater).
-		ui.Info(fmt.Sprintf("its SysInfoExtended can't be read (%v); the firmware partition's "+
-			"own checks decide", err))
+		ui.Info("Its details can't be read; the firmware's own checks decide.")
 	}
 	if m, err := d.Mounted(); err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
@@ -155,7 +152,6 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	ui.Info(fmt.Sprintf("firmware partition %s (%s, %d MiB)", node, loc.Scheme, loc.Size>>20))
 	return &videoTarget{v: v, node: node, loc: loc, pins: pins, bound: bound}, nil
 }
 
@@ -169,7 +165,6 @@ func appleVideoFirmware(ui UI, ipsw string, pins *device.VideoFirmwarePins, step
 		}
 		ipsw = filepathJoin(dir, pins.IPSWName)
 		ui.Step(step, total, "Get Apple's firmware "+pins.Firmware)
-		ui.Info("cache: " + ipsw)
 		if err := fetchVideoIPSW(pins, ipsw); err != nil {
 			return nil, fmt.Errorf("%s: %w", what, err)
 		}
@@ -183,7 +178,7 @@ func appleVideoFirmware(ui UI, ipsw string, pins *device.VideoFirmwarePins, step
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	ui.Info(pins.FirmwareName + ": every pin matches (the IPSW, the file, its osos, rsrc and aupd)")
+	ui.Info("Apple's firmware " + pins.Firmware + " checked.")
 	return apple, nil
 }
 
@@ -194,15 +189,13 @@ func reportVideoPlan(ui UI, plan *device.VideoRestorePlan, nothing string, dryRu
 		ui.Info(n)
 	}
 	if len(plan.Sectors) == 0 {
-		ui.Info(nothing + ": nothing to write")
+		ui.Info(nothing + ": nothing to write.")
 		return true
 	}
-	first, last := plan.Sectors[0], plan.Sectors[len(plan.Sectors)-1]+device.VideoSectorStep
-	ui.Info(fmt.Sprintf("%d sectors of %d bytes to write, within %#x..%#x of the firmware "+
-		"partition (its directory and the osos and rsrc images; the flash-ROM updater "+
-		"and everything else stay as they are)", len(plan.Sectors), device.VideoSectorStep, first, last))
+	ui.Info(fmt.Sprintf("%.1f MB of the iPod's firmware to write; everything else, your music "+
+		"included, stays as it is.", float64(len(plan.Sectors)*device.VideoSectorStep)/1e6))
 	if dryRun {
-		ui.Info("dry run: nothing was written")
+		ui.Info("Dry run: nothing was written.")
 		return true
 	}
 	return false
@@ -231,8 +224,8 @@ func writeVideoPlan(ui UI, t *videoTarget, current []byte, plan *device.VideoRes
 	if err := os.WriteFile(lastBackup, current, 0o644); err != nil {
 		return "", fmt.Errorf("%s: nothing was written: backup: %w", what, err)
 	}
-	ui.Info("backup of the whole firmware partition: " + lastBackup + " (and " + firstBackup +
-		", kept from the first write); keep a copy outside wheelhouse's cache")
+	ui.Info("The iPod's firmware is backed up in " + lastBackup + " (the one from before the " +
+		"first change: " + firstBackup + "). Keep a copy somewhere safe.")
 	if err := checkVideoTarget(t); err != nil {
 		return "", fmt.Errorf("%s: %w; nothing was written", what, err)
 	}
@@ -246,7 +239,7 @@ func writeVideoPlan(ui UI, t *videoTarget, current []byte, plan *device.VideoRes
 		return "", fmt.Errorf("%s: %w; to put the partition back as it was: "+
 			"sudo dd if=%s of=%s bs=%d conv=fsync", what, err, lastBackup, t.node, device.VideoSectorStep)
 	}
-	ui.Info("written and read back")
+	ui.Info("Written and checked.")
 	return lastBackup, nil
 }
 
@@ -292,7 +285,7 @@ func restoreVideo(ui UI, opts RestoreOptions) error {
 		return err
 	}
 
-	ui.Step(3, total, "Plan the restore")
+	ui.Step(3, total, "Check what to write")
 	current, err := readPartition(t.node, t.loc.Size)
 	if err != nil {
 		return fmt.Errorf("restore: %w", err)
@@ -305,14 +298,11 @@ func restoreVideo(ui UI, opts RestoreOptions) error {
 		return nil
 	}
 	ui.Step(4, total, "Back up and write")
-	backup, err := writeVideoPlan(ui, t, current, plan, "restore")
-	if err != nil {
+	if _, err := writeVideoPlan(ui, t, current, plan, "restore"); err != nil {
 		return err
 	}
-	ui.Instruct("Eject the iPod. If it does not restart on its own, hold Menu+Select. Keep it " +
-		"on power during its first start. If Apple's firmware does not start: reset it, hold " +
-		"Select+Play for disk mode, and write the backup back (sudo dd if=" + backup +
-		" of=<its firmware partition> bs=2048 conv=fsync).")
+	ui.Instruct("Eject the iPod. If it doesn't restart on its own, hold Menu+Select. Keep it on " +
+		"power during its first start.")
 	return nil
 }
 
@@ -322,7 +312,7 @@ var VideoInstallSteps = []string{
 	"Find the iPod with video",
 	"Get Apple's firmware 1.3",
 	"Build the custom firmware",
-	"Plan the write",
+	"Check what to write",
 	"Back up and write",
 	"Check that it started",
 }
@@ -379,16 +369,11 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 	}
 
 	ui.Step(3, total, VideoInstallSteps[2])
-	ui.Info(fmt.Sprintf("recipe %s (%s, bluewheel %s)", src, lr.Profile, orUnknown(lr.Version)))
-	if lr.Description != "" {
-		ui.Info(lr.Description)
-	}
-	custom, res, err := buildVideoFirmware(lr, apple, t.pins)
+	custom, _, err := buildVideoFirmware(lr, apple, t.pins)
 	if err != nil {
 		return fmt.Errorf("%s: nothing was written: %w", what, err)
 	}
-	ui.Info(fmt.Sprintf("custom osos %#x bytes, rsrc %#x bytes: both match the recipe's tested "+
-		"hashes", len(res.Osos), len(res.Rsrc)))
+	ui.Info("Custom firmware built and checked.")
 
 	ui.Step(4, total, VideoInstallSteps[3])
 	current, err := readPartition(t.node, t.loc.Size)
@@ -403,15 +388,12 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 		return nil
 	}
 	ui.Step(5, total, VideoInstallSteps[4])
-	backup, err := writeVideoPlan(ui, t, current, plan, what)
-	if err != nil {
+	if _, err := writeVideoPlan(ui, t, current, plan, what); err != nil {
 		return err
 	}
 	*written = true
-	ui.Info("If the custom firmware does not start: reset the iPod (Menu+Select), hold " +
-		"Select+Play for disk mode, and put Apple's 1.3 back with `sudo wheelhouse restore --fw " +
-		"1.3`, or write the backup back (sudo dd if=" + backup + " of=" + t.node +
-		" bs=2048 conv=fsync).")
+	ui.Info("If the custom firmware doesn't start: reset the iPod (Menu+Select), hold " +
+		"Select+Play for disk mode, and run `sudo wheelhouse restore --fw 1.3`.")
 
 	ui.Step(6, total, VideoInstallSteps[5])
 	if err := verifyVideo(ui, t, lr); err != nil {

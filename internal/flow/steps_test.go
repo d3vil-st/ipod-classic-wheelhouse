@@ -154,8 +154,8 @@ func TestDFUWhileReading(t *testing.T) {
 			if st.identified || st.of != "2.0.4" || !st.inDFU {
 				t.Fatalf("state %+v", st)
 			}
-			if !strings.Contains(ui.all(), "assuming firmware 2.0.4") ||
-				!strings.Contains(ui.all(), "checked when the iPod restarts into Apple's firmware") {
+			if !strings.Contains(ui.all(), "Using Apple's firmware 2.0.4") ||
+				!strings.Contains(ui.all(), "confirmed before the custom firmware is flashed") {
 				t.Fatalf("said:\n%s", ui.all())
 			}
 			before := len(ui.instructs)
@@ -172,7 +172,7 @@ func TestDFUWhileReading(t *testing.T) {
 	onBus(t, []device.AttachedIPod{aClassicDFU})
 	ui := &said{}
 	st := installState(ui, Options{Firmware: "2.0.4"})
-	if err := stepReadIPod(st); err != nil || st.of != "2.0.4" || !strings.Contains(ui.all(), "2.0.4, as chosen") {
+	if err := stepReadIPod(st); err != nil || st.of != "2.0.4" || !strings.Contains(ui.all(), "Using Apple's firmware 2.0.4") {
 		t.Fatalf("%v\n%s", err, ui.all())
 	}
 	// A read that fails with the iPod still in disk mode is a failure.
@@ -197,7 +197,7 @@ func TestAlreadyRead(t *testing.T) {
 	if !st.identified || st.of != "2.0.4" || st.bound.Serial != aClassic.Serial || st.bound.Port != "1-2" {
 		t.Fatalf("state %+v, bound %+v", st, st.bound)
 	}
-	if len(ui.instructs) != 0 || !strings.Contains(ui.all(), "read before the install began") {
+	if len(ui.instructs) != 0 || !strings.Contains(ui.all(), "Model already read") {
 		t.Fatalf("said:\n%s", ui.all())
 	}
 	if err := stepEnterDFU(st); err != nil || *waits != 1 || ui.instructs[0] != instructDFU {
@@ -225,7 +225,7 @@ func TestAlreadyRead(t *testing.T) {
 }
 
 // TestPlainTimeouts: a wait that runs out says what happened and what to
-// do, without the USB layer's names; those go to the log.
+// do, without the USB layer's names.
 func TestPlainTimeouts(t *testing.T) {
 	fakeFirstSteps(t, true, false, nil, nil)
 	late := fmt.Errorf("WaitDFU: no iPod in DFU (05ac:1223) after 2m0s: %w", device.ErrTimedOut)
@@ -239,8 +239,8 @@ func TestPlainTimeouts(t *testing.T) {
 	if !strings.Contains(err.Error(), "within 2 minutes: hold Menu+Select about 8 seconds") {
 		t.Fatalf("got %v", err)
 	}
-	if !strings.Contains(ui.all(), late.Error()) {
-		t.Fatalf("the technical error isn't in the log:\n%s", ui.all())
+	if strings.Contains(ui.all(), "WaitDFU") || strings.Contains(ui.all(), "05ac") {
+		t.Fatalf("the USB layer's terms are shown:\n%s", ui.all())
 	}
 	// Nothing connected: connect it first.
 	onBus(t, nil)

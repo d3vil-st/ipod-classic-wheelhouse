@@ -101,7 +101,7 @@ func TestAlwaysOn(t *testing.T) {
 		{"2.0.4", "core", "sysinfo"},
 		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo"},
 		{"2.0.4", "bt+demo", "bt+sysinfo+demo"},
-		{"1.1.2", "full", "albumyear+bt+clicker+flac+lba48+sysinfo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+flac+lba48+sysinfo"},
 	} {
 		if got, err := m.Resolve(c.fw, c.spec); err != nil || got != c.want {
 			t.Errorf("Resolve(%s, %q) = %q, %v; want %q", c.fw, c.spec, got, err, c.want)

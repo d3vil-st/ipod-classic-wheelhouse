@@ -990,7 +990,7 @@ func (p *progressPage) Abortable(ok bool) {
 
 // Detected implements flow.UI.
 func (p *progressPage) Detected(info device.DeviceInfo) {
-	p.Info("iPod: " + info.String())
+	p.Info(flow.DescribeIPod(info))
 }
 
 func (p *progressPage) finish(err error) {

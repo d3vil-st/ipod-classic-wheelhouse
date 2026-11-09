@@ -103,7 +103,7 @@ func TestRunningCustomFirmwareIsPatched(t *testing.T) {
 	if err := checkFreebooted(NewTextUI(&out), running, false, "2.0.4"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "runs custom firmware bt+clicker+sysinfo") {
+	if !strings.Contains(out.String(), "runs custom firmware") {
 		t.Fatalf("output: %s", out.String())
 	}
 	if _, ok := KnownBootloader(anIPod); ok {

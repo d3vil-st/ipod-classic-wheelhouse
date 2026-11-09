@@ -72,8 +72,10 @@ func SendDFUImageBlocks(ct ControlTransferer, img []byte, blockSize int) error {
 	if s, err := GetStringDescriptor(ct, 2); err == nil {
 		dfudebug("product string = %q", s)
 		if s == ProductStringHaxed {
-			return fmt.Errorf("SendDFUImage: device is in haxed-DFU (string descriptor = %q); " +
-				"unplug + hold Menu+Select ~8s to re-enter standard DFU, then retry", s)
+			dfudebug("refused: product string %q", s)
+			return errors.New("the iPod needs a fresh start in DFU mode; nothing was sent: unplug " +
+				"it, hold Menu+Select about 8 seconds until the screen goes blank, plug it back in " +
+				"and try again")
 		}
 	}
 

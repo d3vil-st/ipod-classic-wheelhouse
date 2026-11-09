@@ -205,14 +205,14 @@ func stockMSE(ui UI, opts RestoreOptions, override *device.FirmwarePins, fw stri
 		}
 		ipsw = filepathJoin(cache, pf.IPSWName)
 		ui.Step(n, total, "Get Apple's firmware "+fw)
-		ui.Info("cache: " + ipsw)
+
 		if err := device.DownloadIPSW(fw, ipsw); err != nil {
 			return nil, err
 		}
 	} else {
 		ui.Step(n, total, "Read Apple's firmware "+fw)
 	}
-	ui.Info("extracting and checking " + pf.MSEName)
+	ui.Info("Checking Apple's firmware…")
 	mse, err := device.ExtractMSEFromIPSW(ipsw, pf.MSEName)
 	if err != nil {
 		return nil, err
@@ -220,7 +220,7 @@ func stockMSE(ui UI, opts RestoreOptions, override *device.FirmwarePins, fw stri
 	if err := device.VerifyBytes("stock MSE", mse, pf.MSEBytes, pf.MSESHA256); err != nil {
 		return nil, fmt.Errorf("restore: %w", err)
 	}
-	ui.Info("sha256 " + pf.MSESHA256 + " matches the pin")
+	ui.Info("Apple's firmware checked.")
 	return mse, nil
 }
 
@@ -258,7 +258,7 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 		return err
 	}
 
-	ui.Step(3, 4, "Flash the stock firmware")
+	ui.Step(3, 4, "Flash Apple's firmware")
 	if err := recheck(d.Bound, device.KindClassic, device.ModeDisk); err != nil {
 		return fmt.Errorf("restore: %w; nothing was written", err)
 	}
@@ -277,6 +277,6 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 	if err := dfuReboot(d); err != nil {
 		return err
 	}
-	ui.Info("done: the iPod restarts on the stock firmware (and Apple's bootloader).")
+	ui.Info("Done: the iPod restarts with Apple's firmware.")
 	return nil
 }

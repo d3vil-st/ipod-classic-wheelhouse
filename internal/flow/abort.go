@@ -227,6 +227,5 @@ func plainTimeout(ui UI, err error, text string) error {
 	if !errors.Is(err, device.ErrTimedOut) {
 		return err
 	}
-	ui.Info(err.Error())
 	return &plainError{text: text, err: err}
 }

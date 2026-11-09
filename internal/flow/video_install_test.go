@@ -92,7 +92,7 @@ func TestInstallVideoWrites(t *testing.T) {
 	if !f.built || !f.wrote || len(f.written) != 2 || len(backups(t)) != 2 {
 		t.Fatalf("built %v wrote %v %v, backups %v", f.built, f.wrote, f.written, backups(t))
 	}
-	for _, want := range []string{"Settings > Clicker", "tested hashes", "restore --fw 1.3", "dd if="} {
+	for _, want := range []string{"Custom firmware built and checked", "restore --fw 1.3", "backed up in"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("no %q in the output:\n%s", want, out.String())
 		}
@@ -240,7 +240,7 @@ func TestInstallVideoFromIPSW(t *testing.T) {
 			t.Fatalf("wrote sector %#x", s)
 		}
 	}
-	if namesItself(lr) && !strings.Contains(out.String(), "runs the new firmware: "+lr.Profile) {
+	if namesItself(lr) && !strings.Contains(out.String(), "runs the new custom firmware") {
 		t.Fatalf("no check that it started:\n%s", out.String())
 	}
 	p, err := device.ParseVideoPartition(after)
@@ -383,15 +383,14 @@ func TestInstallVideoChecksItStarted(t *testing.T) {
 			if !f.wrote {
 				t.Fatal("not written")
 			}
-			if !strings.Contains(out.String(), "udisksctl power-off -b /dev/sdz") {
+			if !strings.Contains(out.String(), "Eject the iPod now") {
 				t.Fatalf("no eject instruction:\n%s", out.String())
 			}
 			if c.errHas == nil {
 				if err != nil {
 					t.Fatalf("%v\n%s", err, out.String())
 				}
-				if !strings.Contains(out.String(), "runs the new firmware: clicker+sysinfo (bluewheel "+
-					version+", a development build)") {
+				if !strings.Contains(out.String(), "runs the new custom firmware") {
 					t.Fatalf("output:\n%s", out.String())
 				}
 				return
@@ -415,7 +414,7 @@ func TestInstallVideoChecksItStarted(t *testing.T) {
 	r.install(t)
 	var out bytes.Buffer
 	if err := Run(NewTextUI(&out), Options{Firmware: "1.3", RecipeDir: ppRecipeDir(t, "1.3")}); err != nil ||
-		!f.wrote || r.looks != 0 || !strings.Contains(out.String(), "doesn't name itself") {
+		!f.wrote || r.looks != 0 || !strings.Contains(out.String(), "Check that the iPod shows its menu") {
 		t.Fatalf("%v, looked %d times\n%s", err, r.looks, out.String())
 	}
 }

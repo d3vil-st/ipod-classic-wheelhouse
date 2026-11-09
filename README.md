@@ -260,10 +260,11 @@ FLAC, Album Year, Clicker, the 24-hour clock (2.0.4), the resampler lock,
 and disks above 128 GiB (1.1.2). bluewheel defines them and the rules for
 combining them (`firmware/features.json` in the submodule).
 
-Every valid combination is pre-built, 96 on 2.0.4 and 64 on 1.1.2 with the
-demo variants. They are embedded as one zstd archive
-(`assets/payloads/recipes/recipes.tar.zst`) whose window spans all of them,
-so their shared bytes are stored once: 11.6 MB of recipes take 124 KB.
+Every valid combination is pre-built, 96 on 2.0.4, 96 on 1.1.2 and 6 on the
+5.5G's 1.3, with the demo variants (bluewheel v0.3.0). They are embedded as
+one zstd archive (`assets/payloads/recipes/recipes.tar.zst`) whose window
+spans all of them, so their shared bytes are stored once: 16.0 MB of recipes
+take 190 KB.
 
 ### Updating custom firmware
 

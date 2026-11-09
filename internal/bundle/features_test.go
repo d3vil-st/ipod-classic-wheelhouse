@@ -30,7 +30,7 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "", "albumyear+ble+clicker+clock24+flac+sysinfo"},
 		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo"},
 		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
-		{"1.1.2", "full", "albumyear+bt+clicker+flac+lba48+sysinfo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+flac+lba48+sysinfo"},
 		{"2.0.4", "flac+bt+clicker", "bt+clicker+flac+sysinfo"},
 		{"2.0.4", "clicker+clicker+sysinfo", "clicker+sysinfo"},
 		{"2.0.4", "core", "sysinfo"},

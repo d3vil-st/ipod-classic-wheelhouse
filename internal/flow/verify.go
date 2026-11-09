@@ -28,12 +28,12 @@ var bootWait = 3 * time.Minute
 func stepVerify(st *state) error {
 	lr, err := st.recipe.load()
 	if err != nil || !namesItself(lr) {
-		st.ui.Info("this build doesn't name itself (no sysinfo): check that the iPod shows its menu")
+		st.ui.Info("Check that the iPod shows its menu.")
 		return nil
 	}
 	st.dev.Close() // the iPod restarts: that connection is gone
 	st.dev = newDevice(st.ui, st.bound)
-	st.ui.Info("waiting for the iPod to start the new firmware and come back on USB...")
+	st.ui.Info("Waiting for the iPod to start the new firmware…")
 	info, err := readRestarted(st.ui, st.bound)
 	if errors.Is(err, device.ErrSeveralIPods) || errors.Is(err, device.ErrOtherIPod) {
 		return fmt.Errorf("%w; the custom firmware is flashed to %s, but wheelhouse can't check "+
@@ -45,8 +45,7 @@ func stepVerify(st *state) error {
 	if err := checkStarted(info, lr, classicRestoreHint); err != nil {
 		return err
 	}
-	st.ui.Info(fmt.Sprintf("the iPod runs the new firmware: %s (%s)", info.BluewheelProfile,
-		describeBluewheel(info)))
+	st.ui.Info("The iPod runs the new custom firmware.")
 	return nil
 }
 
@@ -132,7 +131,7 @@ func readRestarted(ui UI, b *device.Binding) (device.DeviceInfo, error) {
 			return device.DeviceInfo{}, err
 		}
 	}
-	ui.Info("the iPod is back on USB; reading which firmware it runs")
+	ui.Info("The iPod is back; checking its firmware…")
 	if sysInfoFromDisk {
 		for time.Now().Before(deadline) {
 			info, _, err := readIPodInfo()
@@ -184,9 +183,9 @@ var (
 // written: wheelhouse doesn't eject it (the eject is the desktop's, and it
 // restarts the iPod).
 func videoEject(node string) string {
-	return "Eject the iPod now: your file manager's Eject, or `udisksctl power-off -b " + node +
-		"`. It restarts into the new firmware (if it doesn't, hold Menu+Select). Keep it on " +
-		"power for its first start; if you unplug it, plug it back in once it shows its menu."
+	return "Eject the iPod now (your file manager's Eject). It restarts into the new firmware; " +
+		"if it doesn't, hold Menu+Select. Keep it on power for its first start; if you unplug " +
+		"it, plug it back in once it shows its menu."
 }
 
 // verifyVideo is the 5.5G's "Check that it started" (stepVerify's
@@ -199,11 +198,10 @@ func videoEject(node string) string {
 func verifyVideo(ui UI, t *videoTarget, lr *bundle.LoadedRecipe) error {
 	if !namesItself(lr) {
 		ui.Instruct(videoEject(t.v.Node))
-		ui.Info("this build doesn't name itself (no sysinfo): check that the iPod shows its menu")
+		ui.Info("Check that the iPod shows its menu.")
 		return nil
 	}
-	ui.Instruct(videoEject(t.v.Node) + " wheelhouse waits for it to come back and checks " +
-		"which firmware it runs.")
+	ui.Instruct(videoEject(t.v.Node) + " It is checked when it comes back.")
 	info, err := readRestartedVideo(ui, t.v, t.bound)
 	if errors.Is(err, device.ErrSeveralIPods) || errors.Is(err, device.ErrOtherIPod) {
 		return fmt.Errorf("%w; the custom firmware is written to %s, but wheelhouse can't check "+
@@ -215,8 +213,7 @@ func verifyVideo(ui UI, t *videoTarget, lr *bundle.LoadedRecipe) error {
 	if err := checkStarted(info, lr, videoRestoreHint); err != nil {
 		return err
 	}
-	ui.Info(fmt.Sprintf("the iPod runs the new firmware: %s (%s)", info.BluewheelProfile,
-		describeBluewheel(info)))
+	ui.Info("The iPod runs the new custom firmware.")
 	return nil
 }
 
@@ -264,7 +261,7 @@ func readRestartedVideo(ui UI, v device.VideoDisk, b *device.Binding) (device.De
 			return device.DeviceInfo{}, err
 		}
 	}
-	ui.Info("the iPod left USB; waiting for it to start the new firmware and come back...")
+	ui.Info("Waiting for the iPod to start the new firmware…")
 	deadline := time.Now().Add(videoBootWait)
 	var d device.VideoDisk
 	for {
@@ -288,7 +285,7 @@ func readRestartedVideo(ui UI, v device.VideoDisk, b *device.Binding) (device.De
 			return device.DeviceInfo{}, err
 		}
 	}
-	ui.Info("the iPod is back on USB (" + d.Node + "); reading which firmware it runs")
+	ui.Info("The iPod is back; checking its firmware…")
 	for {
 		info, err := videoDiskSysInfo(d)
 		if err == nil {

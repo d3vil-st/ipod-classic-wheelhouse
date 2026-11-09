@@ -137,8 +137,8 @@ func recordPatched(ui UI, info device.DeviceInfo, how, fw, profile string) {
 	}
 	r[key] = b
 	if err := writeRecords(r); err != nil {
-		ui.Info("note: couldn't record the bootloader patch (" + err.Error() + "); " +
-			"the next update will ask whether this iPod has it")
+		ui.Info("Note: this install couldn't be recorded on this computer; the next update will ask " +
+			"whether this iPod has the bootloader patch.")
 	}
 }
 
@@ -161,7 +161,7 @@ func recordStock(ui UI, info device.DeviceInfo) {
 		return
 	}
 	if err := writeRecords(r); err != nil {
-		ui.Info("note: couldn't update wheelhouse's record of this iPod: " + err.Error())
+		ui.Info("Note: this computer's record of the iPod couldn't be updated.")
 	}
 }
 
@@ -180,7 +180,7 @@ func recordSays(b Bootloader) string {
 func checkFreebooted(ui UI, info device.DeviceInfo, userSays bool, fw string) error {
 	if b, ok := KnownBootloader(info); ok {
 		if b.How == "running" {
-			ui.Info("bootloader patch: present (the iPod runs custom firmware " + b.Profile + ")")
+			ui.Info("Bootloader patch: there (the iPod runs custom firmware).")
 		} else {
 			ui.Info("bootloader patch: " + recordSays(b))
 		}
@@ -189,7 +189,7 @@ func checkFreebooted(ui UI, info device.DeviceInfo, userSays bool, fw string) er
 	if !userSays {
 		return ErrNotFreebooted
 	}
-	ui.Info("bootloader patch: not installed by wheelhouse here; going ahead as you said it has it")
+	ui.Info("Bootloader patch: going ahead, as you said the iPod has it.")
 	recordPatched(ui, info, "user", fw, "")
 	return nil
 }

@@ -95,40 +95,38 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	if start == device.ModeWTF {
 		// A run stopped after the recovery loader: carry on from there.
 		*left = stoppedInRecovery
-		ui.Step(1, n, "Find the iPod in Apple's recovery loader")
-		ui.Info("the iPod already runs Apple's recovery loader (WTF mode); going on from there")
-		ui.Step(2, n, "Get Apple's recovery loader")
-		ui.Info("not needed: it is running")
-		ui.Step(3, n, "Start Apple's recovery loader")
+		ui.Step(1, n, "Find the iPod in recovery mode")
+		ui.Info("The iPod is already in recovery mode; going on from there.")
+		ui.Step(2, n, "Get Apple's recovery mode")
+		ui.Info("Not needed.")
+		ui.Step(3, n, "Start recovery mode")
 	} else {
 		ui.Step(1, n, "Wait for the iPod in DFU mode")
-		ui.Info("restoring from DFU mode, as iTunes does: through Apple's recovery loader and " +
-			"recovery firmware, then Apple's firmware. Only the firmware is written: the music " +
-			"and other files on the iPod stay.")
+		ui.Info("Restoring from DFU mode, as iTunes does. Only the firmware is written: your " +
+			"music stays.")
 		if d, err = dfuWaitDFU(dfuFindWait, b); err != nil {
 			return fmt.Errorf("restore: %w", plainTimeout(ui, err, "the iPod didn't stay in DFU mode: "+
 				"connect it as it is (a blank screen), or hold Menu+Select about 8 seconds until the "+
 				"screen goes blank, then try again"))
 		}
 		d.Log = ui.Info
-		ui.Info("iPod in DFU mode; its model is read once Apple's recovery loader runs")
+		ui.Info("iPod in DFU mode.")
 
-		ui.Step(2, n, "Get Apple's recovery loader")
-		ui.Info("cache: " + filepathJoin(cache, device.WTFImage.Bundle))
+		ui.Step(2, n, "Get Apple's recovery mode")
+
 		wtf, err := loadRecovery(device.WTFImage, cache, "")
 		if err != nil {
 			return fmt.Errorf("restore: %w", err)
 		}
-		ui.Info("sha256 " + device.WTFImage.SHA256 + " (" + device.WTFImage.Entry + ") matches the pin")
 
-		ui.Step(3, n, "Start Apple's recovery loader")
+		ui.Step(3, n, "Start recovery mode")
 		if err := checkAbort(); err != nil {
 			return err
 		}
 		if err := recheck(b, device.KindClassic, device.ModeDFU); err != nil {
 			return fmt.Errorf("restore: %w; nothing was sent to the iPod", err)
 		}
-		ui.Info("sending Apple's recovery loader (it runs from the iPod's memory; nothing is written)...")
+		ui.Info("Starting Apple's recovery mode on the iPod (nothing is written yet)…")
 		*left = stoppedInRecovery
 		if err := dfuSendLoader(d, wtf); err != nil {
 			return fmt.Errorf("restore: %w; nothing was written: reset the iPod (Menu+Select) "+
@@ -137,7 +135,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 		d.Close()
 		d = nil
 	}
-	ui.Info("waiting for Apple's recovery loader to start...")
+	ui.Info("Waiting for recovery mode…")
 	d, pid, err := dfuWaitWTF(dfuWTFWait, b)
 	if err != nil {
 		return fmt.Errorf("restore: %w; nothing was written: reset the iPod (Menu+Select) into "+
@@ -154,8 +152,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 			"doesn't restore it from DFU; nothing was written: reset the iPod (Menu+Select)",
 			model.Model, pid, model.Unsupported)
 	}
-	ui.Info(fmt.Sprintf("Apple's recovery loader runs (05ac:%04x): %s, firmware %s", pid,
-		model.Model, model.Firmware))
+	ui.Info("Recovery mode is running: " + model.Model + ", Apple's firmware " + model.Firmware + ".")
 	hw := device.DeviceInfo{UpdaterFamilyID: model.UpdaterFamilyID, Model: model.Model,
 		Firmware: model.Firmware}
 	fw, err := device.ResolveDetected(opts.Firmware, hw)
@@ -164,31 +161,31 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	}
 
 	ui.Step(4, n, "Get Apple's recovery firmware")
-	ui.Info("cache: " + filepathJoin(cache, model.Recovery.Bundle))
+
 	recovery, err := loadRecovery(*model.Recovery, cache, "")
 	if err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
-	ui.Info("sha256 " + model.Recovery.SHA256 + " (" + model.Recovery.Entry + ") matches the pin")
+
 	mse, err := loadStockMSE(ui, opts, override, fw, 5, n)
 	if err != nil {
 		return err
 	}
 
-	ui.Step(6, n, "Start Apple's recovery firmware")
+	ui.Step(6, n, "Start the recovery firmware")
 	if err := checkAbort(); err != nil {
 		return err
 	}
 	if err := recheck(b, device.KindClassic, device.ModeWTF); err != nil {
 		return fmt.Errorf("restore: %w; nothing was written", err)
 	}
-	ui.Info("sending Apple's recovery firmware (it runs from the iPod's memory; nothing is written)...")
+	ui.Info("Sending Apple's recovery firmware (nothing is written yet)…")
 	if err := dfuSendFirmware(d, recovery); err != nil {
 		return fmt.Errorf("restore: %w; nothing was written: reset the iPod (Menu+Select) into "+
 			"DFU and try again", err)
 	}
 	*left = stoppedInRecoveryDisk
-	ui.Info("waiting for the recovery firmware to start in disk mode...")
+	ui.Info("Waiting for the iPod to come back…")
 	// This disk mode is the recovery firmware's, running from RAM: the USB
 	// serial number it gives is bound for this connection only (rb), not as
 	// the iPod's. The FireWire GUID its SysInfo reports, if it has one, is
@@ -209,8 +206,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 		return fmt.Errorf("restore: %w; nothing was written", err)
 	case err != nil:
 		info = device.DeviceInfo{}
-		ui.Info("the recovery firmware doesn't say which model this is (" + err.Error() +
-			"); going by its recovery mode: " + model.Model)
+		ui.Info("Going by recovery mode: " + model.Model + ".")
 	case info.UpdaterFamilyID > 0 && info.UpdaterFamilyID != model.UpdaterFamilyID:
 		return fmt.Errorf("restore: in disk mode the iPod reports UpdaterFamilyID %d, but its "+
 			"recovery mode (05ac:%04x) says %d (%s); nothing was written", info.UpdaterFamilyID,
@@ -222,7 +218,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 		ui.Detected(info)
 	}
 
-	ui.Step(7, n, "Flash the stock firmware")
+	ui.Step(7, n, "Flash Apple's firmware")
 	if err := recheck(b, device.KindClassic, device.ModeDisk); err != nil {
 		return fmt.Errorf("restore: %w; nothing was written", err)
 	}
@@ -231,9 +227,8 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	}
 	err = dfuFlash(d, mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
 	if err == nil {
-		ui.Info("finalizing and ejecting: the iPod restarts, rewrites its boot flash from " +
-			"Apple's firmware (it may show Apple's logo with a progress bar meanwhile) and " +
-			"starts. Keep it connected.")
+		ui.Info("Finishing: the iPod restarts and may show Apple's logo with a progress bar for a " +
+			"while. Keep it connected.")
 		err = dfuReboot(d)
 	}
 	endWrite(ui)
@@ -265,15 +260,14 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 		recordStock(ui, device.DeviceInfo{FireWireGUID: serial})
 	}
 	if info.CorruptData {
-		ui.Info("note: the iPod reports its data partition as corrupt. This restore doesn't " +
-			"format it (that would erase the music); iTunes' or Finder's restore does.")
+		ui.Info("Note: the iPod reports its music partition as damaged. This restore leaves it as " +
+			"it is; iTunes' or Finder's restore repairs it but erases the music.")
 	}
 	if !read {
-		ui.Info("done: the iPod is back on USB after the restore to Apple's firmware " + fw +
-			"; check that it shows its menu.")
+		ui.Info("Done: Apple's firmware " + fw + " is installed. Check that the iPod shows its menu.")
 		return nil
 	}
-	ui.Info("done: the iPod runs Apple's firmware " + fw + " (and Apple's bootloader).")
+	ui.Info("Done: the iPod runs Apple's firmware " + fw + ".")
 	return nil
 }
 
@@ -298,7 +292,7 @@ func waitRestoredFromDFU(ui UI, b *device.Binding) (device.DeviceInfo, string, e
 	for {
 		list, ok := listIPods()
 		if !ok {
-			ui.Info("this system can't tell when the iPod is back: check that it shows its menu")
+			ui.Info("Check that the iPod shows its menu.")
 			return device.DeviceInfo{}, serial, nil
 		}
 		p, err := b.Check(list, device.KindClassic, device.ModeDisk)
@@ -328,7 +322,7 @@ func waitRestoredFromDFU(ui UI, b *device.Binding) (device.DeviceInfo, string, e
 			return device.DeviceInfo{}, "", err
 		}
 	}
-	ui.Info("the iPod is back on USB in disk mode")
+	ui.Info("The iPod is back.")
 	if sysInfoFromDisk {
 		for end := timeNow().Add(20 * time.Second); timeNow().Before(end); {
 			info, _, err := readIPodInfo()

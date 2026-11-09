@@ -305,16 +305,16 @@ func PlanVideoRestore(current, apple []byte, sectorSize int, pins *VideoFirmware
 	return planVideoWrite(current, apple, apple, sectorSize, pins, func(c *VideoPartition) []string {
 		var notes []string
 		if old, err := c.ImageBytes("osos", sectorSize); err != nil || sha256Hex(old) != pins.Osos.SHA256 {
-			notes = append(notes, "the osos image is not Apple's "+pins.Firmware+
-				" (custom firmware): it is replaced")
+			notes = append(notes, "The iPod runs custom firmware: it is replaced with Apple's "+
+				pins.Firmware+".")
 		}
 		if co, _ := c.Image("osos"); co.EntryOffset != 0 {
-			notes = append(notes, "a third-party bootloader (e.g. Rockbox's) is in the osos "+
-				"image: it is removed with it")
+			notes = append(notes, "A third-party bootloader (such as Rockbox's) is on the iPod: "+
+				"it is removed.")
 		}
 		if old, err := c.ImageBytes("rsrc", sectorSize); err != nil || sha256Hex(old) != pins.Rsrc.SHA256 {
-			notes = append(notes, "the rsrc image is not Apple's "+pins.Firmware+
-				" (custom resources): it is replaced")
+			notes = append(notes, "The iPod's firmware resources aren't Apple's "+pins.Firmware+
+				": they are replaced.")
 		}
 		return notes
 	}, func(after *VideoPartition) error { return after.verifyPins(pins) })

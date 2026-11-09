@@ -93,7 +93,21 @@ func (t *TextUI) Progress(label string, fraction float64) {
 }
 
 func (t *TextUI) Detected(info device.DeviceInfo) {
-	t.Info("iPod: " + info.String())
+	t.Info(DescribeIPod(info))
+}
+
+// DescribeIPod is the iPod in a line for people: "iPod: iPod classic
+// (2007), Apple's firmware 1.1.2". DeviceInfo.String has the rest.
+func DescribeIPod(info device.DeviceInfo) string {
+	model := info.Model
+	if model == "" {
+		model = "unknown model"
+	}
+	s := "iPod: " + model
+	if info.Firmware != "" {
+		s += ", Apple's firmware " + info.Firmware
+	}
+	return s
 }
 
 // Close terminates an open progress line (call when the flow returns).

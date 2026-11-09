@@ -473,7 +473,7 @@ func updateSteps(st *state, opts UpdateOptions) error {
 	in, err := device.LoadCachedFirmware(fw, ranges)
 	switch {
 	case err == nil:
-		ui.Info("firmware loaded from the cache (no DFU needed)")
+		ui.Info("Apple's firmware is ready (saved from an earlier run).")
 	case (errors.Is(err, device.ErrOsosNotCached) || errors.Is(err, device.ErrDonorNotCached)) && !opts.CacheOnly:
 		if in, err = decryptForUpdate(st, fw, ranges); err != nil {
 			return fmt.Errorf("update: %w", err)
@@ -482,11 +482,11 @@ func updateSteps(st *state, opts UpdateOptions) error {
 		return fmt.Errorf("update: %w", err)
 	}
 	st.osos, st.mse, st.donor = in.Osos, in.MSE, in.Donor
-	ui.Info("assembling the firmware bundle from the recipe (" + src.String() + ")")
+	ui.Info("Building the custom firmware…")
 	if st.bundle, err = src.build(st.osos, st.mse, st.donor); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
-	ui.Info("bundle verified against the recipe's tested hash")
+	ui.Info("Custom firmware built and checked.")
 
 	for i, s := range UpdateSteps[2:4] {
 		if err := checkAbort(); err != nil {
@@ -512,9 +512,9 @@ func updateSteps(st *state, opts UpdateOptions) error {
 func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device.FirmwareInputs, error) {
 	ui := st.ui
 	st.dev.Close()
-	ui.Info("Apple's firmware isn't decrypted on this computer yet: that needs DFU mode " +
-		"once (nothing is written to the iPod there).")
-	ui.Instruct("Put the iPod into DFU: hold Menu+Select about 8 seconds, until the screen goes blank.")
+	ui.Info("Apple's firmware has to be prepared on the iPod once, in DFU mode. Nothing is " +
+		"written to the iPod.")
+	ui.Instruct("Put the iPod into DFU mode: hold Menu+Select about 8 seconds, until the screen goes blank.")
 	dev, err := device.WaitDFU(enterDFUWait, st.bound)
 	if err != nil {
 		return nil, plainTimeout(ui, err, textNoDFU)
@@ -525,11 +525,11 @@ func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device
 	warned := false
 	in, err := dev.DownloadFirmware(fw, ranges, func(fraction float64) {
 		if fraction < 1 && !warned {
-			ui.Info("decrypting the firmware on the iPod: 15-20 min the first time, cached afterwards")
+			ui.Info("Preparing Apple's firmware on the iPod: 15–20 minutes, only this once.")
 			warned = true
 		}
 		if warned {
-			ui.Progress("Decrypting", fraction)
+			ui.Progress("Preparing", fraction)
 		}
 	})
 	if err != nil {
@@ -539,17 +539,17 @@ func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device
 	// the same exploit), rather than asking for Menu+Select; ask only if
 	// that fails or the iPod doesn't come back.
 	manual := func() {
-		ui.Instruct("Decryption done. Restart the iPod normally: hold Menu+Select until the Apple " +
-			"logo appears, then let go, and keep it connected.")
+		ui.Instruct("Done. Now restart the iPod: hold Menu+Select until the Apple logo appears, " +
+			"then let go. Keep it connected.")
 	}
 	restartErr := dev.RestartFromDFU()
 	dev.Close()
 	st.inDFU = false
 	if restartErr != nil {
-		ui.Info("decryption done; wheelhouse couldn't restart the iPod itself: " + restartErr.Error())
+		ui.Info("Done, but the iPod couldn't be restarted automatically.")
 		manual()
 	} else {
-		ui.Info("decryption done; the iPod restarts into its firmware")
+		ui.Info("Done; the iPod restarts.")
 	}
 	st.dev = newDevice(ui, st.bound)
 	var waitErr error
@@ -690,14 +690,14 @@ func stepReadIPod(st *state) error {
 	switch {
 	case dfu:
 		st.inDFU = true
-		ui.Info("the iPod is already in DFU mode, where its model can't be read")
+		ui.Info("The iPod is already in DFU mode.")
 		return st.assumeFirmware()
 	case !diskMode:
-		ui.Info("no iPod is connected yet")
+		ui.Info("No iPod connected yet.")
 		return st.assumeFirmware()
 	}
 	ui.Instruct(instructRead)
-	ui.Info("iPod connected in disk mode; reading its model...")
+	ui.Info("Reading the iPod's model…")
 	for try := 0; ; try++ {
 		d := newDevice(ui, st.bound)
 		d.StopInDFU = true
@@ -716,12 +716,12 @@ func stepReadIPod(st *state) error {
 			return nil
 		case errors.Is(err, device.ErrInDFU):
 			st.inDFU = true
-			ui.Info("the iPod went into DFU mode before its model was read")
+			ui.Info("The iPod is in DFU mode already.")
 			return st.assumeFirmware()
 		case try == 0 && leftDiskMode(err):
 			// Most likely on its way into DFU: look for it again, in disk
 			// mode or in DFU.
-			ui.Info("the iPod left disk mode while its model was read (" + err.Error() + ")")
+			ui.Info("The iPod disconnected while it was read; looking for it again…")
 			continue
 		case try > 0:
 			return plainTimeout(ui, err, textLostDiskMode)
@@ -769,8 +769,7 @@ func (st *state) alreadyRead() error {
 		return err
 	}
 	st.identified = true
-	st.ui.Info("the model was read before the install began (firmware " + fw + "); it is checked " +
-		"again before anything firmware-specific is flashed")
+	st.ui.Info("Model already read: Apple's firmware " + fw + ".")
 	return nil
 }
 
@@ -784,13 +783,8 @@ func (st *state) assumeFirmware() error {
 	if err := st.useFirmware(fw); err != nil {
 		return err
 	}
-	how := "assuming firmware " + fw
-	if st.requested != "" {
-		how = "firmware " + fw + ", as chosen"
-	}
-	st.ui.Info(how + "; the model is checked when the iPod restarts into Apple's firmware, " +
-		"before anything firmware-specific is flashed. (Connect the iPod normally first to " +
-		"have it read up front.)")
+	st.ui.Info("Using Apple's firmware " + fw + "; the iPod's model is confirmed before the " +
+		"custom firmware is flashed.")
 	return nil
 }
 
@@ -819,7 +813,7 @@ func stepEnterDFU(st *state) error {
 	st.dev = dev
 	st.inDFU = true
 	if via := dev.Via(); via != "" && via != "libusb" {
-		ui.Info("opened through " + via)
+		ui.Info("Using " + via + ".")
 	}
 	ui.Info("iPod in DFU mode")
 	return nil
@@ -851,58 +845,76 @@ func stepExtract(st *state) error {
 	// payload); the user is then asked to re-enter DFU before step 4
 	// so the ONB installer runs against the stock DFU loader.
 	of := st.of // fixed in step 1 (detected, chosen or the default)
-	ui.Info("firmware: " + of)
+
 	ranges, err := st.recipe.donors()
 	if err != nil {
 		return err
 	}
 	if len(ranges) > 0 {
-		ui.Info(fmt.Sprintf("the recipe also uses %d pieces of the %s firmware (lba48), decrypted "+
-			"on the iPod and checked against their pins", len(ranges), ranges[0].Firmware))
+		ui.Info("Also using parts of Apple's firmware " + ranges[0].Firmware + ".")
 	}
 	warned := false
 	in, err := st.dev.DownloadFirmware(of, ranges, func(fraction float64) {
 		if fraction < 1.0 && !warned {
 			// A real on-device decrypt is running (the cache-hit path
 			// never sees this).
-			ui.Info("decrypting the firmware on the iPod: 15-20 min the first time, " +
-				"cached afterwards (and resumable if interrupted)")
+			ui.Info("Preparing Apple's firmware on the iPod: 15–20 minutes, only this once.")
 			warned = true
 		}
 		if warned {
-			ui.Progress("Decrypting", fraction)
+			ui.Progress("Preparing", fraction)
 		}
 	})
 	if err != nil {
 		return err
 	}
 	st.mse, st.osos, st.donor = in.MSE, in.Osos, in.Donor
-	if in.Haxed {
-		// The decrypt left the iPod in haxed DFU, where install.dfu won't
-		// run: have the user bring it back into standard DFU and go on.
-		st.dev.Close()
-		ui.Instruct("Decryption done. Now unplug the iPod, hold Menu+Select about 8 seconds " +
-			"until the screen goes blank, and plug it back into the same USB port.")
-		dev, err := device.WaitDFUReentry(dfuReentryWait, st.bound)
-		if err != nil {
+	if !in.Haxed {
+		ui.Info("firmware loaded from the cache (no on-device decrypt needed)")
+	}
+	// The bootloader installer (step 4) runs only from plain DFU. The
+	// decrypt leaves the iPod in haxed DFU, and so may an earlier run that
+	// stopped after it: have the user bring it back into plain DFU now,
+	// before anything is sent.
+	switch {
+	case in.Haxed:
+		if err := st.reenterDFU("Firmware ready. Unplug the iPod, hold Menu+Select about 8 " +
+			"seconds until the screen goes blank, then plug it back into the same USB port."); err != nil {
 			return err
 		}
-		dev.Log = ui.Info
-		st.dev = dev
-		ui.Info("iPod back in DFU")
-	} else {
-		ui.Info("firmware loaded from the cache (no on-device decrypt needed)")
+	case st.dev.Haxed():
+		ui.Info("The iPod needs a fresh start in DFU mode.")
+		if err := st.reenterDFU("Unplug the iPod, hold Menu+Select about 8 seconds until the " +
+			"screen goes blank, then plug it back into the same USB port."); err != nil {
+			return err
+		}
 	}
 
 	// Build + hash-gate the patched bundle now, before step 4 writes
 	// anything to the device: a bad recipe or input fails here instead
 	// of after the ONB is already patched.
-	ui.Info("assembling the firmware bundle from the recipe (" + st.recipe.String() + ")")
+	ui.Info("Building the custom firmware…")
 	st.bundle, err = st.recipe.build(st.osos, st.mse, st.donor)
 	if err != nil {
 		return err
 	}
-	ui.Info("bundle verified against the recipe's tested hash")
+	ui.Info("Custom firmware built and checked.")
+	return nil
+}
+
+// reenterDFU has the user take the iPod out of haxed DFU and back into
+// plain DFU (instruct), and waits for it on the same USB port.
+func (st *state) reenterDFU(instruct string) error {
+	ui := st.ui
+	st.dev.Close()
+	ui.Instruct(instruct)
+	dev, err := device.WaitDFUReentry(dfuReentryWait, st.bound)
+	if err != nil {
+		return err
+	}
+	dev.Log = ui.Info
+	st.dev = dev
+	ui.Info("iPod back in DFU mode")
 	return nil
 }
 
@@ -912,7 +924,7 @@ func stepInstallONB(st *state) error {
 	if err := recheck(st.bound, device.KindClassic, device.ModeDFU); err != nil {
 		return fmt.Errorf("%w; nothing was written", err)
 	}
-	st.ui.Info("sending the bootloader installer (it patches the iPod's boot flash itself)...")
+	st.ui.Info("Sending the bootloader patch to the iPod…")
 	if err := beginWrite(st.ui); err != nil {
 		return err
 	}
@@ -1201,7 +1213,7 @@ func stepFlashOSOS(st *state) error {
 	// fallback for a caller that skipped it.
 	outMSE := st.bundle
 	if outMSE == nil {
-		st.ui.Info("assembling the firmware bundle from the recipe (" + st.recipe.String() + ")")
+		st.ui.Info("Building the custom firmware…")
 		var err error
 		outMSE, err = st.recipe.build(st.osos, st.mse, st.donor)
 		if err != nil {
@@ -1220,7 +1232,7 @@ func stepFlashOSOS(st *state) error {
 }
 
 func stepFinalReboot(st *state) error {
-	st.ui.Info("finalizing and ejecting (the iPod restarts into the custom firmware)...")
+	st.ui.Info("Finishing; the iPod restarts into the custom firmware…")
 	defer endWrite(st.ui)
 	err := st.dev.Reboot()
 	st.flashed = err == nil
@@ -1232,8 +1244,7 @@ func stepDone(st *state) error {
 		return err
 	}
 	recordPatched(st.ui, st.info, "install", st.of, st.recipe.profile)
-	st.ui.Info("Custom firmware installed. Later changes can use Update, which skips DFU " +
-		"and the bootloader patch.")
+	st.ui.Info("Custom firmware installed. Next time, Update changes it without DFU mode.")
 	return nil
 }
 

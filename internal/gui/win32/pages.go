@@ -949,7 +949,10 @@ func (pr *progress) Abortable(ok bool) {
 }
 
 // Detected implements flow.UI.
-func (pr *progress) Detected(info device.DeviceInfo) { pr.Info("iPod: " + info.String()) }
+func (pr *progress) Detected(info device.DeviceInfo) {
+	diag("detected %s", info.String())
+	pr.Info(flow.DescribeIPod(info))
+}
 
 func (pr *progress) finish(err error) {
 	w, p := pr.w, pr.p

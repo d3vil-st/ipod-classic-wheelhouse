@@ -56,7 +56,7 @@ func (d *Device) WaitDiskMode() error {
 	for {
 		p, known, path, err := find()
 		if err == nil {
-			d.log("iPod in disk mode; waiting %ds for it to settle...", DiskModeSettleSeconds)
+			d.log("Waiting %d seconds for the iPod to be ready…", DiskModeSettleSeconds)
 			if err := d.settle(DiskModeSettleSeconds*time.Second, b, p, known); err != nil {
 				return err
 			}

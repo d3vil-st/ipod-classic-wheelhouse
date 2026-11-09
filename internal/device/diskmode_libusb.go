@@ -81,10 +81,9 @@ func (d *Device) WaitDiskMode() error {
 			wait := settle
 			if ok {
 				wait = settle - age
-				d.log("iPod on USB for %.0fs; waiting %.0fs more before writing (it needs %ds after it connects)",
-					age.Seconds(), wait.Seconds(), DiskModeSettleSeconds)
+				d.log("Waiting %.0f seconds for the iPod to be ready…", wait.Seconds())
 			} else {
-				d.log("iPod in disk mode; waiting %.0fs for it to settle...", wait.Seconds())
+				d.log("Waiting %.0f seconds for the iPod to be ready…", wait.Seconds())
 				settled = true
 			}
 			if err := d.settle(wait, b, p, known); err != nil {

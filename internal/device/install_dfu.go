@@ -52,6 +52,17 @@ func InstallDFUBytes() []byte {
 // (a one-shot DFU RAM payload) and lets it run. The payload identifies
 // the firmware on-device and patches the ONB in place on NOR — wheelhouse
 // only sends it.
+// Haxed reports whether the iPod is in haxed DFU: the mode the decryption
+// exploit leaves it in (string descriptor 2 reads ProductStringHaxed),
+// where the bootloader installer doesn't run.
+func (d *Device) Haxed() bool {
+	if d == nil || d.dev == nil {
+		return false
+	}
+	s, err := GetStringDescriptor(d.dev, 2)
+	return err == nil && s == ProductStringHaxed
+}
+
 func (d *Device) SendInstallDFU() error {
 	if d == nil || d.dev == nil {
 		return errors.New("device.SendInstallDFU: device closed")

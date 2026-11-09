@@ -102,7 +102,7 @@ func TestRestoreVideoWrites(t *testing.T) {
 		!strings.HasSuffix(b[1], "000A2700TEST_x-last.bin") {
 		t.Fatalf("backups: %v", b)
 	}
-	if !strings.Contains(out.String(), "not Apple's 1.3") || !strings.Contains(out.String(), "dd if=") {
+	if !strings.Contains(out.String(), "not Apple's 1.3") || !strings.Contains(out.String(), "backed up in") {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }
