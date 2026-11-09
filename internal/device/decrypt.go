@@ -130,6 +130,11 @@ func decryptTrigger(ct ControlTransferer, ct40 []byte) ([]byte, error) {
 		return nil, fmt.Errorf("decryptTrigger: block must be 0x40 bytes, got %d", len(ct40))
 	}
 	safe := os.Getenv("WHEELHOUSE_DECRYPT_SAFE") == "1"
+	// An iPod whose bulk reads failed (ErrBulkUnreadable) is left mid-
+	// upload after each call: a DFUClean before every block saves it a
+	// failed DNLOAD and a retry each time (measured: 32 ms a block, no
+	// retries, against 33 ms with one retry each).
+	cleanFirst := safe || bulkUnreadable.Load()
 	// Shorter retry sleep on the fast path — if retries are needed
 	// ~5% of the time, 100ms × hundreds of retries adds minutes. 25ms
 	// is still enough for a transient state-machine hiccup to settle.
@@ -139,8 +144,14 @@ func decryptTrigger(ct ControlTransferer, ct40 []byte) ([]byte, error) {
 	}
 	var last error
 	for i := 0; i < 10; i++ {
-		if safe {
-			if err := DFUClean(ct); err != nil {
+		// A retry first brings the device back to idle: the failed request
+		// may have left it stalled (dfuERROR) or mid-upload.
+		if cleanFirst || i > 0 {
+			settle := DFUClean
+			if i > 0 {
+				settle = dfuSettle
+			}
+			if err := settle(ct); err != nil {
 				last = err
 				var ce *ControlTransferError
 				if !errors.As(err, &ce) && !isCleanErr(err) {

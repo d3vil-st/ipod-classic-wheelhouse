@@ -12,9 +12,9 @@ import (
 )
 
 // WaitDiskMode waits (~60s) for the iPod's disk to appear in Windows, gives
-// it DiskModeSettleSeconds (OSOS needs them before it takes updater
-// commands; Windows doesn't say how long it has been attached, so the full
-// time), and opens it for SCSI pass-through. A DFU handle still held is
+// it the settle time (OSOS needs it before it takes updater commands),
+// less how long it has been attached already (connectedFor), and opens it
+// for SCSI pass-through. A DFU handle still held is
 // released first. Needs administrator rights (ErrNeedAdmin).
 //
 // It opens only the bound iPod (d.Bound): more than one iPod connected (on
@@ -56,9 +56,17 @@ func (d *Device) WaitDiskMode() error {
 	for {
 		p, known, path, err := find()
 		if err == nil {
-			d.log("Waiting %d seconds for the iPod to be ready…", DiskModeSettleSeconds)
-			if err := d.settle(DiskModeSettleSeconds*time.Second, b, p, known); err != nil {
-				return err
+			// Only what is left of the settle time since the iPod arrived
+			// (Windows' record of it); the full time where it doesn't say.
+			wait := diskModeSettle()
+			if age, ok := connectedFor(USBVendorID, USBMSProductID); ok {
+				wait = max(wait-age, 0)
+			}
+			if wait > 0 {
+				d.log("Waiting %.0f seconds for the iPod to be ready…", wait.Seconds())
+				if err := d.settle(wait, b, p, known); err != nil {
+					return err
+				}
 			}
 			deadline = time.Now().Add(5 * time.Second) // it is there: look again, briefly
 			p, known, again, err := find()

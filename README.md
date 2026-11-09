@@ -18,9 +18,11 @@ The user puts the device into DFU once; WheelHouse does the rest:
 2. **DFU** — user holds Menu+Select about 8 seconds, until the screen goes
    blank.
 3. **Extract & decrypt** — enter recovery via the DFU `haxdfu` payload,
-   read the device's own NOR, download Apple's firmware, decrypt the OSOS
-   on the device. Nothing Apple ships with the binary; it is all
-   reconstructed from *your* device.
+   download Apple's firmware, decrypt the OSOS with the device's own AES
+   engine (about 5 minutes, once; then cached), and put the iPod back into
+   Apple's plain DFU in its memory, so step 4 follows without the user.
+   Nothing Apple ships with the binary; it is all reconstructed from
+   *your* device.
 4. **Install ONB** — patch the NOR bootloader in place so it will boot a
    plaintext OSOS (the stock encrypted boot still works).
 5. **Reboot** into the original OSOS; the model is checked again.
@@ -72,7 +74,7 @@ boot ROM gives no such serial).
 Each run is bound to the iPod it starts with: its serial, and the USB port
 it was last seen on (an install that starts in DFU learns the serial at its
 first disk-mode stage). At every reconnect (entering DFU, standard DFU
-again after the decrypt, the restart into Apple's firmware, disk mode, the
+again after the decrypt where it has to be entered by hand, the restart into Apple's firmware, disk mode, the
 restart after the flash that "Check that it started" waits for, the 5.5G's
 eject and return), and once more right before each write (the bootloader
 patch, the flash, the 5.5G's sectors), WheelHouse checks that the iPod is
@@ -254,6 +256,11 @@ git commit -m "bluewheel v0.2.0"
 ```
 
 Then tag WheelHouse as usual; its CI builds the recipes at that release.
+
+A release's notes on GitHub are its tag's message (`git tag -a vX.Y.Z`):
+the first line is the release's title, the rest its text, written for
+the people who install it. `release.yml` adds which file is for what and
+GitHub's compare link.
 
 Users combine features: Bluetooth (or Bluetooth with the phone companion),
 FLAC, Album Year, Clicker, the 24-hour clock (2.0.4), the resampler lock,

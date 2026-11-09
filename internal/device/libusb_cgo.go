@@ -205,6 +205,18 @@ func (d *USBDevice) Serial() string {
 	return stringDescriptor(d.handle, desc.iSerialNumber)
 }
 
+// ids is the open device's vendor and product ID.
+func (d *USBDevice) ids() (vid, pid uint16, ok bool) {
+	if d == nil || d.handle == nil {
+		return 0, 0, false
+	}
+	var desc C.struct_libusb_device_descriptor
+	if C.libusb_get_device_descriptor(C.libusb_get_device(d.handle), &desc) != 0 {
+		return 0, 0, false
+	}
+	return uint16(desc.idVendor), uint16(desc.idProduct), true
+}
+
 // Port is the open device's USB port path (ListIPods); "" if unknown.
 func (d *USBDevice) Port() string {
 	if d == nil || d.handle == nil {

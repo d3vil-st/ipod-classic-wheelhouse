@@ -75,7 +75,7 @@ func (d *Device) WaitDiskMode() error {
 		// updater commands (bluewheel/flash.py SETTLE_SECONDS). Wait only
 		// for what is left of that; close + wait + look again (and check
 		// again), as the iPod may re-enumerate meanwhile.
-		settle := DiskModeSettleSeconds * time.Second
+		settle := diskModeSettle()
 		if age, ok := dev.EnumeratedAgo(); (ok && age < settle) || (!ok && !settled) {
 			dev.Close()
 			wait := settle

@@ -123,10 +123,51 @@ jobs:
           [ -f "out/wheelhouse_${TAG#v}_amd64.snap" ] || { echo "::error::the snap isn't wheelhouse_${TAG#v}_amd64.snap"; exit 1; }
           ls -l out
 
+      # The notes are the annotated tag's message: its first line is the
+      # release's title, the rest (without Co-Authored-By trailers) its
+      # text, then which file is for what. GitHub's generated part (the
+      # compare link) follows.
+      - name: Write the release notes from the tag's message
+        if: steps.check.outputs.skip != 'true'
+        id: notes
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ref=$(gh api "repos/${REPO}/git/ref/tags/${TAG}")
+          msg=""
+          if [ "$(jq -r .object.type <<<"$ref")" = tag ]; then
+            msg=$(gh api "repos/${REPO}/git/tags/$(jq -r .object.sha <<<"$ref")" --jq .message)
+          fi
+          title=$(printf '%s\n' "$msg" | sed -n 1p)
+          [ -n "$title" ] || title="WheelHouse ${TAG#v}"
+          echo "name=${title}" >> "$GITHUB_OUTPUT"
+          {
+            # The text: after the title, without trailers and the blank
+            # lines around it.
+            printf '%s\n' "$msg" | sed 1d | grep -v -i '^co-authored-by:' |
+              sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}'
+            cat <<EOF
+
+          ### Which file?
+
+          | | |
+          |---|---|
+          | Windows | \`wheelhouse-${TAG}-windows-x64.exe\`, the app (asks for administrator rights); \`wheelhouse-cli-${TAG}-windows-x64.exe\`, the command line |
+          | macOS | \`wheelhouse-${TAG}-macos-*.dmg\` |
+          | Linux | \`wheelhouse-${TAG}-x86_64.flatpak\` (\`flatpak install --user\` it), the snap (\`sudo snap install --dangerous\` it), or \`wheelhouse-${TAG}-linux-x86_64.tar.gz\`: the app and the command line, for a system with GTK 4 and libadwaita |
+
+          \`SHA256SUMS\` has every file's SHA-256.
+          EOF
+          } | sed 's/^          //' > notes.md
+          cat notes.md
+
       - name: Release
         if: steps.check.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.check.outputs.tag }}
+          name: ${{ steps.notes.outputs.name }}
+          body_path: notes.md
           generate_release_notes: true
           files: out/*

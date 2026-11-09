@@ -127,15 +127,14 @@ var demoBackend = backend{
 				pause(3 * time.Second)
 				ui.Info("iPod in DFU mode")
 			case 2:
-				ui.Info("decrypting the firmware on the iPod: 15-20 min the first time, cached afterwards")
+				ui.Info("Preparing Apple's firmware on the iPod: about 5 minutes, only this once.")
 				for f := 0.0; f <= 1; f += 0.04 {
 					ui.Progress("Decrypting", f)
 					pause(120 * time.Millisecond)
 				}
-				ui.Instruct("Decryption done. Now unplug the iPod, hold Menu+Select about 8 seconds " +
-					"until the screen goes blank, and plug it back in.")
-				pause(3 * time.Second)
-				ui.Info("bundle verified against the recipe's tested hash (" + profile + ")")
+				ui.Info("Building the custom firmware… (" + profile + ")")
+				pause(time.Second)
+				ui.Info("Custom firmware built and checked.")
 			case 4:
 				ui.Instruct("The iPod restarts into its own firmware; reconnect the cable if it asks.")
 				pause(2 * time.Second)

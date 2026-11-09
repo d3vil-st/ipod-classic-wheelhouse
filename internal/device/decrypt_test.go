@@ -4,7 +4,9 @@ package device
 
 import (
 	"bytes"
+	"errors"
 	"testing"
+	"time"
 )
 
 // decryptCallScript is 5 script steps per CallPayload on the fast path:
@@ -113,5 +115,41 @@ func TestDecryptBlockRangeIsRandomAccess(t *testing.T) {
 	}
 	if err := DecryptBlockRange(fake, ciphertext, &buf, 3, 5, nil); err == nil {
 		t.Fatal("range past the end accepted")
+	}
+}
+
+// slot0Only answers every DFU_UPLOAD with slot 0, as the iPod classic 2009
+// did; everything else succeeds.
+type slot0Only struct{ uploads int }
+
+func (s *slot0Only) Control(bm, br uint8, wValue, wIndex uint16, data []byte, _ time.Duration) (int, error) {
+	switch {
+	case bm == bmRequestClassIn && br == DFUGetState:
+		data[0] = DFUStateIdle
+	case bm == bmRequestClassIn && br == DFUUpload:
+		s.uploads++
+		for i := range data {
+			data[i] = 0xAA // the same bytes whatever wValue says
+		}
+	case bm == SetupPacket[0] && br == SetupPacket[1]:
+		for i := range data {
+			data[i] = 0xAA // slot 0
+		}
+	}
+	return len(data), nil
+}
+
+// TestBulkUnreadable: an iPod whose uploads ignore the block number stops
+// the bulk decrypt with ErrBulkUnreadable before anything of it is
+// written, and later decrypts in this process don't try bulk again.
+func TestBulkUnreadable(t *testing.T) {
+	t.Cleanup(func() { bulkUnreadable.Store(false) })
+	var out bytes.Buffer
+	err := DecryptBytesResumeBulk(&slot0Only{}, make([]byte, 0x30*BulkN*2), &out, 0, nil)
+	if !errors.Is(err, ErrBulkUnreadable) || out.Len() != 0 {
+		t.Fatalf("err %v, wrote %d bytes", err, out.Len())
+	}
+	if bulkEnabled() {
+		t.Fatal("bulk still enabled")
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
@@ -713,7 +714,33 @@ func decryptOsos(ct ControlTransferer, in *firmwareInputs, progress func(float64
 		return nil, fmt.Errorf("device: decrypt osos: open .part: %w", err)
 	}
 	var decErr error
-	if bulkEnabled() {
+	// The fast way first (decrypt_cursor.go); where this iPod's boot ROM
+	// isn't the one it was written for, or its read-back disagrees, the
+	// older ways go on from where the file ends.
+	cursorDone := false
+	if cursorEnabled() {
+		if err := installCursor(ct); err == nil {
+			decErr = decryptCursor(ct, body, pf, startBlock*0x30, progress)
+			if rerr := removeCursor(ct); rerr != nil && decErr == nil {
+				decErr = fmt.Errorf("taking the read-back out: %w", rerr)
+			}
+			cursorDone = !errors.Is(decErr, ErrCursorUnsupported)
+		}
+		if !cursorDone {
+			decErr = nil
+			info, err := pf.Stat()
+			if err != nil {
+				return nil, err
+			}
+			startBlock = int(info.Size() / 0x30)
+			if err := pf.Truncate(int64(startBlock) * 0x30); err != nil {
+				return nil, fmt.Errorf("device: decrypt osos: truncate .part: %w", err)
+			}
+		}
+	}
+	if cursorDone {
+		// decErr is the cursor decrypt's
+	} else if bulkEnabled() {
 		// Resume alignment for bulk: round partial size down to a whole
 		// bulk group (BulkN chunks = BulkN × 0x30 bytes) so slot 0 of
 		// each CallPayload still corresponds to a well-chained chunk boundary.
@@ -733,6 +760,17 @@ func decryptOsos(ct ControlTransferer, in *firmwareInputs, progress func(float64
 			}
 		}
 		decErr = DecryptBytesResumeBulk(ct, body, pf, bulkStart, progress)
+		if errors.Is(decErr, ErrBulkUnreadable) {
+			// This iPod can't be read in bulk: go on one block at a time
+			// from where the file ends (nothing of the failed group was
+			// written).
+			var at int64
+			if info, err := pf.Stat(); err == nil {
+				at = info.Size() / 0x30
+			}
+			_ = dfuSettle(ct) // out of the bulk reads' upload state
+			decErr = DecryptBytesResume(ct, body, pf, int(at), progress)
+		}
 	} else {
 		decErr = DecryptBytesResume(ct, body, pf, startBlock, progress)
 	}
@@ -765,9 +803,18 @@ func decryptOsos(ct ControlTransferer, in *firmwareInputs, progress func(float64
 
 // DiskModeSettleSeconds is how long OSOS needs on the USB bus before
 // it takes 0xC6 updater commands — bluewheel's observation: commands
-// sent earlier fail and appear to reset the iPod. Mirrors
-// bluewheel/flash.py:SETTLE_SECONDS.
-const DiskModeSettleSeconds = 20
+// sent earlier fail and appear to reset the iPod. 20 s was its first
+// estimate; an iPod classic flashed fine after 5 (2026-11-09). Mirrors
+// bluewheel/flash.py:SETTLE_SECONDS. diskModeSettle is what the waits use:
+// $WHEELHOUSE_DISK_SETTLE (seconds) overrides it.
+const DiskModeSettleSeconds = 5
+
+func diskModeSettle() time.Duration {
+	if v, err := strconv.Atoi(os.Getenv("WHEELHOUSE_DISK_SETTLE")); err == nil && v >= 0 && v <= 120 {
+		return time.Duration(v) * time.Second
+	}
+	return DiskModeSettleSeconds * time.Second
+}
 
 // FlashBundle writes a firmware bundle over Apple's 0xC6 USBMS updater
 // (UpdateStart → 32 KiB chunks → UpdateEnd), printing progress to

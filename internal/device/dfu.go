@@ -124,6 +124,15 @@ func DFURecvChunk(ct ControlTransferer, length int, blockno uint16, timeout time
 	return buf[:n], nil
 }
 
+// dfuSettle brings the device back to dfuIDLE from wherever a previous
+// sequence left it: DFU_ABORT (out of dfuUPLOAD_IDLE, where the bulk
+// decrypt's reads leave it), then DFUClean (out of dfuERROR, where a
+// stalled request leaves it).
+func dfuSettle(ct ControlTransferer) error {
+	_, _ = ct.Control(bmRequestClassOut, DFUAbort, 0, 0, nil, DefaultTimeout)
+	return DFUClean(ct)
+}
+
 // DFUClean clears the error and asserts the device is in the idle state.
 // wInd3x/pkg/dfu does the same two-step before every CallPayload.
 func DFUClean(ct ControlTransferer) error {

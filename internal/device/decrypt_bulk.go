@@ -3,9 +3,12 @@
 package device
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,18 +41,32 @@ func init() {
 	}
 }
 
+// ErrBulkUnreadable: the iPod answered every DFU_UPLOAD with slot 0, whatever
+// its block number, so slots 1..7 of a bulk call can't be read back. Seen on
+// an iPod classic 2009 (2.0.4): only every 8th block came out right. The
+// caller goes on one block at a time (DecryptBlockRange); nothing of the
+// group that showed it was written.
+var ErrBulkUnreadable = errors.New("this iPod returns only the first slot of a bulk decrypt")
+
+// bulkUnreadable: an iPod showed ErrBulkUnreadable in this process; later
+// decrypts go one block at a time from the start.
+var bulkUnreadable atomic.Bool
+
 // Bulk decrypt tuning.
 const (
-	BulkN        = 8           // ciphertext slots per CallPayload call
-	bulkSlotSize = 0x40        // bytes per slot
+	BulkN        = 8    // ciphertext slots per CallPayload call
+	bulkSlotSize = 0x40 // bytes per slot
 	bulkDataLen  = BulkN * bulkSlotSize
-	bulkPlainPer = 0x30        // yielded plaintext per slot
+	bulkPlainPer = 0x30 // yielded plaintext per slot
 )
 
 // bulkEnabled is true unless WHEELHOUSE_DECRYPT_SAFE=1 or
 // WHEELHOUSE_DECRYPT_BULK=0. Set WHEELHOUSE_DECRYPT_BULK=0 to force the
 // one-block path explicitly.
 func bulkEnabled() bool {
+	if bulkUnreadable.Load() {
+		return false
+	}
 	if os.Getenv("WHEELHOUSE_DECRYPT_SAFE") == "1" {
 		return false
 	}
@@ -147,6 +164,13 @@ func DecryptBytesResumeBulk(ct ControlTransferer, ciphertext []byte,
 		if len(res) < bulkDataLen {
 			return fmt.Errorf("bulk decrypt chunk %d: short response (%d < %d)",
 				chunk, len(res), bulkDataLen)
+		}
+		// Each slot decrypts a different block, so two equal slots mean the
+		// iPod handed back slot 0 for slot 1: its uploads ignore the block
+		// number.
+		if count > 1 && bytes.Equal(res[:bulkSlotSize], res[bulkSlotSize:2*bulkSlotSize]) {
+			bulkUnreadable.Store(true)
+			return fmt.Errorf("bulk decrypt chunk %d: %w", chunk, ErrBulkUnreadable)
 		}
 
 		// Extract count × 0x30 plaintext from count × 0x40 result.

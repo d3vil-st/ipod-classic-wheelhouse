@@ -525,7 +525,7 @@ func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device
 	warned := false
 	in, err := dev.DownloadFirmware(fw, ranges, func(fraction float64) {
 		if fraction < 1 && !warned {
-			ui.Info("Preparing Apple's firmware on the iPod: 15–20 minutes, only this once.")
+			ui.Info("Preparing Apple's firmware on the iPod: about 5 minutes, only this once.")
 			warned = true
 		}
 		if warned {
@@ -858,7 +858,7 @@ func stepExtract(st *state) error {
 		if fraction < 1.0 && !warned {
 			// A real on-device decrypt is running (the cache-hit path
 			// never sees this).
-			ui.Info("Preparing Apple's firmware on the iPod: 15–20 minutes, only this once.")
+			ui.Info("Preparing Apple's firmware on the iPod: about 5 minutes, only this once.")
 			warned = true
 		}
 		if warned {
@@ -874,19 +874,16 @@ func stepExtract(st *state) error {
 	}
 	// The bootloader installer (step 4) runs only from plain DFU. The
 	// decrypt leaves the iPod in haxed DFU, and so may an earlier run that
-	// stopped after it: have the user bring it back into plain DFU now,
-	// before anything is sent.
-	switch {
-	case in.Haxed:
-		if err := st.reenterDFU("Firmware ready. Unplug the iPod, hold Menu+Select about 8 " +
-			"seconds until the screen goes blank, then plug it back into the same USB port."); err != nil {
-			return err
-		}
-	case st.dev.Haxed():
-		ui.Info("The iPod needs a fresh start in DFU mode.")
-		if err := st.reenterDFU("Unplug the iPod, hold Menu+Select about 8 seconds until the " +
-			"screen goes blank, then plug it back into the same USB port."); err != nil {
-			return err
+	// stopped after it: put it back into plain DFU now, before anything is
+	// sent -- in its memory (RestorePlainDFU), or, where that doesn't work,
+	// by the user.
+	if in.Haxed || st.dev.Haxed() {
+		if err := st.dev.RestorePlainDFU(); err != nil {
+			ui.Info("The iPod needs a fresh start in DFU mode.")
+			if err := st.reenterDFU("Unplug the iPod, hold Menu+Select about 8 seconds until the " +
+				"screen goes blank, then plug it back into the same USB port."); err != nil {
+				return err
+			}
 		}
 	}
 
