@@ -31,7 +31,10 @@ Commands:
   install    Run the full guided install flow (headless).
   restore    Flash the user's stock Apple firmware back: over disk mode, or,
              for an iPod that only reaches DFU mode, from DFU through Apple's
-             recovery mode, as iTunes does. The music stays either way.
+             recovery mode, as iTunes does. The music stays either way,
+             unless the firmware partition is too small for the firmware (a
+             new or wiped disk): then it is re-created, as iTunes does, and
+             the music partition with it.
              Safety net before/after an install attempt.
   update     Flash custom firmware on an iPod that already has the patched
              bootloader (an earlier install): no bootloader patch, and no

@@ -742,7 +742,9 @@ func (w *window) confirmUpdatePage(fw, profile, summary string, freebooted bool)
 func (w *window) confirmRestorePage() *page {
 	return w.confirmPage("Restore", "Restore Apple's firmware?",
 		"WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. "+
-			"Only the firmware is written: the music and other files on the iPod stay. "+
+			"Only the firmware is written: the music and other files on the iPod stay, "+
+			"unless its firmware partition is too small for Apple's firmware (a new or wiped "+
+			"disk): then it is re-created first, as iTunes does, and the music partition with it. "+
 			"Connect the iPod normally; one that only shows a blank screen (DFU mode) can be "+
 			"connected as it is, and is restored from DFU through Apple's recovery mode, as "+
 			"iTunes does (through Apple's driver, which iTunes installs). "+

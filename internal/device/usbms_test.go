@@ -210,14 +210,19 @@ func TestUpdateFirmwareBundleReportsProgress(t *testing.T) {
 }
 
 func TestFinalizeAndResetSequence(t *testing.T) {
-	fake := &fakeBulk{t: t, inReply: [][]byte{mkCSW(1, 0), mkCSW(2, 0), mkCSW(3, 0)}}
+	syncSettle = 0
+	fake := &fakeBulk{t: t, inReply: [][]byte{mkCSW(1, 0), mkCSW(2, 0), mkCSW(3, 0), mkCSW(4, 0)}}
 	m := &MassStorage{Dev: fake, EpIn: 0x81, EpOut: 0x01}
 	if err := m.FinalizeAndReset(); err != nil {
 		t.Fatalf("FinalizeAndReset: %v", err)
 	}
-	if n := len(fake.outs); n != 3 {
-		t.Fatalf("got %d OUT transfers; want 3 (Finalize + PreventAllow + Start/Stop)", n)
+	if n := len(fake.outs); n != 4 {
+		t.Fatalf("got %d OUT transfers; want 4 (SyncCache + Finalize + PreventAllow + Start/Stop)", n)
 	}
+	if fake.outs[0][15] != 0x35 {
+		t.Errorf("SYNCHRONIZE CACHE CDB[0] = %#x; want 0x35", fake.outs[0][15])
+	}
+	fake.outs = fake.outs[1:]
 	if fake.outs[0][15] != 0xC6 || fake.outs[0][16] != UpdateFinalize {
 		t.Errorf("Finalize CDB = %x; want c6 31", fake.outs[0][15:17])
 	}

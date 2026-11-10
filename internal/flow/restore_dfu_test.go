@@ -101,7 +101,7 @@ func fakeDFURestore(t *testing.T, f *dfuFakes) {
 	withRecords(t)
 	saved := []any{dfuWaitDFU, dfuWaitWTF, dfuSendLoader, dfuSendFirmware, dfuWaitDisk, dfuIdentify,
 		dfuFlash, dfuReboot, loadRecovery, loadStockMSE, listIPods, present, readIPodInfo,
-		sysInfoFromDisk, dfuStillDFUWait, restoreStartWait}
+		sysInfoFromDisk, dfuStillDFUWait, restoreStartWait, dfuEnsureFwPart}
 	t.Cleanup(func() {
 		dfuWaitDFU = saved[0].(func(time.Duration, *device.Binding) (*device.Device, error))
 		dfuWaitWTF = saved[1].(func(time.Duration, *device.Binding) (*device.Device, uint16, error))
@@ -118,6 +118,7 @@ func fakeDFURestore(t *testing.T, f *dfuFakes) {
 		readIPodInfo = saved[12].(func() (device.DeviceInfo, []byte, error))
 		sysInfoFromDisk = saved[13].(bool)
 		dfuStillDFUWait = saved[14].(time.Duration)
+		dfuEnsureFwPart = saved[16].(func(*device.Device, int) (uint32, uint32, error))
 		restoreStartWait = saved[15].(time.Duration)
 	})
 	t.Setenv("WHEELHOUSE_IPSW_CACHE", t.TempDir())
@@ -194,6 +195,9 @@ func fakeDFURestore(t *testing.T, f *dfuFakes) {
 			return device.DeviceInfo{}, errors.New("VPD page 0xc0: no SysInfo")
 		}
 		return f.info, d.Bound.CheckInfo(f.info)
+	}
+	dfuEnsureFwPart = func(_ *device.Device, n int) (uint32, uint32, error) {
+		return device.DefaultFirmwarePartitionKiB, device.DefaultFirmwarePartitionKiB, nil
 	}
 	dfuFlash = func(_ *device.Device, mse []byte, progress func(int)) error {
 		f.did("flash")

@@ -133,10 +133,26 @@ wheelhouse restore          # disk mode or DFU, whichever the iPod is in
 wheelhouse restore --dfu    # through DFU even if it is in disk mode
 ```
 
-Either way **only the firmware is written: the music and other files stay.**
-iTunes' and Finder's restore also re-create the firmware partition and
-reformat the disk, which erases them; WheelHouse doesn't. (So an iPod with
-a blank or unpartitioned disk isn't made usable this way.)
+Either way **only the firmware is written: the music and other files stay**,
+as long as the iPod's firmware partition is big enough for Apple's firmware.
+iTunes' and Finder's restore re-create the firmware partition and reformat
+the disk every time, which erases them; WheelHouse does it only when it has
+to:
+
+- Before flashing (restore, install and update alike) it asks the iPod for
+  the firmware partition's size. If the firmware doesn't fit, it re-creates
+  the partition at 192 MiB, as iTunes does, and says so. That moves the
+  music partition behind it, so what was on it is gone: format it in disk
+  mode afterwards if the iPod doesn't set it up itself.
+- That is the case on a new or wiped disk (an iFlash card, for one): the
+  iPod gives a disk without a firmware partition a 64 MiB one by itself,
+  and Apple's 2.0.4 firmware is 89.3 MiB. Flashed into it, the firmware's
+  tail ran into the music partition and the iPod stayed in disk mode.
+- The iPod's hidden partition map is written for the disk as it is then.
+  After changing the cards in a multi-card adapter (iFlash Dual, Quad) the
+  map no longer fits the disk and the iPod stays in disk mode: zero the
+  start of the cards (the first 256 MiB) and restore. WheelHouse can't see
+  the hidden map from disk mode, only the firmware partition's size.
 
 Apple's recovery images are not in WheelHouse: they are downloaded from
 Apple (iTunes' recovery bundles, `x12230000_Recovery.ipsw` and the model's

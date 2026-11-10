@@ -22,9 +22,12 @@ import (
 //     loader and recovery firmware, then the same flash (restoreFromDFU).
 //     opts.FromDFU takes this path for an iPod in disk mode too.
 //
-// Neither path touches the data partition (the music): only the firmware
-// is written, and Apple's bootloader updater in it restores the boot flash
-// on the next start.
+// Neither path touches the data partition (the music) while the firmware
+// partition holds the MSE: only the firmware is written, and Apple's
+// bootloader updater in it restores the boot flash on the next start. A
+// firmware partition too small for it (a new or wiped disk gets 64 MiB
+// from OSOS) is re-created first, which re-creates the data partition too
+// (ensureFirmwarePartition).
 //
 // Pins (embedded, or opts.PinsFile / $WHEELHOUSE_FIRMWARE_JSON, and the
 // recovery images' in internal/device/wtf.go) gate every byte before the
@@ -266,6 +269,9 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 		return err
 	}
 	defer endWrite(ui) // the flash and the restart that finishes it
+	if err := ensureFirmwarePartition(ui, d, len(mse)); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
 	err = dfuFlash(d, mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
 	if err != nil {
 		return err

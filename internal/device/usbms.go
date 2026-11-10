@@ -32,6 +32,9 @@ const (
 	UpdateEnd      uint8 = 0x92
 	UpdateFinalize uint8 = 0x31
 
+	CreateFirmwarePartition  uint8 = 0x94 // bytes 2-5: size in KiB, big-endian
+	GetFirmwarePartitionSize uint8 = 0x95 // 4 bytes in: size in KiB, little-endian
+
 	flashSector    = 4096
 	flashChunk     = 8 * flashSector // same chunk size wInd3x uses
 	flashDefaultTO = 10_000 * time.Millisecond
@@ -228,9 +231,99 @@ func FlashFirmware(s SCSI, bundle []byte, progress func(percent int)) error {
 	return nil
 }
 
-// FinalizeReset tells the updater we're done, then ejects — the
-// eject makes the iPod reboot into the new firmware.
+// syncSettle is the pause between SYNCHRONIZE CACHE and the finalize /
+// eject (bluewheel flash.py's 2 s); tests set it to 0.
+var syncSettle = 2 * time.Second
+
+// DefaultFirmwarePartitionKiB is the firmware partition size
+// EnsureFirmwarePartition creates: 192 MiB, the size of a layout seen
+// working on an iFlash card, room above the ~90 MiB 2.0.4 bundles. When
+// OSOS opens a disk with no firmware partition it makes a 64 MiB one by
+// itself (StorageDev_Open → RawMap_CreateDefault(63, 0x4000 blocks)),
+// which Apple's 2.0.4 bundle (89.3 MiB) overruns.
+const DefaultFirmwarePartitionKiB = 196608
+
+// ErrFirmwarePartitionUnknown: the iPod didn't answer 0xC6 0x95, so the
+// firmware partition's size is unknown. Nothing was written.
+var ErrFirmwarePartitionUnknown = errors.New("the firmware partition size could not be read")
+
+// FirmwarePartitionSize asks the updater for the firmware partition's
+// size in KiB (0xC6 0x95, Scsi_GetFirmwarePartitionSize).
+func FirmwarePartitionSize(s SCSI) (uint32, error) {
+	cdb := make([]byte, 16)
+	cdb[0], cdb[1] = 0xC6, GetFirmwarePartitionSize
+	in, err := s.Command(cdb, nil, 4, flashDefaultTO)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrFirmwarePartitionUnknown, err)
+	}
+	if len(in) != 4 {
+		return 0, fmt.Errorf("%w: %d bytes, want 4", ErrFirmwarePartitionUnknown, len(in))
+	}
+	return binary.LittleEndian.Uint32(in), nil
+}
+
+// firmwarePartitionNeedKiB is the room a bundle takes: the updater
+// writes it from the partition's start in whole 4 KiB blocks.
+func firmwarePartitionNeedKiB(bundleLen int) uint32 {
+	return uint32((bundleLen+flashSector-1)/flashSector) * (flashSector / 1024)
+}
+
+// EnsureFirmwarePartition makes sure a bundle of bundleLen bytes fits the
+// firmware partition before it is flashed. The updater writes the bundle
+// from the partition's first block on without checking its end, so a
+// bundle bigger than the partition runs into the data partition after it
+// and the bootloader can't load the images past the end.
+//
+// If the partition is smaller than the bundle (or reads as 0 / absurdly
+// large), it is re-created with 0xC6 0x94 at DefaultFirmwarePartitionKiB
+// (or the bundle's size, if bigger): the iPod rewrites its partition map
+// for the disk as it is now and moves the data partition behind the new
+// firmware partition, so whatever was on the data partition is gone.
+// A partition that is big enough is left alone.
+//
+// It returns the size before and after, in KiB (equal when nothing was
+// done). An error wrapping ErrFirmwarePartitionUnknown means nothing was
+// written; any other error means the re-creation was sent and failed.
+func EnsureFirmwarePartition(s SCSI, bundleLen int) (before, after uint32, err error) {
+	before, err = FirmwarePartitionSize(s)
+	if err != nil {
+		return 0, 0, err
+	}
+	need := firmwarePartitionNeedKiB(bundleLen)
+	if before >= need && before < 4<<20 {
+		return before, before, nil
+	}
+	size := uint32(DefaultFirmwarePartitionKiB)
+	if need > size {
+		size = need
+	}
+	fields := []byte{byte(size >> 24), byte(size >> 16), byte(size >> 8), byte(size)}
+	if _, err := ipodCommand(s, CreateFirmwarePartition, fields, nil, 2*time.Minute); err != nil {
+		return before, 0, fmt.Errorf("CreateFirmwarePartition (%d KiB): %w", size, err)
+	}
+	after, err = FirmwarePartitionSize(s)
+	if err != nil {
+		return before, 0, fmt.Errorf("after CreateFirmwarePartition (%d KiB): %v", size, err)
+	}
+	if after < need {
+		return before, after, fmt.Errorf("the firmware partition is %d KiB after re-creating it at "+
+			"%d KiB; the firmware needs %d KiB", after, size, need)
+	}
+	return before, after, nil
+}
+
+// FinalizeReset flushes the iPod's drive, tells the updater we're done,
+// then ejects — the eject makes the iPod reboot into the new firmware.
+//
+// The flush is SYNCHRONIZE CACHE (10): OSOS runs the disk object's flush
+// for it (Scsi_SynchronizeCache10, CDB ignored). The eject's own exit
+// path doesn't flush before the reboot on every layout: bluewheel saw
+// flashes that reported success and didn't take until flash.py sent it
+// (2026-11-04). A failed flush is not fatal: the finalize and the eject
+// still run, as they did before the flush was added.
 func FinalizeReset(s SCSI) error {
+	_, _ = s.Command([]byte{0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0}, nil, 0, 60*time.Second)
+	time.Sleep(syncSettle)
 	if _, err := ipodCommand(s, UpdateFinalize, nil, nil, 30*time.Second); err != nil {
 		return fmt.Errorf("UpdateFinalize: %w", err)
 	}

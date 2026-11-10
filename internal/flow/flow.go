@@ -1225,6 +1225,9 @@ func stepFlashOSOS(st *state) error {
 	if err := beginWrite(st.ui); err != nil {
 		return err
 	}
+	if err := ensureFirmwarePartition(st.ui, st.dev, len(outMSE)); err != nil {
+		return err
+	}
 	return st.dev.FlashBundle(outMSE, func(p int) { st.ui.Progress("Flashing", float64(p)/100) })
 }
 

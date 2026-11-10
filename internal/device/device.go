@@ -472,13 +472,17 @@ func loadFirmwareInputs(of string) (*firmwareInputs, error) {
 		ososPath: filepath.Join(ososDir, of+"-"+pins.OsosSHA256+".bin"),
 	}
 	if cached, err := os.ReadFile(in.ososPath); err == nil {
-		if VerifyBytes("cached osos", cached, pins.OsosBytes, pins.OsosSHA256) == nil {
-			in.ososCache = cached
+		if img := cachedOsosImage(cached, mse, pins); img != nil {
+			in.ososCache = img
+			if len(img) != len(cached) {
+				// An old body-only cache: store the image from now on.
+				_ = writeFileAtomic(in.ososPath, img)
+			}
 			// A decrypt that was interrupted after this one finished
 			// leaves a .part nothing would resume: drop it.
 			_ = os.Remove(in.ososPath + ".part")
 		}
-		// Hash mismatch on the cache: treat as a miss.
+		// Neither form matches the pin: treat as a miss.
 	}
 	return in, nil
 }
@@ -793,12 +797,52 @@ func decryptOsos(ct ControlTransferer, in *firmwareInputs, progress func(float64
 		os.Remove(partPath)
 		return nil, err
 	}
-	// Promote .part → final cache file (atomic on same filesystem).
-	if err := os.Rename(partPath, ososPath); err != nil {
-		// Non-fatal — the user still gets the decrypted bytes this run.
+	// Cache the whole image, header and body: what loadFirmwareInputs
+	// checks against the pin. (The .part holds the body only; promoting it
+	// as it was made every later run miss the cache and decrypt again.)
+	// A failed write only costs a re-decrypt next time.
+	if err := writeFileAtomic(ososPath, osos); err == nil {
 		os.Remove(partPath)
 	}
 	return osos, nil
+}
+
+// writeFileAtomic writes data to path through a temporary file in the
+// same directory and a rename, so a reader never sees half a file.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// cachedOsosImage turns a cached osos into the pinned image. A cache file
+// written before the fix above holds the decrypted body only (no 0x800
+// IMG1 header): the header is rebuilt from the MSE's encrypted osos, as
+// decryptOsos does. Returns nil when neither form matches the pin.
+func cachedOsosImage(cached, mse []byte, pins *FirmwarePins) []byte {
+	if VerifyBytes("cached osos", cached, pins.OsosBytes, pins.OsosSHA256) == nil {
+		return cached
+	}
+	enc, err := ExtractFromMSE(mse, "osos", true)
+	if err != nil {
+		return nil
+	}
+	hdr, _, err := ParseIMG1(enc)
+	if err != nil {
+		return nil
+	}
+	img := MakeUnsignedIMG1N3G(hdr.Entrypoint, cached)
+	if VerifyBytes("cached osos body", img, pins.OsosBytes, pins.OsosSHA256) != nil {
+		return nil
+	}
+	return img
 }
 
 // DiskModeSettleSeconds is how long OSOS needs on the USB bus before
@@ -826,6 +870,16 @@ func (d *Device) FlashBundle(mse []byte, progress func(percent int)) error {
 		return errors.New("device.FlashBundle: no iPod in disk mode open")
 	}
 	return FlashFirmware(d.disk, mse, progress)
+}
+
+// EnsureFirmwarePartition makes room for a bundle of bundleLen bytes in
+// the firmware partition before FlashBundle (see the package function of
+// that name): it re-creates the partition when it is too small.
+func (d *Device) EnsureFirmwarePartition(bundleLen int) (before, after uint32, err error) {
+	if d == nil || d.disk == nil {
+		return 0, 0, fmt.Errorf("%w: no iPod in disk mode open", ErrFirmwarePartitionUnknown)
+	}
+	return EnsureFirmwarePartition(d.disk, bundleLen)
 }
 
 // Reboot finalizes the updater and ejects the medium, which makes the
