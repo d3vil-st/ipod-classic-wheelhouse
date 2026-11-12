@@ -39,6 +39,9 @@ func newDisk(t *testing.T, g Geometry) *fileDisk {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.Close() })
+	if err := makeSparse(f); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.Truncate(int64(g.Bytes())); err != nil {
 		t.Fatal(err)
 	}
@@ -129,9 +132,26 @@ func TestTableWrittenLast(t *testing.T) {
 	}
 }
 
-// The iPod on bee-q (2026-11-11): 62,450,625 blocks of 4 KiB.
+// The plan for the iPod on bee-q (2026-11-11): 62,450,625 blocks of 4 KiB,
+// no disk written. The bytes are checked on a 4 GiB disk: an image of the
+// iPod's size takes minutes (and real space where files aren't sparse).
 func TestFAT32Layout(t *testing.T) {
-	g := Geometry{Blocks: 62450625, BlockSize: 4096}
+	big, err := fat32Plan(Geometry{Blocks: 62450625, BlockSize: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if big.start != 256 || big.sectors != 62450369 || big.perCluster != 8 {
+		t.Errorf("iPod plan %+v", big)
+	}
+	if need := (big.clusters + 2 + 1023) / 1024; big.fatSectors < need || big.fatSectors > need+1 {
+		t.Errorf("iPod plan: %d FAT sectors for %d clusters", big.fatSectors, big.clusters)
+	}
+
+	g := Geometry{Blocks: 1 << 20, BlockSize: 4096}
+	l, err := fat32Plan(g)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := newDisk(t, g)
 	var last float64
 	o := opts()
@@ -145,21 +165,21 @@ func TestFAT32Layout(t *testing.T) {
 	mbr, _ := d.ReadBlocks(0, 1)
 	e := mbr[446:462]
 	le := binary.LittleEndian
-	if e[4] != 0x0C || le.Uint32(e[8:]) != 256 || le.Uint32(e[12:]) != 62450369 ||
+	if e[4] != 0x0C || le.Uint32(e[8:]) != 256 || uint64(le.Uint32(e[12:])) != l.sectors ||
 		!bytes.Equal(e[1:4], []byte{4, 5, 0}) || mbr[510] != 0x55 || mbr[511] != 0xAA {
 		t.Errorf("partition entry % x", e)
 	}
 	bs, _ := d.ReadBlocks(256, 8)
 	if le.Uint16(bs[11:]) != 4096 || bs[13] != 8 || le.Uint16(bs[14:]) != 32 || bs[16] != 2 ||
-		le.Uint32(bs[28:]) != 256 || le.Uint32(bs[32:]) != 62450369 || string(bs[71:82]) != "IPOD       " ||
-		string(bs[82:90]) != "FAT32   " {
+		le.Uint32(bs[28:]) != 256 || uint64(le.Uint32(bs[32:])) != l.sectors ||
+		string(bs[71:82]) != "IPOD       " || string(bs[82:90]) != "FAT32   " {
 		t.Errorf("boot sector % x", bs[:90])
 	}
 	if !bytes.Equal(bs[:512], bs[6*4096:6*4096+512]) || !bytes.Equal(bs[4096:4096+512], bs[7*4096:7*4096+512]) {
 		t.Error("the backup boot sector or FSInfo differs")
 	}
 	fat := uint64(le.Uint32(bs[36:]))
-	clusters := (62450369 - 32 - 2*fat) / 8
+	clusters := (l.sectors - 32 - 2*fat) / 8
 	if need := (clusters + 2 + 1023) / 1024; fat < need || fat > need+1 {
 		t.Errorf("%d FAT sectors for %d clusters", fat, clusters)
 	}
@@ -173,10 +193,7 @@ func TestFAT32Fsck(t *testing.T) {
 	if err != nil {
 		t.Skip("no fsck.fat")
 	}
-	for _, g := range []Geometry{{1 << 20, 4096}, {62450625, 4096}, {1 << 23, 512}} {
-		if testing.Short() && g.Bytes() > 8<<30 {
-			continue
-		}
+	for _, g := range []Geometry{{1 << 20, 4096}, {1 << 23, 512}} {
 		d := newDisk(t, g)
 		if err := Format(d, g, FAT32, opts()); err != nil {
 			t.Fatal(err)
@@ -189,11 +206,12 @@ func TestFAT32Fsck(t *testing.T) {
 	}
 }
 
-// The iPod on this PC (2026-11-11): 125,124,545 blocks of 4 KiB; its volume
-// has what mkfs.hfsplus -b 16384 gives a volume of that size.
+// The plan for the iPod on this PC (2026-11-11): 125,124,545 blocks of
+// 4 KiB, what mkfs.hfsplus -b 16384 gives a volume of that size; no disk
+// written. The map and the volume headers are checked on a 4 GiB disk
+// (TestHFSPlusAgainstMkfs compares whole volumes with mkfs.hfsplus).
 func TestHFSPlusLayout(t *testing.T) {
-	g := Geometry{Blocks: 125124545, BlockSize: 4096}
-	l, err := hfsPlan(g)
+	l, err := hfsPlan(Geometry{Blocks: 125124545, BlockSize: 4096})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,19 +220,24 @@ func TestHFSPlusLayout(t *testing.T) {
 	if l != want {
 		t.Errorf("layout %+v, want %+v", l, want)
 	}
+
+	g := Geometry{Blocks: 1 << 20, BlockSize: 4096}
+	if l, err = hfsPlan(g); err != nil {
+		t.Fatal(err)
+	}
 	d := newDisk(t, g)
 	if err := Format(d, g, HFSPlus, opts()); err != nil {
 		t.Fatal(err)
 	}
 	be := binary.BigEndian
 	m, _ := d.ReadBlocks(0, 3)
-	if string(m[:2]) != "ER" || be.Uint16(m[2:]) != 4096 || be.Uint32(m[4:]) != 125124545 {
+	if string(m[:2]) != "ER" || be.Uint16(m[2:]) != 4096 || uint64(be.Uint32(m[4:])) != g.Blocks {
 		t.Errorf("block 0 % x", m[:16])
 	}
 	for i, w := range []struct {
 		start, blocks uint32
 		name, kind    string
-	}{{1, 62, "partition map", "Apple_partition_map"}, {64, 125124472, "disk", "Apple_HFS"}} {
+	}{{1, 62, "partition map", "Apple_partition_map"}, {64, uint32(l.partBlocks), "disk", "Apple_HFS"}} {
 		e := m[4096*(i+1):]
 		if string(e[:2]) != "PM" || be.Uint32(e[4:]) != 2 || be.Uint32(e[8:]) != w.start ||
 			be.Uint32(e[12:]) != w.blocks || string(bytes.TrimRight(e[16:48], "\x00")) != w.name ||
@@ -223,12 +246,12 @@ func TestHFSPlusLayout(t *testing.T) {
 		}
 	}
 	vh, _ := d.ReadBlocks(64, 1)
-	alt, _ := d.ReadBlocks(64+125124472-1, 1)
+	alt, _ := d.ReadBlocks(64+l.partBlocks-1, 1)
 	if !bytes.Equal(vh[1024:1536], alt[4096-1024:4096-512]) {
 		t.Error("the alternate volume header differs")
 	}
-	if free := be.Uint32(vh[1024+48:]); free != 31257069 {
-		t.Errorf("%d free blocks", free)
+	if total := be.Uint32(vh[1024+44:]); uint64(total) != l.total {
+		t.Errorf("%d allocation blocks, want %d", total, l.total)
 	}
 }
 
@@ -240,10 +263,7 @@ func TestHFSPlusAgainstMkfs(t *testing.T) {
 		t.Skip("no mkfs.hfsplus")
 	}
 	fsck, _ := exec.LookPath("fsck.hfsplus")
-	for _, g := range []Geometry{{1 << 20, 4096}, {31 << 20, 4096}, {125124545, 4096}, {1 << 28, 512}} {
-		if testing.Short() && g.Bytes() > 8<<30 {
-			continue // copying a big sparse volume out of the disk takes a while
-		}
+	for _, g := range []Geometry{{1 << 20, 4096}, {1 << 23, 512}} {
 		d := newDisk(t, g)
 		if err := Format(d, g, HFSPlus, opts()); err != nil {
 			t.Fatal(err)

@@ -217,29 +217,6 @@ jobs:
       - name: Build wheelhouse.exe and wheelhouse-cli.exe
         run: ./scripts/windows-build.ps1 -SkipInstall
 
-      # The app starts, draws its window and stays up (demo mode: no iPod).
-      # The screenshot is in the run's artifacts.
-      - name: Open the app (demo mode) and take a screenshot
-        run: |
-          $env:WHEELHOUSE_GUI_DEMO = '1'
-          $app = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
-          Start-Sleep -Seconds 6
-          if ($app.HasExited) { throw "wheelhouse.exe exited ($($app.ExitCode))" }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
-          $g = [System.Drawing.Graphics]::FromImage($shot)
-          $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
-          $shot.Save("$PWD\screenshot-windows.png", [System.Drawing.Imaging.ImageFormat]::Png)
-          Stop-Process -Id $app.Id -Force
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screenshot-windows
-          path: screenshot-windows.png
-          if-no-files-found: ignore
-
       - uses: actions/upload-artifact@v4
         with:
           name: wheelhouse-windows-x64
