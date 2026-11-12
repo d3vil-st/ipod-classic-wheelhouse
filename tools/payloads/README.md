@@ -21,4 +21,5 @@ arm-none-eabi-as -o x.o x.asm && arm-none-eabi-objcopy -O binary x.o x.bin && xx
 
 The boot ROM addresses they call (0x20000418, 0x20001f04, 0x20001d48,
 0x2000aa40, 0x200048d4) are from wInd3x's dump of an iPod classic 2009;
-`romKnown` checks the ROM before they run.
+`romKnown` checks the ROM before they run, against SHA-256 hashes of
+three 64-byte spans (no ROM bytes are kept in the source).

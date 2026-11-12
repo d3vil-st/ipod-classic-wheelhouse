@@ -260,7 +260,7 @@ make installer
 # a recipe artifact (directory, .tar.gz, or https URL; optional RECIPES_SHA256)
 make recipes-fetch RECIPES=path/or/url
 # or build them yourself with bluewheel: every feature set on both firmwares
-# by default (160 recipes, ~4 min on 8 cores), or RECIPE_TARGETS="2.0.4/bt+flac
+# by default (198 recipes, ~4 min on 8 cores), or RECIPE_TARGETS="2.0.4/bt+flac
 # 1.1.2/bt" (needs its ARM toolchain and your own stock firmware inputs;
 # BLUEWHEEL=<checkout> overrides the submodule; it must be at a release tag,
 # or RECIPES_ALLOW_DEV_BLUEWHEEL=1 for a local development build)
@@ -351,7 +351,7 @@ and disks above 128 GiB (1.1.2). bluewheel defines them and the rules for
 combining them (`firmware/features.json` in the submodule).
 
 Every valid combination is pre-built, 96 on 2.0.4, 96 on 1.1.2 and 6 on the
-5.5G's 1.3, with the demo variants (bluewheel v0.3.1). They are embedded as
+5.5G's 1.3, with the demo variants (bluewheel v0.3.2). They are embedded as
 one zstd archive (`assets/payloads/recipes/recipes.tar.zst`) whose window
 spans all of them, so their shared bytes are stored once: 16.0 MB of recipes
 take 190 KB.

@@ -4,6 +4,7 @@ package device
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"testing"
@@ -22,6 +23,26 @@ type cursorFake struct {
 	badROM    bool
 	pokes     map[uint32]uint32
 	batches   int
+}
+
+// fakeROM stands in for the boot ROM at addr: the source keeps only the
+// hashes of the real one, so the fake serves these bytes and useFakeROM
+// points romKnown at their hashes for the test.
+func fakeROM(addr uint32) []byte {
+	b := make([]byte, romKnownLen)
+	for i := range b {
+		b[i] = byte(addr>>8) ^ byte(i*37)
+	}
+	return b
+}
+
+func useFakeROM(t *testing.T) {
+	saved := romKnown
+	romKnown = append(romKnown[:0:0], romKnown...)
+	for i := range romKnown {
+		romKnown[i].sum = sha256.Sum256(fakeROM(romKnown[i].addr))
+	}
+	t.Cleanup(func() { romKnown = saved })
 }
 
 func fakeCBC(c []byte, iv []byte) []byte {
@@ -74,7 +95,7 @@ func (f *cursorFake) run(reply []byte) (int, error) {
 		var mem [0x40]byte
 		for _, r := range romKnown {
 			if r.addr == arg {
-				copy(mem[:], r.want)
+				copy(mem[:], fakeROM(arg))
 				if f.badROM {
 					mem[3] ^= 1
 				}
@@ -108,6 +129,7 @@ func (f *cursorFake) run(reply []byte) (int, error) {
 }
 
 func TestCursorDecrypt(t *testing.T) {
+	useFakeROM(t)
 	ct := make([]byte, 3*cursorBatchBytes+0x130)
 	for i := range ct {
 		ct[i] = byte(i*131 + i>>7)
@@ -158,6 +180,7 @@ func TestCursorDecrypt(t *testing.T) {
 // TestCursorUnsupported: another boot ROM, or a read-back that disagrees
 // with the payload, is ErrCursorUnsupported (the older ways go on).
 func TestCursorUnsupported(t *testing.T) {
+	useFakeROM(t)
 	if err := installCursor(&cursorFake{badROM: true}); !errors.Is(err, ErrCursorUnsupported) {
 		t.Fatalf("another ROM: %v", err)
 	}

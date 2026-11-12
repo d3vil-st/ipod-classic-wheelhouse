@@ -4,6 +4,7 @@ package device
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -55,17 +56,20 @@ var (
 	pokePayload        = mustHex("24e09fe53eff2fe120109fe5000091e5042091e5002080e54010a0e310209fe532ff2fe10ce09fe51eff2fe1180400202082022240aa0020d4480020")
 )
 
-// The boot ROM as the payloads use it: 64 bytes at each of these addresses
-// (the AES routine, the AES wait, the upload fill-in), from the ROM of an
-// iPod classic 2009 (wInd3x's dump).
+// The boot ROM as the payloads use it: the SHA-256 of the 64 bytes at each
+// of these addresses (the AES routine, the AES wait, the upload fill-in) in
+// the ROM of an iPod classic 2009 (wInd3x's dump). Only the hashes are
+// kept: no Apple bytes in the source.
 var romKnown = []struct {
 	addr uint32
-	want []byte
+	sum  [sha256.Size]byte
 }{
-	{0x20001c40, mustHex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")},
-	{0x20001d40, mustHex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")},
-	{0x20003540, mustHex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")},
+	{0x20001c40, mustSum("73fd83b2ccdb0c3993f65773bb6617a36b2cf9c4f350a8902d7f335a79d0d086")},
+	{0x20001d40, mustSum("1762428ef2155e390d9189a44c8b1ed80c0d4de9931dacb6c4490dc3cb0b6e23")},
+	{0x20003540, mustSum("fc80344063acef815dc7dd18af141c00054a706ba35fc162b7b257119e76e7d3")},
 }
+
+const romKnownLen = 0x40 // bytes hashed at each romKnown address
 
 const (
 	gPointer          = 0x2203fff8 // holds g, the boot ROM's USB state
@@ -92,6 +96,15 @@ func mustHex(s string) []byte {
 		panic(err)
 	}
 	return b
+}
+
+func mustSum(s string) (sum [sha256.Size]byte) {
+	b := mustHex(s)
+	if len(b) != sha256.Size {
+		panic("mustSum: not a SHA-256: " + s)
+	}
+	copy(sum[:], b)
+	return sum
 }
 
 func cursorEnabled() bool {
@@ -175,7 +188,7 @@ func checkROM(ct ControlTransferer) error {
 		if err != nil {
 			return fmt.Errorf("%w: reading the boot ROM: %v", ErrCursorUnsupported, err)
 		}
-		if !bytes.Equal(got[:len(r.want)], r.want) {
+		if sha256.Sum256(got[:romKnownLen]) != r.sum {
 			return fmt.Errorf("%w: its boot ROM differs at %#x", ErrCursorUnsupported, r.addr)
 		}
 	}
