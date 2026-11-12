@@ -74,3 +74,38 @@ func TestLiveDecryptOsos2_0_4Golden(t *testing.T) {
 	}
 	fmt.Fprintln(os.Stderr, "live-device test green — the three bluewheel pins reproduce in Go")
 }
+
+// TestLiveDataView reads, and only reads, a connected iPod classic's disk
+// as the host sees it in disk mode: its size (READ CAPACITY), what is at
+// its start (ProbeData), that it is the music partition's area
+// (CheckDataView) and the firmware partition's size. For a disk formatted
+// by WheelHouse it shows what the iPod made of it. It takes over the
+// iPod's USB connection while it runs: unmount the iPod first.
+func TestLiveDataView(t *testing.T) {
+	if os.Getenv("WHEELHOUSE_TEST_LIVE_DEVICE") != "1" {
+		t.Skip("set WHEELHOUSE_TEST_LIVE_DEVICE=1 and connect an iPod in disk mode to run")
+	}
+	d := &Device{Log: func(s string) { t.Log(s) }}
+	if err := d.WaitDiskMode(); err != nil {
+		t.Fatalf("WaitDiskMode: %v", err)
+	}
+	defer d.Close()
+	g, err := DataGeometry(d.disk)
+	if err != nil {
+		t.Fatalf("DataGeometry: %v", err)
+	}
+	t.Logf("disk: %d blocks of %d bytes (%.1f GB)", g.Blocks, g.BlockSize, float64(g.Bytes())/1e9)
+	c, err := d.ProbeData()
+	if err != nil {
+		t.Fatalf("ProbeData: %v", err)
+	}
+	t.Logf("start of the disk: blank %v, %q", c.Blank, c.What)
+	if err := d.CheckDataView(nil); err != nil {
+		t.Errorf("CheckDataView: %v", err)
+	}
+	size, err := FirmwarePartitionSize(d.disk)
+	if err != nil {
+		t.Fatalf("FirmwarePartitionSize: %v", err)
+	}
+	t.Logf("firmware partition: %d KiB", size)
+}

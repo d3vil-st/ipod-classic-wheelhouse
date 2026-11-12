@@ -4,14 +4,16 @@
 # end users get (the GTK binary; wheelhouse.exe, the Win32 app, and
 # wheelhouse-cli.exe: one file each).
 #
-# Recipes are never committed: on v* tags and manual runs recipes.yml builds
-# them and every build embeds them; other pushes build without recipes (the
-# tests don't need them).
+# Recipes and the bootloader installer are never committed: on v* tags and
+# manual runs recipes.yml and installer.yml build them from the submodules
+# and every build embeds them; other pushes build without them (the tests
+# don't need them).
 #
-# The bluewheel submodule (the only one the build needs) is private: set
-# the repository secret SUBMODULES_TOKEN to a fine-grained token with
-# read-only Contents access to d3vil-st/ipod-classic-bluewheel
-# (packages.yml uses it too).
+# The submodules are private: set the repository secret SUBMODULES_TOKEN to
+# a fine-grained token with read-only Contents access to
+# d3vil-st/ipod-classic-bluewheel (which every build needs: its firmware
+# pins are embedded) and d3vil-st/ipod-classic-freeboot (installer.yml).
+# packages.yml and macos.yml use it too.
 #
 # Flatpak and snap: packages.yml. Both run on v* tags, and release.yml
 # publishes the tag's release from those two runs' artifacts. Every build's
@@ -35,9 +37,14 @@ jobs:
     uses: ./.github/workflows/recipes.yml
     secrets: inherit
 
+  installer:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/installer.yml
+    secrets: inherit
+
   linux:
     name: Linux (tests, CLI, GTK GUI)
-    needs: recipes
+    needs: [recipes, installer]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     # Fedora: the GUI needs libadwaita >= 1.6, which Ubuntu's runners (24.04)
@@ -84,6 +91,13 @@ jobs:
           name: recipes
           path: assets/payloads/recipes
 
+      - name: Embed this run's bootloader installer
+        if: needs.installer.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: assets/payloads
+
       - name: Vet and test
         env:
           GOTOOLCHAIN: local
@@ -106,9 +120,9 @@ jobs:
           go vet -tags gtk ./internal/gui/... ./cmd/...
           go build -tags gtk -trimpath -ldflags "$LDFLAGS" -o wheelhouse ./cmd/wheelhouse
 
-      # `version` prints the version, then the embedded recipes. A tag's
-      # build (a release) must embed them.
-      - name: Check the binaries' version (and, on a tag, their recipes)
+      # `version` prints the version, then the embedded recipes and
+      # bootloader installer. A tag's build (a release) must embed both.
+      - name: Check the binaries' version (and, on a tag, their recipes and installer)
         shell: bash
         run: |
           # The output is read whole into a variable: piping it into head or
@@ -123,6 +137,9 @@ jobs:
             if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! grep -q '^recipes: [1-9]' <<<"$out"; then
               echo "::error::$bin embeds no recipes: a release must"; exit 1
             fi
+            if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! grep -q '^installer: install\.dfu ' <<<"$out"; then
+              echo "::error::$bin embeds no bootloader installer: a release must"; exit 1
+            fi
           done
 
       - uses: actions/upload-artifact@v4
@@ -134,7 +151,7 @@ jobs:
 
   windows:
     name: Windows (tests, Win32 app, CLI)
-    needs: recipes
+    needs: [recipes, installer]
     if: ${{ !failure() && !cancelled() }}
     runs-on: windows-latest
     defaults:
@@ -166,6 +183,13 @@ jobs:
         with:
           name: recipes
           path: assets/payloads/recipes
+
+      - name: Embed this run's bootloader installer
+        if: needs.installer.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: assets/payloads
 
       - uses: actions/setup-go@v5
         with:

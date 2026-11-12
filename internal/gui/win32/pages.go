@@ -16,6 +16,7 @@ import (
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/diskfmt"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/update"
@@ -744,7 +745,8 @@ func (w *window) confirmRestorePage() *page {
 		"WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. "+
 			"Only the firmware is written: the music and other files on the iPod stay, "+
 			"unless its firmware partition is too small for Apple's firmware (a new or wiped "+
-			"disk): then it is re-created first, as iTunes does, and the music partition with it. "+
+			"disk). Then the partition has to be re-created, which erases the music partition: "+
+			"WheelHouse asks first if there are files to lose, and formats it afterwards. "+
 			"Connect the iPod normally; one that only shows a blank screen (DFU mode) can be "+
 			"connected as it is, and is restored from DFU through Apple's recovery mode, as "+
 			"iTunes does (through Apple's driver, which iTunes installs). "+
@@ -948,6 +950,25 @@ func (pr *progress) Abortable(ok bool) {
 			pr.stopNote.set("Writing to the iPod: it can't stop now")
 		}
 	})
+}
+
+// ConfirmErase implements flow.ErasePrompter: a question over the window,
+// whose default is No; the flow waits for it with nothing written. Windows
+// has one filesystem to offer (FAT32), so there is nothing to choose.
+func (pr *progress) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
+	answer := make(chan bool, 1)
+	pr.w.post(func() {
+		pr.appendLog("? " + req.Text)
+		title, ask := "Erase the iPod's music?", "Erase the music partition and continue?"
+		if req.Kind == flow.AskFormat { // a blank disk: nothing is lost
+			title, ask = "Format the iPod's disk?", "Format it? (No: continue without.)"
+		}
+		answer <- messageBoxYesNo(pr.w.hwnd, title, req.Text+"\n\n"+ask)
+	})
+	if !<-answer || len(req.Choices) == 0 {
+		return false, ""
+	}
+	return true, req.Choices[0]
 }
 
 // Detected implements flow.UI.

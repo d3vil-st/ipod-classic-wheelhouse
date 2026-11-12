@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -33,8 +34,9 @@ Commands:
              for an iPod that only reaches DFU mode, from DFU through Apple's
              recovery mode, as iTunes does. The music stays either way,
              unless the firmware partition is too small for the firmware (a
-             new or wiped disk): then it is re-created, as iTunes does, and
-             the music partition with it.
+             new or wiped disk): then it has to be re-created, which erases
+             the music partition. wheelhouse asks first, and formats it
+             afterwards (--erase-data, --format below).
              Safety net before/after an install attempt.
   update     Flash custom firmware on an iPod that already has the patched
              bootloader (an earlier install): no bootloader patch, and no
@@ -43,6 +45,9 @@ Commands:
              only (never DFU), the bootloader patch taken as given.
   identify   Read the connected iPod's model and firmware (disk mode;
              read-only), and the profiles that fit it.
+  sync-clock Set the iPod's clock to this computer's local time (disk mode;
+             iPod classic), and print what it read before and after. Restore,
+             install and update do the same before they flash.
   profiles   List the features this build can install, and how to combine them.
   features   --json: the feature manifest and embedded recipes, for front ends.
   setup-usb  Optional, Linux: always let your user reach the iPod, so
@@ -95,7 +100,8 @@ restore options:
                    downloaded from Apple and checked against pinned hashes,
                    run from the iPod's memory, then the stock firmware is
                    flashed as from disk mode and the iPod rewrites its boot
-                   flash on the next start. Nothing is formatted.
+                   flash on the next start. Nothing is formatted, unless
+                   the firmware doesn't fit the firmware partition (below).
                    iPod classic 2007 (1.1.2) and late 2009 (2.0.4) only;
                    On Windows, DFU and the recovery mode go through
                    Apple's driver (installed with iTunes), else WinUSB.
@@ -127,6 +133,24 @@ flash-osos options:
   --fw <version>   iPod firmware (default: detected)
   --yes            don't ask for confirmation (required without a TTY)
   Needs the decrypted osos in the cache from an earlier 'install' run.
+
+install, update, restore and flash-osos, when the firmware doesn't fit the
+iPod's firmware partition (a new or wiped disk gets a 64 MiB one; Apple's
+2.0.4 is 89 MiB):
+  The partition has to be re-created, which erases the music partition. If
+  the disk has a partition table or a filesystem, wheelhouse stops and asks
+  (type "yes"; --yes doesn't answer this), with nothing written yet. After
+  the flash and the restart it formats the music partition, empty, ready to
+  be set up and synced: FAT32 with 32 KiB clusters, or HFS+ (an Apple
+  partition map, 16 KiB allocation blocks, not journaled).
+  The same check finds a disk with no partition table and no filesystem (a
+  new card), whether or not the firmware fits: wheelhouse asks whether to
+  format it; a no flashes and leaves the disk as it is.
+  --erase-data     allow the erase without asking (required without a TTY)
+  --format <fs>    fat32 or hfsplus; also the yes to formatting a disk
+                   with no filesystem. Linux offers both (default fat32);
+                   macOS formats HFS+ (iTunes, Music and Finder refuse a
+                   FAT32 iPod there), Windows FAT32.
 
 Without USB access (Linux, no udev rule) wheelhouse runs as your user and
 the GUI asks for the administrator password once per session, through
@@ -169,17 +193,19 @@ func main() {
 		fw := fs.String("fw", "", "iPod firmware version (default: detected, else $WHEELHOUSE_FW or 2.0.4)")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
+		erase := eraseFlags(fs)
 		v := videoFlags(fs)
 		if err := fs.Parse(os.Args[2:]); err != nil {
 			os.Exit(2)
 		}
+		erase.check("install")
 		v.check("install", *fw)
 		elevate(*jsonOut)
 		mustBeOnlyInstance()
 		v.confirm(*yes, "install", *fw)
 		runFlow("install", *jsonOut, func(ui flow.UI) error {
 			return flow.Run(ui, flow.Options{RecipeDir: *recipe, Firmware: *fw, Profile: *profile,
-				Disk: *v.disk, IPSW: *v.ipsw, DryRun: *v.dryRun})
+				Disk: *v.disk, IPSW: *v.ipsw, DryRun: *v.dryRun, Erase: erase.get()})
 		})
 	case "restore":
 		fs := flag.NewFlagSet("restore", flag.ExitOnError)
@@ -191,9 +217,11 @@ func main() {
 		dryRun := fs.Bool("dry-run", false, "--fw 1.3: check everything and show what would be written; write nothing")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
+		erase := eraseFlags(fs)
 		if err := fs.Parse(os.Args[2:]); err != nil {
 			os.Exit(2)
 		}
+		erase.check("restore")
 		if (*disk != "" || *dryRun) && *fw != device.VideoFirmware {
 			// Before any prompt or USB: these never apply to a Classic.
 			fmt.Fprintf(os.Stderr, "restore: --disk and --dry-run are for --fw %s (the 5.5G)\n",
@@ -214,13 +242,14 @@ func main() {
 				what = "restore --fw 1.3 (Apple's 1.3 into the 5.5G's firmware partition)"
 			case *fromDFU || flow.RestoresFromDFU():
 				what = "restore from DFU mode (Apple's recovery loader, then Apple's firmware; " +
-					"the music on the iPod stays)"
+					"the music on the iPod stays, unless the firmware doesn't fit its firmware " +
+					"partition: then you are asked)"
 			}
 			mustConfirm(*yes, what)
 		}
 		runFlow("restore", *jsonOut, func(ui flow.UI) error {
 			return flow.Restore(ui, flow.RestoreOptions{Firmware: *fw, IPSW: *ipsw, PinsFile: *pins,
-				FromDFU: *fromDFU, Disk: *disk, DryRun: *dryRun})
+				FromDFU: *fromDFU, Disk: *disk, DryRun: *dryRun, Erase: erase.get()})
 		})
 	case "update":
 		fs := flag.NewFlagSet("update", flag.ExitOnError)
@@ -230,10 +259,12 @@ func main() {
 		freebooted := fs.Bool("freebooted", false, "the iPod has the patched bootloader from elsewhere")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
+		erase := eraseFlags(fs)
 		v := videoFlags(fs)
 		if err := fs.Parse(os.Args[2:]); err != nil {
 			os.Exit(2)
 		}
+		erase.check("update")
 		v.check("update", *fw)
 		elevate(*jsonOut)
 		mustBeOnlyInstance()
@@ -241,7 +272,7 @@ func main() {
 		runFlow("update", *jsonOut, func(ui flow.UI) error {
 			return flow.Update(ui, flow.UpdateOptions{RecipeDir: *recipe, Firmware: *fw,
 				Profile: *profile, Freebooted: *freebooted, Disk: *v.disk, IPSW: *v.ipsw,
-				DryRun: *v.dryRun})
+				DryRun: *v.dryRun, Erase: erase.get()})
 		})
 	case "flash-osos":
 		fs := flag.NewFlagSet("flash-osos", flag.ExitOnError)
@@ -250,14 +281,17 @@ func main() {
 		fw := fs.String("fw", "", "iPod firmware version (default: detected)")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
+		erase := eraseFlags(fs)
 		if err := fs.Parse(os.Args[2:]); err != nil {
 			os.Exit(2)
 		}
+		erase.check("flash-osos")
 		elevate(*jsonOut)
 		mustBeOnlyInstance()
 		mustConfirm(*yes, "flash-osos")
 		runFlow("flash-osos", *jsonOut, func(ui flow.UI) error {
-			return flow.FlashOSOS(ui, flow.FlashOSOSOptions{RecipeDir: *recipe, Firmware: *fw, Profile: *profile})
+			return flow.FlashOSOS(ui, flow.FlashOSOSOptions{RecipeDir: *recipe, Firmware: *fw,
+				Profile: *profile, Erase: erase.get()})
 		})
 	case "profiles":
 		fs := flag.NewFlagSet("profiles", flag.ExitOnError)
@@ -296,6 +330,17 @@ func main() {
 		mustBeOnlyInstance() // it may take over the iPod's USB connection
 		if err := flow.Identify(os.Stdout, *raw); err != nil {
 			fmt.Fprintln(os.Stderr, "identify:", err)
+			os.Exit(1)
+		}
+	case "sync-clock":
+		fs := flag.NewFlagSet("sync-clock", flag.ExitOnError)
+		if err := fs.Parse(os.Args[2:]); err != nil {
+			os.Exit(2)
+		}
+		elevate(false)
+		mustBeOnlyInstance() // it takes over the iPod's USB connection
+		if err := flow.SyncClockCLI(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "sync-clock:", err)
 			os.Exit(1)
 		}
 	case "status":
@@ -407,6 +452,14 @@ func main() {
 		} else {
 			fmt.Println("recipes: none embedded")
 		}
+		switch err := device.CheckInstallDFU(); {
+		case err == nil:
+			fmt.Printf("installer: install.dfu %s\n", device.InstallDFUPin[:12])
+		case errors.Is(err, device.ErrNoInstaller):
+			fmt.Println("installer: none embedded")
+		default:
+			fmt.Println("installer: not the pinned build")
+		}
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -460,6 +513,30 @@ func mustBeOnlyInstance() {
 	}
 }
 
+// eraseOpts are the flags about the music partition, for every command that
+// flashes an iPod classic: see flow.Erase.
+type eraseOpts struct {
+	allowed *bool
+	format  *string
+}
+
+func eraseFlags(fs *flag.FlagSet) eraseOpts {
+	return eraseOpts{
+		allowed: fs.Bool("erase-data", false, "erase the music partition without asking, if the firmware doesn't fit the firmware partition"),
+		format:  fs.String("format", "", "the filesystem for an erased music partition: fat32 or hfsplus"),
+	}
+}
+
+func (e eraseOpts) get() flow.Erase { return flow.Erase{Allowed: *e.allowed, Format: *e.format} }
+
+// check exits with status 2 on a --format this system doesn't offer.
+func (e eraseOpts) check(cmd string) {
+	if err := flow.CheckErase(e.get()); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: --format: %v\n", cmd, err)
+		os.Exit(2)
+	}
+}
+
 // mustConfirm exits with status 1 unless the user approves a command
 // that writes to the iPod (see confirmFlash).
 func mustConfirm(yes bool, what string) {
@@ -475,7 +552,7 @@ func runFlow(name string, jsonOut bool, run func(flow.UI) error) {
 	if jsonOut {
 		keepRunningWithoutReader()
 		ui := flow.NewJSONUI(os.Stdout)
-		listenForStop(true, ui.Info)
+		listenForStop(ui, ui.Info)
 		err := run(ui)
 		// Run as root with sudo: what the flow downloaded goes back to the user.
 		platform.GiveCacheToInvoker()
@@ -486,8 +563,8 @@ func runFlow(name string, jsonOut bool, run func(flow.UI) error) {
 		return
 	}
 	ui := flow.NewTextUI(os.Stdout)
-	listenForStop(false, func(msg string) { fmt.Fprintln(os.Stderr, "\nwheelhouse:", msg) })
-	err := run(ui)
+	listenForStop(nil, func(msg string) { fmt.Fprintln(os.Stderr, "\nwheelhouse:", msg) })
+	err := run(promptUI{ui, os.Stdin, os.Stdout, stdinIsTerminal()})
 	platform.GiveCacheToInvoker()
 	ui.Close()
 	if err != nil {

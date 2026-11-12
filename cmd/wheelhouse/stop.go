@@ -17,7 +17,12 @@ import (
 // "abort" line on stdin (the GUIs: killing the process would be unsafe
 // while it writes). A stop refused while writing is reported through
 // refused, and the flow carries on.
-func listenForStop(stdinToo bool, refused func(string)) {
+//
+// In --json mode stdin also carries the front end's answer to a confirm
+// event (flow.JSONUI.ConfirmErase), of either kind: "erase-data" for yes
+// (with the filesystem chosen: "erase-data hfsplus") or "keep-data" for
+// no. Stdin closing is a no.
+func listenForStop(json *flow.JSONUI, refused func(string)) {
 	ask := func() {
 		if err := flow.Abort(); err != nil {
 			refused(err.Error())
@@ -30,14 +35,20 @@ func listenForStop(stdinToo bool, refused func(string)) {
 			ask()
 		}
 	}()
-	if stdinToo {
+	if json != nil {
 		go func() {
 			sc := bufio.NewScanner(os.Stdin)
 			for sc.Scan() {
-				if strings.TrimSpace(sc.Text()) == "abort" {
+				switch f := strings.Fields(sc.Text()); {
+				case len(f) == 1 && f[0] == "abort":
 					ask()
+				case len(f) >= 1 && f[0] == "erase-data":
+					json.Answer(true, strings.Join(f[1:], ""))
+				case len(f) == 1 && f[0] == "keep-data":
+					json.Answer(false, "")
 				}
 			}
+			json.NoAnswers()
 		}()
 	}
 }

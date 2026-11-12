@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/diskfmt"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
 )
 
@@ -233,6 +234,59 @@ func TestOutcomeCrossesTheHelper(t *testing.T) {
 			flow.OutcomeNote(err) != flow.OutcomeNote(want) ||
 			errors.Is(err, flow.ErrAborted) != errors.Is(want, flow.ErrAborted) {
 			t.Fatalf("%d: got %v (written %v, note %q)", i, err, flow.Written(err), flow.OutcomeNote(err))
+		}
+	}
+}
+
+// eraseUI answers the erase question as told, and keeps it.
+type eraseUI struct {
+	discard
+	ok    bool
+	fs    diskfmt.FS
+	asked []flow.EraseRequest
+}
+
+func (u *eraseUI) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
+	u.asked = append(u.asked, req)
+	return u.ok, u.fs
+}
+
+// TestEraseQuestionCrossesTheHelper: the flow's one question reaches the
+// GUI's UI and its answer the flow; a UI that can't ask answers no.
+func TestEraseQuestionCrossesTheHelper(t *testing.T) {
+	afters := 0
+	ops := fakeOps(t, &afters)
+	type answer struct {
+		ok bool
+		fs diskfmt.FS
+	}
+	got := make(chan answer, 1)
+	ops.Restore = func(ui flow.UI, fw string) error {
+		ok, fs := ui.(flow.ErasePrompter).ConfirmErase(flow.EraseRequest{Kind: flow.AskFormat, Text: "erase?",
+			Choices: []diskfmt.FS{diskfmt.FAT32, diskfmt.HFSPlus}})
+		got <- answer{ok, fs}
+		return nil
+	}
+	c, _ := session(t, ops)
+	defer c.Close()
+
+	ui := &eraseUI{ok: true, fs: diskfmt.HFSPlus}
+	if err := c.Restore(ui, ""); err != nil {
+		t.Fatal(err)
+	}
+	if a := <-got; !a.ok || a.fs != diskfmt.HFSPlus {
+		t.Errorf("the flow got %+v", a)
+	}
+	if len(ui.asked) != 1 || ui.asked[0].Text != "erase?" || len(ui.asked[0].Choices) != 2 ||
+		ui.asked[0].Kind != flow.AskFormat {
+		t.Errorf("asked %+v", ui.asked)
+	}
+	for _, ui := range []flow.UI{&eraseUI{}, nil} {
+		if err := c.Restore(ui, ""); err != nil {
+			t.Fatal(err)
+		}
+		if a := <-got; a.ok {
+			t.Errorf("%T: the flow got a yes", ui)
 		}
 	}
 }

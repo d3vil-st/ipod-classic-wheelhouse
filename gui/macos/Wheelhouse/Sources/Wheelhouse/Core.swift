@@ -118,6 +118,8 @@ struct FlowEvent: Decodable {
     let aborted: Bool? // error: the user stopped the flow
     let written: Bool? // error: something was written to the iPod (Restore is worth offering)
     let note: String?  // error: what to say after the message ("" for a stop)
+    let kind: String?  // confirm: what is asked ("erase-data", or "format" for a blank disk)
+    let choices: [String]? // confirm: the filesystems offered (here one: hfsplus)
 }
 
 /// Core runs the Go core.
@@ -163,11 +165,18 @@ enum Core {
     /// or nil on success. The core asks for the administrator password
     /// itself (macOS lets only root take over the iPod's USB connection).
     /// The running flow's stdin: `stop()` asks it to stop ("abort"), which
-    /// the core takes only where nothing is being written to the iPod.
+    /// the core takes only where nothing is being written to the iPod;
+    /// `answerErase()` answers its confirm event.
     @MainActor static var control: FileHandle?
 
     @MainActor static func stop() {
         try? control?.write(contentsOf: Data("abort\n".utf8))
+    }
+
+    /// Answers the flow's confirm event (may the music partition be erased):
+    /// the core waits for it with nothing written.
+    @MainActor static func answerErase(_ erase: Bool) {
+        try? control?.write(contentsOf: Data((erase ? "erase-data\n" : "keep-data\n").utf8))
     }
 
     static func flow(_ args: [String], onEvent: @escaping @MainActor (FlowEvent) -> Void) async -> String? {

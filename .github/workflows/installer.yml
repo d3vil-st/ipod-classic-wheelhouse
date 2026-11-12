@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The bootloader installer every release embeds, built from source:
+# freeboot's install.dfu (scripts/installer.sh: Rockbox's mks5lboot with
+# freeboot's ONB patcher, no Apple inputs). It is never committed.
+#
+# The build is reproducible, and wheelhouse pins the one that was checked on
+# a device (InstallDFUPin, internal/device/install_dfu.go): Fedora 45, as
+# where it was built, for the same compiler. scripts/installer.sh fails on
+# any other hash, and so does the installer for whatever it embeds. Moving
+# the freeboot submodule means a new pin (README, "Moving freeboot").
+#
+# The freeboot submodule is private, as bluewheel is: SUBMODULES_TOKEN reads
+# it (ci.yml). Rockbox, its own submodule, is public: the script fetches the
+# one pinned commit.
+#
+# Called by ci.yml (tags, manual runs), packages.yml and macos.yml;
+# install.dfu is this run's "installer" artifact.
+name: installer
+
+on:
+  workflow_call:
+
+jobs:
+  installer:
+    name: Bootloader installer
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install the toolchain
+        run: >
+          dnf -y install --setopt=install_weak_deps=False
+          git gcc make python3 libusb1-devel arm-none-eabi-gcc-cs arm-none-eabi-binutils-cs
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch the freeboot submodule
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::freeboot is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-freeboot)"
+            exit 1
+          fi
+          # Containers run as another user than the checkout's owner.
+          git config --global --add safe.directory '*'
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/freeboot
+          # Its tags, for the version the build names.
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            -C third_party/freeboot fetch --quiet --tags origin
+
+      - name: Build install.dfu (the pinned build, or fail)
+        run: |
+          arm-none-eabi-gcc --version | sed -n 1p
+          scripts/installer.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: assets/payloads/install.dfu
+          if-no-files-found: error

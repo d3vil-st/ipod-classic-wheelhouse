@@ -84,7 +84,8 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          # The builds only: each run also carries its "recipes" artifact.
+          # The builds only: each run also carries its "recipes" and
+          # "installer" artifacts.
           gh run download "${{ steps.check.outputs.ci_run }}" --repo "$REPO" -D dist/ci -p 'wheelhouse*'
           gh run download "${{ steps.check.outputs.packages_run }}" --repo "$REPO" -D dist/packages -p 'wheelhouse*'
           gh run download "${{ steps.check.outputs.macos_run }}" --repo "$REPO" -D dist/macos -p 'wheelhouse*'

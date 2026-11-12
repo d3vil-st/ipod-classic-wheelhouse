@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
 )
 
 // TestRunRequiresRecipeDir proves the flow bails out at the OSOS flash
@@ -34,6 +35,34 @@ func TestDoctorRuns(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "wheelhouse doctor") {
 		t.Fatalf("Doctor output missing banner:\n%s", buf.String())
+	}
+}
+
+// TestRunRequiresInstallerUpFront: a build without the bootloader
+// installer (assets/payloads/install.dfu) refuses before its first step,
+// for a recipe it does have. A build with the installer, or without
+// recipes, has nothing to check here.
+func TestRunRequiresInstallerUpFront(t *testing.T) {
+	if device.CheckInstallDFU() == nil {
+		t.Skip("install.dfu is embedded")
+	}
+	var id *bundle.RecipeID
+	for _, r := range bundle.EmbeddedRecipes() {
+		if r.Firmware != device.VideoFirmware {
+			id = &r
+			break
+		}
+	}
+	if id == nil {
+		t.Skip("no recipes embedded")
+	}
+	var buf bytes.Buffer
+	err := Run(NewTextUI(&buf), Options{Firmware: id.Firmware, Profile: id.Profile})
+	if !errors.Is(err, device.ErrNoInstaller) {
+		t.Fatalf("Run without install.dfu = %v; want ErrNoInstaller", err)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("Run started a step:\n%s", buf.String())
 	}
 }
 

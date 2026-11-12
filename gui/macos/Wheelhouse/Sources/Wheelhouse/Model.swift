@@ -43,6 +43,10 @@ final class AppModel: ObservableObject {
     // The running flow.
     @Published var steps: [StepRow] = []
     @Published var instruction: String?
+    /// The core's question, while it waits: may the music partition be erased,
+    /// or (eraseIsFormat) a disk with no filesystem formatted.
+    @Published var eraseQuestion: String?
+    @Published var eraseIsFormat = false
     @Published var progressLabel = ""
     @Published var progress: Double?
     @Published var log = ""
@@ -108,6 +112,12 @@ final class AppModel: ObservableObject {
 
     func stop() { canStop = false; Core.stop() }
 
+    func answerErase(_ erase: Bool) {
+        eraseQuestion = nil
+        log += erase ? "> yes\n" : "> no\n"
+        Core.answerErase(erase)
+    }
+
     func again() {
         if let l = last { run(l.0, l.1) }
     }
@@ -122,6 +132,7 @@ final class AppModel: ObservableObject {
         failure = nil
         steps = []
         instruction = nil
+        eraseQuestion = nil
         progress = nil
         log = ""
         running = true
@@ -130,6 +141,7 @@ final class AppModel: ObservableObject {
             let error = await Core.flow(args) { [weak self] e in self?.handle(e) }
             running = false
             canStop = false
+            eraseQuestion = nil
             if let i = steps.lastIndex(where: { $0.state == .running }) {
                 steps[i].state = error == nil ? .done : (stoppedFlow ? .pending : .failed)
             }
@@ -167,6 +179,14 @@ final class AppModel: ObservableObject {
             log += "> " + (e.text ?? "") + "\n"
         case "abortable":
             canStop = e.value ?? false
+        case "confirm":
+            log += "? " + (e.text ?? "") + "\n"
+            if e.kind == "erase-data" || e.kind == "format" {
+                eraseIsFormat = e.kind == "format"
+                eraseQuestion = e.text ?? ""
+            } else {
+                Core.answerErase(false) // a question this app doesn't know: no
+            }
         case "error":
             stoppedFlow = e.aborted ?? false
             written = e.written ?? true

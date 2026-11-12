@@ -236,7 +236,7 @@ func FlashFirmware(s SCSI, bundle []byte, progress func(percent int)) error {
 var syncSettle = 2 * time.Second
 
 // DefaultFirmwarePartitionKiB is the firmware partition size
-// EnsureFirmwarePartition creates: 192 MiB, the size of a layout seen
+// RecreateFirmwarePartition creates: 192 MiB, the size of a layout seen
 // working on an iFlash card, room above the ~90 MiB 2.0.4 bundles. When
 // OSOS opens a disk with no firmware partition it makes a 64 MiB one by
 // itself (StorageDev_Open → RawMap_CreateDefault(63, 0x4000 blocks)),
@@ -268,48 +268,137 @@ func firmwarePartitionNeedKiB(bundleLen int) uint32 {
 	return uint32((bundleLen+flashSector-1)/flashSector) * (flashSector / 1024)
 }
 
-// EnsureFirmwarePartition makes sure a bundle of bundleLen bytes fits the
-// firmware partition before it is flashed. The updater writes the bundle
-// from the partition's first block on without checking its end, so a
-// bundle bigger than the partition runs into the data partition after it
-// and the bootloader can't load the images past the end.
-//
-// If the partition is smaller than the bundle (or reads as 0 / absurdly
-// large), it is re-created with 0xC6 0x94 at DefaultFirmwarePartitionKiB
-// (or the bundle's size, if bigger): the iPod rewrites its partition map
-// for the disk as it is now and moves the data partition behind the new
-// firmware partition, so whatever was on the data partition is gone.
-// A partition that is big enough is left alone.
-//
-// It returns the size before and after, in KiB (equal when nothing was
-// done). An error wrapping ErrFirmwarePartitionUnknown means nothing was
-// written; any other error means the re-creation was sent and failed.
-func EnsureFirmwarePartition(s SCSI, bundleLen int) (before, after uint32, err error) {
-	before, err = FirmwarePartitionSize(s)
+// FirmwarePartitionFits asks the iPod whether a bundle of bundleLen bytes
+// fits its firmware partition (0xC6 0x95; nothing is written). The updater
+// writes the bundle from the partition's first block on without checking
+// its end, so a bundle bigger than the partition runs into the data
+// partition after it and the bootloader can't load the images past the
+// end. A size of 0 or an absurdly large one doesn't fit either. An error
+// wraps ErrFirmwarePartitionUnknown.
+func FirmwarePartitionFits(s SCSI, bundleLen int) (sizeKiB uint32, fits bool, err error) {
+	sizeKiB, err = FirmwarePartitionSize(s)
 	if err != nil {
-		return 0, 0, err
+		return 0, false, err
 	}
+	return sizeKiB, sizeKiB >= firmwarePartitionNeedKiB(bundleLen) && sizeKiB < 4<<20, nil
+}
+
+// RecreateFirmwarePartition re-creates the firmware partition with 0xC6
+// 0x94 at DefaultFirmwarePartitionKiB (or the bundle's size, if bigger),
+// for a bundle that FirmwarePartitionFits says doesn't fit: the iPod
+// rewrites its partition map for the disk as it is now and moves the data
+// partition behind the new firmware partition, so whatever was on the data
+// partition is gone. It returns the new size in KiB, read back.
+func RecreateFirmwarePartition(s SCSI, bundleLen int) (after uint32, err error) {
 	need := firmwarePartitionNeedKiB(bundleLen)
-	if before >= need && before < 4<<20 {
-		return before, before, nil
-	}
 	size := uint32(DefaultFirmwarePartitionKiB)
 	if need > size {
 		size = need
 	}
 	fields := []byte{byte(size >> 24), byte(size >> 16), byte(size >> 8), byte(size)}
 	if _, err := ipodCommand(s, CreateFirmwarePartition, fields, nil, 2*time.Minute); err != nil {
-		return before, 0, fmt.Errorf("CreateFirmwarePartition (%d KiB): %w", size, err)
+		return 0, fmt.Errorf("CreateFirmwarePartition (%d KiB): %w", size, err)
 	}
 	after, err = FirmwarePartitionSize(s)
 	if err != nil {
-		return before, 0, fmt.Errorf("after CreateFirmwarePartition (%d KiB): %v", size, err)
+		return 0, fmt.Errorf("after CreateFirmwarePartition (%d KiB): %v", size, err)
 	}
 	if after < need {
-		return before, after, fmt.Errorf("the firmware partition is %d KiB after re-creating it at "+
+		return after, fmt.Errorf("the firmware partition is %d KiB after re-creating it at "+
 			"%d KiB; the firmware needs %d KiB", after, size, need)
 	}
-	return before, after, nil
+	return after, nil
+}
+
+// The iPod's clock over SCSI (bluewheel flash.py --sync-clock): WRITE / READ BUFFER mode 1, 12 bytes, the command
+// libgpod's ipod-time-sync sends.
+var (
+	clockWriteCDB = []byte{0x3B, 0x01, 0x00, 0x0C, 0, 0, 0, 0, 0x0C, 0}
+	clockReadCDB  = []byte{0x3C, 0x01, 0x00, 0x0C, 0, 0, 0, 0, 0x0C, 0}
+)
+
+const clockBytes = 12
+
+// ClockTolerance is how far the clock read back may be from this computer.
+const ClockTolerance = 2 * time.Second
+
+// clockReadbackDelay: for 1 s after a set OSOS answers reads with the value
+// it was given instead of its clock, so the readback waits longer.
+var clockReadbackDelay = 1500 * time.Millisecond
+
+// ClockPayload is OSOS's 12 clock bytes for local time t: year and 0-based
+// day of the year (big-endian), UTC offset in 15-minute units with DST
+// included, hour, minute, second, DST flag, 3 zero bytes.
+func ClockPayload(t time.Time) []byte {
+	_, offset := t.Zone()
+	b := make([]byte, clockBytes)
+	binary.BigEndian.PutUint16(b[0:2], uint16(t.Year()))
+	binary.BigEndian.PutUint16(b[2:4], uint16(t.YearDay()-1))
+	b[4] = byte(int8(offset / 900))
+	b[5], b[6], b[7] = byte(t.Hour()), byte(t.Minute()), byte(t.Second())
+	if t.IsDST() {
+		b[8] = 1
+	}
+	return b
+}
+
+// ClockTime decodes a clock payload: the iPod's local time, in its offset.
+func ClockTime(p []byte) (time.Time, error) {
+	if len(p) < 9 {
+		return time.Time{}, fmt.Errorf("clock: %d bytes, want %d", len(p), clockBytes)
+	}
+	year, yday := int(binary.BigEndian.Uint16(p[0:2])), int(binary.BigEndian.Uint16(p[2:4]))
+	if year < 1970 || year > 2100 || yday > 365 || p[5] > 23 || p[6] > 59 || p[7] > 60 {
+		return time.Time{}, fmt.Errorf("clock: unreadable (% x)", p)
+	}
+	zone := time.FixedZone("", int(int8(p[4]))*900)
+	return time.Date(year, 1, 1, int(p[5]), int(p[6]), int(p[7]), 0, zone).AddDate(0, 0, yday), nil
+}
+
+// FormatClock prints a clock payload as "2026-11-10 23:40:05 UTC+1:00".
+func FormatClock(p []byte) string {
+	t, err := ClockTime(p)
+	if err != nil {
+		return err.Error()
+	}
+	m := int(int8(p[4])) * 15
+	sign := "+"
+	if m < 0 {
+		sign, m = "-", -m
+	}
+	s := fmt.Sprintf("%s UTC%s%d:%02d", t.Format("2006-01-02 15:04:05"), sign, m/60, m%60)
+	if p[8] != 0 {
+		s += " DST"
+	}
+	return s
+}
+
+// SyncClock sets the iPod's clock to this computer's local time, on a whole
+// second, and reads it back. drift is how far the readback is from this
+// computer (compare with ClockTolerance). OSOS keeps the new time in RAM and
+// saves it to its Preferences only later, so a reboot right after may bring
+// back the old time.
+func SyncClock(s SCSI) (before, after []byte, drift time.Duration, err error) {
+	if before, err = s.Command(clockReadCDB, nil, clockBytes, flashDefaultTO); err != nil {
+		return nil, nil, 0, fmt.Errorf("reading the clock: %w", err)
+	}
+	time.Sleep(time.Second - time.Duration(time.Now().Nanosecond()))
+	if _, err = s.Command(clockWriteCDB, ClockPayload(time.Now()), 0, flashDefaultTO); err != nil {
+		return before, nil, 0, fmt.Errorf("setting the clock: %w", err)
+	}
+	time.Sleep(clockReadbackDelay)
+	if after, err = s.Command(clockReadCDB, nil, clockBytes, flashDefaultTO); err != nil {
+		return before, nil, 0, fmt.Errorf("reading the clock back: %w", err)
+	}
+	at, err := ClockTime(after)
+	if err != nil {
+		return before, after, 0, err
+	}
+	drift = time.Since(at)
+	if drift < 0 {
+		drift = -drift
+	}
+	return before, after, drift, nil
 }
 
 // FinalizeReset flushes the iPod's drive, tells the updater we're done,

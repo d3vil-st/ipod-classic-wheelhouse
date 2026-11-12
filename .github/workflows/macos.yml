@@ -5,7 +5,8 @@
 # workflow) and on release tags.
 #
 # Like ci.yml: SUBMODULES_TOKEN reads the private bluewheel submodule, and
-# recipes.yml builds the recipes it embeds.
+# recipes.yml and installer.yml build the recipes and the bootloader
+# installer it embeds.
 name: macos
 
 # Not GitHub's macOS runners: they are free only for public repositories,
@@ -23,9 +24,13 @@ jobs:
     uses: ./.github/workflows/recipes.yml
     secrets: inherit
 
+  installer:
+    uses: ./.github/workflows/installer.yml
+    secrets: inherit
+
   macos:
     name: macOS (tests, core, SwiftUI app)
-    needs: recipes
+    needs: [recipes, installer]
     runs-on: getmac
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +53,12 @@ jobs:
           name: recipes
           path: assets/payloads/recipes
 
+      - name: Embed this run's bootloader installer
+        uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: assets/payloads
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -69,9 +80,10 @@ jobs:
         run: scripts/macos-build.sh
 
       # As on Linux: `version` prints the version, then the embedded
-      # recipes. A tag's build (a release) must embed them. The core in the
-      # app is the one checked (it loads the app's own libusb).
-      - name: Check the core's version (and, on a tag, its recipes)
+      # recipes and bootloader installer. A tag's build (a release) must
+      # embed both. The core in the app is the one checked (it loads the
+      # app's own libusb).
+      - name: Check the core's version (and, on a tag, its recipes and installer)
         shell: bash
         run: |
           # Read whole: a pipe into head or grep -q can close early, and with
@@ -84,6 +96,9 @@ jobs:
           printf '%s\n' "${out#*$'\n'}"
           if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! grep -q '^recipes: [1-9]' <<<"$out"; then
             echo "::error::$bin embeds no recipes: a release must"; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && ! grep -q '^installer: install\.dfu ' <<<"$out"; then
+            echo "::error::$bin embeds no bootloader installer: a release must"; exit 1
           fi
 
       - uses: actions/upload-artifact@v4

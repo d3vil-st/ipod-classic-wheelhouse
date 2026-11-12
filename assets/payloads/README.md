@@ -1,10 +1,17 @@
-# Embedded payloads (build outputs — do not hand-edit)
+# Embedded payloads (build inputs: never committed)
 
-This directory is filled by CI (or `make fetch-payloads`) and embedded into
-the wheelhouse binary with `go:embed`. It holds, per supported firmware:
+`go build` embeds what is in this directory into the wheelhouse binary
+(package `assets`). Everything but the READMEs is filled before the build,
+by a script or by CI, and is ignored by git:
 
-- the freeboot mks5lboot ONB-installer payload (Apple-byte-free),
-- the bluewheel OSOS recipe + CFW_EXTRA,
-- `golden.json` — device-tested output hashes for the fail-closed gate.
+- `install.dfu`: the bootloader installer, built from source with freeboot
+  (`third_party/freeboot`: Rockbox's mks5lboot with freeboot's ONB patcher,
+  no Apple inputs). `make installer` (`scripts/installer.sh`) builds it and
+  refuses a build that isn't the pinned one (`InstallDFUPin`,
+  `internal/device/install_dfu.go`); CI's `installer.yml` does the same.
+- `recipes/recipes.tar.zst`: the bluewheel recipes; see
+  [recipes/README.md](recipes/README.md).
+
+A build without them compiles, runs its tests, and has nothing to install.
 
 **Nothing here may contain Apple code or data.**

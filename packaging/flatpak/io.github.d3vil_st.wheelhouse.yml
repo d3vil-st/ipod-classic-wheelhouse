@@ -3,7 +3,8 @@
 # Flatpak build of wheelhouse's GTK4 + libadwaita GUI (make flatpak).
 # The GNOME runtime provides GTK and libadwaita (the GUI needs libadwaita
 # >= 1.6: GNOME 47 or newer). Builds from the working tree,
-# including the recipes embedded under assets/payloads/recipes.
+# including what is embedded from assets/payloads (the recipes and the
+# bootloader installer).
 #
 # Local builds fetch Go modules over the network (build-args below);
 # Flathub would need them vendored instead.

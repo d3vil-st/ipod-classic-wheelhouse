@@ -57,7 +57,8 @@ type Object struct{ p unsafe.Pointer }
 func (o *Object) ptr() C.gpointer { return C.gpointer(o.p) }
 
 // connect: f is func(), func(*Variant) (3-argument signals: a GAction's
-// "activate") or, with ret, func() bool.
+// "activate"), func(string) (3-argument signals with a string: an alert
+// dialog's "response") or, with ret, func() bool.
 func (o *Object) connect(signal string, args int, f any) {
 	s := C.CString(signal)
 	defer C.free(unsafe.Pointer(s))
@@ -74,6 +75,8 @@ func goSignal(self, arg C.gpointer, h C.guintptr) {
 		f()
 	case func(*Variant):
 		f(&Variant{Object{unsafe.Pointer(arg)}})
+	case func(string):
+		f(C.GoString((*C.char)(unsafe.Pointer(arg))))
 	}
 }
 

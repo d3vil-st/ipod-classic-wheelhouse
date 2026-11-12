@@ -26,8 +26,9 @@ import (
 // partition holds the MSE: only the firmware is written, and Apple's
 // bootloader updater in it restores the boot flash on the next start. A
 // firmware partition too small for it (a new or wiped disk gets 64 MiB
-// from OSOS) is re-created first, which re-creates the data partition too
-// (ensureFirmwarePartition).
+// from OSOS) is re-created first, which erases the data partition: the user
+// is asked if the disk holds files, and the data partition is formatted
+// after the restart (planData, erase.go).
 //
 // Pins (embedded, or opts.PinsFile / $WHEELHOUSE_FIRMWARE_JSON, and the
 // recovery images' in internal/device/wtf.go) gate every byte before the
@@ -43,7 +44,7 @@ func Restore(ui UI, opts RestoreOptions) error {
 	left := stoppedNothing // where a stop leaves the iPod
 	err := restore(ui, opts, &left)
 	if errors.Is(err, ErrAborted) {
-		err = stopped(left)
+		err = stoppedAs(err, left)
 	}
 	return ended(err, false)
 }
@@ -265,13 +266,21 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 	if err := recheck(d.Bound, device.KindClassic, device.ModeDisk); err != nil {
 		return fmt.Errorf("restore: %w; nothing was written", err)
 	}
+	plan, err := planData(ui, d, mse, opts.Erase)
+	if err != nil {
+		if errors.Is(err, ErrAborted) {
+			return err
+		}
+		return fmt.Errorf("restore: %w; nothing was written", err)
+	}
 	if err := beginWrite(ui); err != nil {
 		return err
 	}
 	defer endWrite(ui) // the flash and the restart that finishes it
-	if err := ensureFirmwarePartition(ui, d, len(mse)); err != nil {
+	if err := plan.recreatePartition(ui, d); err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
+	syncClock(ui, d)
 	err = dfuFlash(d, mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
 	if err != nil {
 		return err
@@ -282,6 +291,15 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 	ui.Step(4, 4, "Restart")
 	if err := dfuReboot(d); err != nil {
 		return err
+	}
+	endWrite(ui)
+	d.Close() // the iPod restarts: that connection is gone
+	if err := plan.format(ui, d.Bound, false); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	if plan.fs != "" {
+		ui.Info("Done: the iPod has Apple's firmware.")
+		return nil
 	}
 	ui.Info("Done: the iPod restarts with Apple's firmware.")
 	return nil

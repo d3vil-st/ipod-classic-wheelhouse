@@ -140,10 +140,27 @@ the disk every time, which erases them; WheelHouse does it only when it has
 to:
 
 - Before flashing (restore, install and update alike) it asks the iPod for
-  the firmware partition's size. If the firmware doesn't fit, it re-creates
-  the partition at 192 MiB, as iTunes does, and says so. That moves the
-  music partition behind it, so what was on it is gone: format it in disk
-  mode afterwards if the iPod doesn't set it up itself.
+  the firmware partition's size. If the firmware doesn't fit, the partition
+  has to be re-created (at 192 MiB, as iTunes does). That moves the music
+  partition behind it, so **everything on the music partition is gone**.
+- WheelHouse asks before it does that, with nothing written yet: back up
+  the iPod's files first. On the command line the answer is the word `yes`
+  (`--yes` doesn't give it; `--erase-data` does, for scripts); the apps
+  show a dialog. Say no and the iPod is left as it was.
+- In the same check it looks for a disk with no partition table and no
+  filesystem (a new card, or a format that was cut short), whether or not
+  the firmware fits. Such a disk has no files to lose, but the iPod can't
+  keep music on it: WheelHouse asks whether to format it. Say no and the
+  firmware is flashed and the disk left as it is (`--format <fs>` answers
+  yes on the command line).
+- After the flash and the restart WheelHouse formats the music partition
+  itself, empty, ready to be set up and synced in iTunes: FAT32 (one DOS
+  partition, 32 KiB clusters) or HFS+ (an Apple partition map, 16 KiB
+  allocation blocks, not journaled), the two layouts of working iPods. On
+  Linux you choose (`--format fat32`, the default, or `--format hfsplus`;
+  the app's dialog has a button for each); on macOS it is HFS+, because
+  iTunes, Music and Finder refuse a FAT32 iPod there; on Windows FAT32.
+  The iPod is left in disk mode, as if just connected.
 - That is the case on a new or wiped disk (an iFlash card, for one): the
   iPod gives a disk without a firmware partition a 64 MiB one by itself,
   and Apple's 2.0.4 firmware is 89.3 MiB. Flashed into it, the firmware's
@@ -153,6 +170,23 @@ to:
   map no longer fits the disk and the iPod stays in disk mode: zero the
   start of the cards (the first 256 MiB) and restore. WheelHouse can't see
   the hidden map from disk mode, only the firmware partition's size.
+- Formatting the music partition yourself (WheelHouse does it only in the
+  two cases above): FAT32 with **32 KiB clusters**.
+  The iPod's disk has 4 KiB sectors, and on a big disk `mkfs.fat` picks
+  bigger clusters (128 KiB on 256 GB), which the iPod's firmware can't
+  use: it mounts the volume but can't read the music library (0 songs) or
+  keep its settings (it asks for the language at every start).
+
+  ```sh
+  mkfs.fat -F 32 -S 4096 -s 8 -n IPOD /dev/sdX1
+  ```
+
+Before flashing, WheelHouse also sets the iPod's clock to this computer's
+time, as bluewheel's `flash.py --sync-clock` does (SCSI WRITE BUFFER, the
+command libgpod's `ipod-time-sync` sends), and says what the iPod's clock
+read before and after. The iPod keeps the new time in memory and saves it
+only later, so the restart after the flash may bring back the old time.
+`wheelhouse sync-clock` does only that, with the iPod in disk mode.
 
 Apple's recovery images are not in WheelHouse: they are downloaded from
 Apple (iTunes' recovery bundles, `x12230000_Recovery.ipsw` and the model's
@@ -181,8 +215,9 @@ bootloader, its 4,127 music files (30 GB) untouched.
 WheelHouse is an orchestrator. The real work lives in two projects pulled
 in as submodules under `third_party/`:
 
-- [`freeboot`](third_party/freeboot) — the ONB patcher (ships one
-  universal, Apple-byte-free `install.dfu`, self-patching on-device).
+- [`freeboot`](third_party/freeboot) — the ONB patcher (one universal,
+  Apple-byte-free `install.dfu`, self-patching on-device, built from
+  source: Rockbox's mks5lboot with freeboot's patcher).
 - [`bluewheel`](third_party/bluewheel) — the patched-OSOS firmware; also
   the reference for WheelHouse's Go port of the DFU + recovery payload + decrypt
   subset (see its `toolkit/wind3x.py`, device-tested).
@@ -195,8 +230,9 @@ upstream [wInd3x](https://github.com/freemyipod/wInd3x), as is the
 DFU → WTF → disk-mode sequence of its `restore` (restore from DFU).
 
 The OSOS recipe (bluewheel's `--emit-recipe` output: payload blobs plus
-pinned hashes) is embedded into the binary at build
-time and never committed to this repository. The user's machine
+pinned hashes) and the bootloader installer (freeboot's `install.dfu`) are
+built from the submodules, embedded into the binary at build time and never
+committed to this repository: it holds no binary of either. The user's machine
 reconstructs every Apple-derived artifact from the user's own device,
 checks it against a device-tested hash, and refuses to flash on a
 mismatch.
@@ -211,9 +247,15 @@ git submodule update --init --recursive
 
 ## Build (developers)
 
-Fill `assets/payloads/recipes` first, from either source:
+Fill `assets/payloads` first: the bootloader installer, and the recipes
+from either source:
 
 ```sh
+# the bootloader installer, built from the freeboot submodule (needs
+# arm-none-eabi-gcc and binutils, gcc, make, python3, libusb's headers;
+# fetches Rockbox's pinned commit, or ROCKBOX=<a clone that has it>)
+make installer
+
 # a recipe artifact (directory, .tar.gz, or https URL; optional RECIPES_SHA256)
 make recipes-fetch RECIPES=path/or/url
 # or build them yourself with bluewheel: every feature set on both firmwares
@@ -234,7 +276,17 @@ with bluewheel's `build.py --without-firmware`. Each set takes its goldens
 (the tested bundle's hashes) from bluewheel's committed
 `firmware/goldens.json`, but only for the same version and byte-identical
 output. The import refuses any recipe without them, and every platform
-build embeds the result.
+build embeds the result. `.github/workflows/installer.yml` builds the
+bootloader installer the same way, with `scripts/installer.sh`.
+
+**The bootloader installer is pinned by its hash.** `make installer` builds
+freeboot's `install.dfu` from the submodule's commit in a temporary clone.
+The build is reproducible (Fedora 45's `arm-none-eabi-gcc` 15.2.0, as in
+CI), and `InstallDFUPin` (`internal/device/install_dfu.go`) is the sha256 of
+the build that was checked on a device: the script refuses a build with
+another hash, and WheelHouse refuses to send one. A build without
+`assets/payloads/install.dfu` compiles and runs its tests, and `install`
+refuses (`wheelhouse version` says `installer: none embedded`).
 
 **WheelHouse pins bluewheel only at release tags.** bluewheel's version is
 its release tag (`v0.2.0`) for a build at that tag, and a development
@@ -273,6 +325,20 @@ git commit -m "bluewheel v0.2.0"
 
 Then tag WheelHouse as usual; its CI builds the recipes at that release.
 
+### Moving freeboot to a release
+
+The submodule is at freeboot `v0.1.0`. After a freeboot release:
+
+```sh
+git -C third_party/freeboot fetch --tags origin
+git -C third_party/freeboot checkout v0.2.0
+make installer        # refuses: prints the new build's sha256
+```
+
+Set `InstallDFUPin` to that hash, `make installer` again, and check the
+build on an iPod (an install from Apple's bootloader) before committing
+the submodule and the pin together.
+
 A release's notes on GitHub are its tag's message (`git tag -a vX.Y.Z`):
 the first line is the release's title, the rest its text, written for
 the people who install it. `release.yml` adds which file is for what and
@@ -284,7 +350,7 @@ and disks above 128 GiB (1.1.2). bluewheel defines them and the rules for
 combining them (`firmware/features.json` in the submodule).
 
 Every valid combination is pre-built, 96 on 2.0.4, 96 on 1.1.2 and 6 on the
-5.5G's 1.3, with the demo variants (bluewheel v0.3.0). They are embedded as
+5.5G's 1.3, with the demo variants (bluewheel v0.3.1). They are embedded as
 one zstd archive (`assets/payloads/recipes/recipes.tar.zst`) whose window
 spans all of them, so their shared bytes are stored once: 16.0 MB of recipes
 take 190 KB.

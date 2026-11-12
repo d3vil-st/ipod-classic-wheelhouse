@@ -872,14 +872,30 @@ func (d *Device) FlashBundle(mse []byte, progress func(percent int)) error {
 	return FlashFirmware(d.disk, mse, progress)
 }
 
-// EnsureFirmwarePartition makes room for a bundle of bundleLen bytes in
-// the firmware partition before FlashBundle (see the package function of
-// that name): it re-creates the partition when it is too small.
-func (d *Device) EnsureFirmwarePartition(bundleLen int) (before, after uint32, err error) {
+// FirmwarePartitionFits: see the package function. Nothing is written.
+func (d *Device) FirmwarePartitionFits(bundleLen int) (sizeKiB uint32, fits bool, err error) {
 	if d == nil || d.disk == nil {
-		return 0, 0, fmt.Errorf("%w: no iPod in disk mode open", ErrFirmwarePartitionUnknown)
+		return 0, false, fmt.Errorf("%w: no iPod in disk mode open", ErrFirmwarePartitionUnknown)
 	}
-	return EnsureFirmwarePartition(d.disk, bundleLen)
+	return FirmwarePartitionFits(d.disk, bundleLen)
+}
+
+// RecreateFirmwarePartition: see the package function. It erases the data
+// partition.
+func (d *Device) RecreateFirmwarePartition(bundleLen int) (after uint32, err error) {
+	if d == nil || d.disk == nil {
+		return 0, errors.New("device.RecreateFirmwarePartition: no iPod in disk mode open")
+	}
+	return RecreateFirmwarePartition(d.disk, bundleLen)
+}
+
+// SyncClock sets the iPod's clock to this computer's time (see the
+// package function of that name).
+func (d *Device) SyncClock() (before, after []byte, drift time.Duration, err error) {
+	if d == nil || d.disk == nil {
+		return nil, nil, 0, errors.New("device.SyncClock: no iPod in disk mode open")
+	}
+	return SyncClock(d.disk)
 }
 
 // Reboot finalizes the updater and ejects the medium, which makes the

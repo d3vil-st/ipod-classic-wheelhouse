@@ -7,16 +7,22 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"hash/crc32"
 	"testing"
 )
 
-// TestInstallDFUEmbeddedPin proves the file go:embed'd from
-// internal/device/install.dfu matches freeboot's current build pin.
-// The init() in install_dfu.go would panic on mismatch, but a plain
-// test lets any curious dev see the hash in verbose mode.
+// TestInstallDFUEmbeddedPin proves the embedded install.dfu
+// (assets/payloads/install.dfu, built by scripts/installer.sh) is
+// freeboot's pinned build. A build without it has nothing to check.
 func TestInstallDFUEmbeddedPin(t *testing.T) {
 	bytes := InstallDFUBytes()
+	if bytes == nil {
+		if err := CheckInstallDFU(); !errors.Is(err, ErrNoInstaller) {
+			t.Fatalf("CheckInstallDFU without install.dfu = %v; want ErrNoInstaller", err)
+		}
+		t.Skip("no install.dfu embedded (make installer)")
+	}
 	if len(bytes) != 110396 {
 		t.Fatalf("install.dfu len = %d; want 110396", len(bytes))
 	}
@@ -26,6 +32,21 @@ func TestInstallDFUEmbeddedPin(t *testing.T) {
 	}
 	if string(bytes[:4]) != IMG1Magic {
 		t.Fatalf("install.dfu magic = %q; want %q", string(bytes[:4]), IMG1Magic)
+	}
+	if err := CheckInstallDFU(); err != nil {
+		t.Fatalf("CheckInstallDFU: %v", err)
+	}
+}
+
+// TestCheckInstallDFURefuses: no installer, and one that isn't the pinned
+// build, are both refused before anything is sent.
+func TestCheckInstallDFURefuses(t *testing.T) {
+	if err := checkInstallDFU(nil); !errors.Is(err, ErrNoInstaller) {
+		t.Errorf("checkInstallDFU(nil) = %v; want ErrNoInstaller", err)
+	}
+	other := append([]byte(IMG1Magic), make([]byte, 64)...)
+	if err := checkInstallDFU(other); err == nil || errors.Is(err, ErrNoInstaller) {
+		t.Errorf("checkInstallDFU(another build) = %v; want a pin mismatch", err)
 	}
 }
 

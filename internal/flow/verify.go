@@ -42,6 +42,7 @@ func stepVerify(st *state) error {
 	if err != nil {
 		return err
 	}
+	st.restarted = true
 	if err := checkStarted(info, lr, classicRestoreHint); err != nil {
 		return err
 	}

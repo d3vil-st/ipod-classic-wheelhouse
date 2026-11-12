@@ -28,8 +28,9 @@
 // Neither image is written anywhere: an iPod that stops in WTF or in the
 // recovery firmware is reset (Menu+Select) back into DFU. Nothing here
 // formats the disk; the firmware partition is re-created (0xC6 0x94) only
-// when it is too small for the MSE (EnsureFirmwarePartition, before the
-// flash), as iTunes' restore does every time.
+// when it is too small for the MSE (RecreateFirmwarePartition, before the
+// flash), as iTunes' restore does every time; the flow then formats the
+// music partition after the restart (FormatData).
 //
 // The images are Apple's: wheelhouse carries only their sizes and hashes
 // (RecoveryImage) and downloads them from Apple on the user's machine.

@@ -15,6 +15,11 @@
 # (scripts/recipes.sh local), or set RECIPES=<dir|.tar.gz|https URL>
 # [RECIPES_SHA256=hex] to import an artifact first.
 #
+# The bootloader installer, assets/payloads/install.dfu, is never committed
+# either: scripts/installer.sh builds it (it needs the ARM toolchain), or
+# copy it from where you built it. The build refuses one that isn't the
+# pinned build.
+#
 # The app is signed ad hoc (enough to run it on the Mac that built it, and
 # for Apple Silicon); a copy downloaded elsewhere needs right-click > Open
 # once, until it is signed with a Developer ID and notarized.
@@ -57,6 +62,11 @@ if [ -n "${RECIPES:-}" ]; then
 fi
 if [ ! -f assets/payloads/recipes/recipes.tar.zst ]; then
 	echo "warning: no recipes embedded (assets/payloads/recipes/recipes.tar.zst): the app will have nothing to install" >&2
+fi
+if [ -f assets/payloads/install.dfu ]; then
+	scripts/installer.sh check
+else
+	echo "warning: no bootloader installer embedded (assets/payloads/install.dfu, scripts/installer.sh): the app will refuse to install" >&2
 fi
 
 step "Building the Go core"

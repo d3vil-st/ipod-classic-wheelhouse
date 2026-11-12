@@ -1,5 +1,5 @@
 # wheelhouse — developer convenience targets.
-.PHONY: build gtk flatpak windows snap doctor test tidy submodules recipes-fetch recipes-local recipes-audit video-golden-test recipes-list recipes-clean clean
+.PHONY: build gtk flatpak windows snap doctor test tidy submodules installer recipes-fetch recipes-local recipes-audit video-golden-test recipes-list recipes-clean clean
 
 # The version stamped into the binaries: the git tag, or WHEELHOUSE_VERSION=
 # (see scripts/version.sh).
@@ -55,6 +55,12 @@ tidy:
 
 submodules:       ## Fetch submodules (incl. rockbox via freeboot).
 	git submodule update --init --recursive
+
+# The bootloader installer is embedded at build time too,
+# assets/payloads/install.dfu, and never committed: built from the freeboot
+# submodule, and refused unless it is the pinned build (InstallDFUPin).
+installer:        ## Build install.dfu with freeboot into assets/payloads: [FREEBOOT=dir] [ROCKBOX=dir] [FORCE_INSTALLER=1]; needs arm-none-eabi-gcc.
+	scripts/installer.sh
 
 # Recipes are embedded at build time as one archive,
 # assets/payloads/recipes/recipes.tar.zst, which is never committed: fill it

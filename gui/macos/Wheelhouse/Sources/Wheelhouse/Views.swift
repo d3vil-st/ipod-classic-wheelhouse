@@ -408,7 +408,8 @@ struct RestoreConfirmView: View {
             Text("WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. " +
                  "Only the firmware is written: the music and other files on the iPod stay, " +
                  "unless its firmware partition is too small for Apple's firmware (a new or wiped " +
-                 "disk): then it is re-created first, as iTunes does, and the music partition with it. " +
+                 "disk). Then the partition has to be re-created, which erases the music partition: " +
+                 "WheelHouse asks first if there are files to lose, and formats it afterwards. " +
                  "Connect the iPod normally; one that only shows a blank screen (DFU mode) can be " +
                  "connected as it is, and is restored from DFU through Apple's recovery mode, as " +
                  "iTunes does. Keep it connected until it is done.")
@@ -502,6 +503,20 @@ struct FlowView: View {
                 }
                 .frame(minHeight: 160)
             }
+        }
+        // The core's one question: its default (and Escape) is not to erase.
+        // Only the buttons answer it (they clear eraseQuestion, which closes it).
+        .alert(model.eraseIsFormat ? "Format the iPod's disk?" : "Erase the iPod's music?",
+               isPresented: Binding(get: { model.eraseQuestion != nil }, set: { _ in })) {
+            if model.eraseIsFormat { // a disk with no filesystem: nothing is lost
+                Button("Format") { model.answerErase(true) }
+                Button("Don't format", role: .cancel) { model.answerErase(false) }
+            } else {
+                Button("Erase and continue", role: .destructive) { model.answerErase(true) }
+                Button("Don't erase", role: .cancel) { model.answerErase(false) }
+            }
+        } message: {
+            Text(model.eraseQuestion ?? "")
         }
     }
 }

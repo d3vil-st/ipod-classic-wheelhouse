@@ -279,3 +279,15 @@ func (d *AlertDialog) SetDefaultResponse(id string) {
 func (d *AlertDialog) SetCloseResponse(id string) {
 	cstr(id, func(i *C.char) { C.adw_alert_dialog_set_close_response(d.ad(), i) })
 }
+
+// SetResponseDestructive styles a response's button as one that destroys
+// something.
+func (d *AlertDialog) SetResponseDestructive(id string) {
+	cstr(id, func(i *C.char) {
+		C.adw_alert_dialog_set_response_appearance(d.ad(), i, C.ADW_RESPONSE_DESTRUCTIVE)
+	})
+}
+
+// ConnectResponse runs f with the ID of the response chosen (the close
+// response when the dialog is dismissed).
+func (d *AlertDialog) ConnectResponse(f func(id string)) { d.connect("response", 3, f) }

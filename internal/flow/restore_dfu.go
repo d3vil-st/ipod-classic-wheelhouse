@@ -16,8 +16,9 @@ import (
 // through the 0xC6 updater as in the restore from disk mode. On the next
 // start Apple's bootloader updater (aupd, in the MSE) rewrites the boot
 // flash. Only the firmware is written, so the music stays, unless the
-// firmware partition is too small for the MSE: then it is re-created first
-// (ensureFirmwarePartition), which re-creates the data partition too.
+// firmware partition is too small for the MSE: then it is re-created first,
+// which erases the data partition; the user is asked if the disk holds
+// files, and it is formatted after the restart (planData, erase.go).
 
 // The calls the restore from DFU makes (from dfuWaitDisk on, the restore
 // from disk mode too), replaceable in tests.
@@ -29,7 +30,7 @@ var (
 	dfuWaitDisk     = (*device.Device).WaitDiskMode
 	dfuIdentify     = (*device.Device).Identify
 	dfuFlash        = (*device.Device).FlashBundle
-	dfuEnsureFwPart = (*device.Device).EnsureFirmwarePartition
+	dfuSyncClock    = (*device.Device).SyncClock
 	dfuReboot       = (*device.Device).Reboot
 	loadRecovery    = device.LoadRecoveryImage
 	loadStockMSE    = stockMSE
@@ -105,7 +106,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	} else {
 		ui.Step(1, n, "Wait for the iPod in DFU mode")
 		ui.Info("Restoring from DFU mode, as iTunes does. Only the firmware is written: your " +
-			"music stays, unless the firmware partition is too small for it.")
+			"music stays, unless the firmware partition is too small for it (then you are asked).")
 		if d, err = dfuWaitDFU(dfuFindWait, b); err != nil {
 			return fmt.Errorf("restore: %w", plainTimeout(ui, err, "the iPod didn't stay in DFU mode: "+
 				"connect it as it is (a blank screen), or hold Menu+Select about 8 seconds until the "+
@@ -224,11 +225,19 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	if err := recheck(b, device.KindClassic, device.ModeDisk); err != nil {
 		return fmt.Errorf("restore: %w; nothing was written", err)
 	}
+	plan, err := planData(ui, d, mse, opts.Erase)
+	if err != nil {
+		if errors.Is(err, ErrAborted) {
+			return err
+		}
+		return fmt.Errorf("restore: %w; nothing was written", err)
+	}
 	if err := beginWrite(ui); err != nil {
 		return err
 	}
-	err = ensureFirmwarePartition(ui, d, len(mse))
+	err = plan.recreatePartition(ui, d)
 	if err == nil {
+		syncClock(ui, d)
 		err = dfuFlash(d, mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
 	}
 	if err == nil {
@@ -267,6 +276,9 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	if info.CorruptData {
 		ui.Info("Note: the iPod reports its music partition as damaged. This restore leaves it as " +
 			"it is; iTunes' or Finder's restore repairs it but erases the music.")
+	}
+	if err := plan.format(ui, b, read || serial != ""); err != nil {
+		return fmt.Errorf("restore: %w", err)
 	}
 	if !read {
 		ui.Info("Done: Apple's firmware " + fw + " is installed. Check that the iPod shows its menu.")
@@ -349,23 +361,19 @@ func waitRestoredFromDFU(ui UI, b *device.Binding) (device.DeviceInfo, string, e
 	return device.DeviceInfo{}, serial, nil
 }
 
-// ensureFirmwarePartition re-creates the iPod's firmware partition when
-// the bundle doesn't fit it (device.EnsureFirmwarePartition) and says so.
-// An iPod that doesn't report the size is flashed as before.
-func ensureFirmwarePartition(ui UI, d *device.Device, bundleLen int) error {
-	before, after, err := dfuEnsureFwPart(d, bundleLen)
+// syncClock sets the iPod's clock to this computer's time before a flash
+// (device.SyncClock), as bluewheel's flash.py --sync-clock does. A failure
+// is only reported: the flash goes on.
+func syncClock(ui UI, d *device.Device) {
+	before, after, drift, err := dfuSyncClock(d)
 	switch {
-	case errors.Is(err, device.ErrFirmwarePartitionUnknown):
-		ui.Info(fmt.Sprintf("Couldn't read the iPod's firmware partition size (%v); flashing "+
-			"without checking it.", err))
-		return nil
 	case err != nil:
-		return fmt.Errorf("re-creating the firmware partition: %w; the firmware was not flashed", err)
-	case after != before:
-		ui.Info(fmt.Sprintf("The firmware partition was %d KiB, too small for this firmware "+
-			"(%d KiB): re-created at %d KiB. The data partition behind it was re-created too, so "+
-			"what was on it is gone; format it in disk mode if the iPod doesn't set it up itself.",
-			before, (bundleLen+1023)/1024, after))
+		ui.Info(fmt.Sprintf("Couldn't set the iPod's clock (%v); going on.", err))
+	case drift > device.ClockTolerance:
+		ui.Info(fmt.Sprintf("Set the iPod's clock, but it reads %s, %s off this computer's time.",
+			device.FormatClock(after), drift.Round(time.Second)))
+	default:
+		ui.Info(fmt.Sprintf("Set the iPod's clock to this computer's time: %s (it had %s).",
+			device.FormatClock(after), device.FormatClock(before)))
 	}
-	return nil
 }

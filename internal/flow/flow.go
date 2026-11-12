@@ -65,6 +65,10 @@ type Options struct {
 	// without Firmware. Empty (the command line): step 1 reads the iPod.
 	IPodGUID string
 
+	// Erase: what the user already said about erasing the music partition,
+	// should the firmware not fit the firmware partition (planData).
+	Erase Erase
+
 	// The 5.5G (Firmware "1.3") only:
 	Disk   string // the iPod's whole-disk node; empty = the only one attached
 	IPSW   string // Apple's iPod_25.1.3.ipsw; empty = download into the cache
@@ -82,6 +86,7 @@ type FlashOSOSOptions struct {
 	RecipeDir string // development override: a bluewheel --emit-recipe dir
 	Firmware  string // empty = default supported firmware
 	Profile   string // embedded recipe profile; empty = bundle.DefaultProfile
+	Erase     Erase  // as in Options
 }
 
 // recipeSource is where the OSOS recipe comes from: a --recipe dir
@@ -251,6 +256,10 @@ type RestoreOptions struct {
 	// restored from DFU, and one in disk mode from disk mode.
 	FromDFU bool
 
+	// Erase: what the user already said about erasing the music partition,
+	// should the firmware not fit the firmware partition (planData).
+	Erase Erase
+
 	// The 5.5G (Firmware "1.3") only:
 	Disk         string // the iPod's whole-disk node; empty = the only one attached
 	DryRun       bool   // plan and report, write nothing
@@ -274,6 +283,8 @@ type state struct {
 	bundle []byte // pre-built patched bundle; nil = build in stepFlashOSOS
 	inDFU  bool   // the iPod is (or was seen) in DFU: a stop or a failure says how to restart it
 	flashed bool  // the custom firmware is flashed: a stop says so
+	plan      dataPlan // the firmware and music partitions (planData, at the flash)
+	restarted bool     // stepVerify saw the iPod back in disk mode
 }
 
 // Steps is the install, one step per thing the user sees happen: the
@@ -319,6 +330,10 @@ func install(ui UI, opts Options, inDFU *bool) error {
 	if err != nil {
 		return err
 	}
+	// Before anything is asked of the iPod: step 4 sends the installer.
+	if err := device.CheckInstallDFU(); err != nil {
+		return err
+	}
 	st := &state{ui: ui, opts: opts, recipe: src, requested: requested, bound: newClassic()}
 	startFlow(ui)
 	defer endFlow(ui)
@@ -334,13 +349,13 @@ func install(ui UI, opts Options, inDFU *bool) error {
 			// Steps 1-3 write nothing; step 4 is the bootloader patch.
 			switch {
 			case st.flashed:
-				return stopped(stoppedFlashed)
+				return stoppedAs(err, stoppedFlashed)
 			case i == 0 && !st.inDFU:
-				return stopped(stoppedNothing)
+				return stoppedAs(err, stoppedNothing)
 			case i < 4:
-				return stopped(stoppedInDFU)
+				return stoppedAs(err, stoppedInDFU)
 			}
-			return stopped(stoppedPatched)
+			return stoppedAs(err, stoppedPatched)
 		}
 		if err != nil {
 			return fmt.Errorf("%d. %s: %w", i+1, s.Name, err)
@@ -360,6 +375,8 @@ type UpdateOptions struct {
 	// CacheOnly: fail instead of entering DFU when the decrypted firmware
 	// is not cached (flash-osos).
 	CacheOnly bool
+	// Erase: as in Options.
+	Erase Erase
 
 	// The 5.5G (Firmware "1.3") only, as in Options. There, update is
 	// install: the 5.5G has no bootloader patch to keep or skip.
@@ -419,7 +436,7 @@ func update(ui UI, opts UpdateOptions, inDFU *bool) error {
 	}
 	bound := newClassic()
 	st := &state{ui: ui, opts: Options{RecipeDir: opts.RecipeDir, Firmware: opts.Firmware,
-		Profile: opts.Profile}, dev: newDevice(ui, bound), bound: bound, requested: opts.Firmware}
+		Profile: opts.Profile, Erase: opts.Erase}, dev: newDevice(ui, bound), bound: bound, requested: opts.Firmware}
 	startFlow(ui)
 	defer endFlow(ui)
 	defer func() { st.dev.Close() }()
@@ -428,11 +445,11 @@ func update(ui UI, opts UpdateOptions, inDFU *bool) error {
 		if errors.Is(err, ErrAborted) {
 			switch {
 			case st.flashed:
-				return stopped(stoppedFlashed)
+				return stoppedAs(err, stoppedFlashed)
 			case st.inDFU:
-				return stopped(stoppedInDFU)
+				return stoppedAs(err, stoppedInDFU)
 			}
-			return stopped(stoppedNothing)
+			return stoppedAs(err, stoppedNothing)
 		}
 		return err
 	}
@@ -581,7 +598,7 @@ func decryptForUpdate(st *state, fw string, ranges []device.DonorRange) (*device
 // for the bootloader patch.
 func FlashOSOS(ui UI, opts FlashOSOSOptions) error {
 	return Update(ui, UpdateOptions{RecipeDir: opts.RecipeDir, Firmware: opts.Firmware,
-		Profile: opts.Profile, Freebooted: true, CacheOnly: true})
+		Profile: opts.Profile, Freebooted: true, CacheOnly: true, Erase: opts.Erase})
 }
 
 // Doctor reports host readiness: can we open libusb, is an iPod
@@ -593,7 +610,14 @@ func Doctor(out io.Writer) error {
 	// Payload sizes — a pure-Go check, always on.
 	fmt.Fprintf(out, "  [ok] HaxdfuN3GPayload: %d bytes\n", len(device.HaxdfuN3GPayload))
 	fmt.Fprintf(out, "  [ok] DecryptN3GPayload: %d bytes\n", len(device.DecryptN3GPayload))
-	fmt.Fprintf(out, "  [ok] install.dfu (freeboot ONB installer): %d bytes\n", len(device.InstallDFUBytes()))
+	switch err := device.CheckInstallDFU(); {
+	case err == nil:
+		fmt.Fprintf(out, "  [ok] install.dfu (freeboot ONB installer): %d bytes\n", len(device.InstallDFUBytes()))
+	case errors.Is(err, device.ErrNoInstaller):
+		fmt.Fprintln(out, "  [--] install.dfu (freeboot ONB installer): none in this build (make installer)")
+	default:
+		fmt.Fprintf(out, "  [X ] install.dfu (freeboot ONB installer): %v\n", err)
+	}
 
 	// USB context.
 	ctx, err := device.NewUSBContext()
@@ -1000,6 +1024,41 @@ func Identify(out io.Writer, raw bool) error {
 	return nil
 }
 
+// SyncClockCLI is `wheelhouse sync-clock`: in disk mode, the iPod
+// classic's clock is set to this computer's local time (device.SyncClock)
+// and read back, without writing anything else.
+func SyncClockCLI(out io.Writer) error {
+	list, known := listIPods()
+	if known && len(list) > 1 {
+		return fmt.Errorf("%d iPods are connected; connect only the one to set", len(list))
+	}
+	if known && len(list) == 1 && list[0].Kind == device.KindVideo {
+		return errors.New("an iPod with video has no clock command over USB; set it on the iPod")
+	}
+	fmt.Fprintln(out, "==> Wait for the iPod in disk mode")
+	d := &device.Device{Log: func(s string) { fmt.Fprintln(out, "    "+s) }}
+	if err := d.WaitDiskMode(); err != nil {
+		return err
+	}
+	defer d.Close()
+	before, after, drift, err := d.SyncClock()
+	if err != nil {
+		return err
+	}
+	host := time.Now()
+	_, offset := host.Zone()
+	fmt.Fprintf(out, "    iPod had:      %s\n", device.FormatClock(before))
+	fmt.Fprintf(out, "    set to:        this computer's %s (UTC%+.2g, DST %v)\n",
+		host.Format("2006-01-02 15:04:05"), float64(offset)/3600, host.IsDST())
+	fmt.Fprintf(out, "    iPod now has:  %s\n", device.FormatClock(after))
+	if drift > device.ClockTolerance {
+		return fmt.Errorf("the iPod's clock reads %s off this computer's time", drift.Round(time.Second))
+	}
+	fmt.Fprintln(out, "Done. If the iPod shows another time, check its time zone and "+
+		"daylight saving setting (Settings > Date & Time): it shows the time in its own zone.")
+	return nil
+}
+
 // identifySeveral is identify with more than one iPod connected: each one
 // as far as the system's SCSI layer shows it (by the FireWire GUID its
 // SysInfoExtended reports, which is its USB serial), and the refusal every
@@ -1222,12 +1281,21 @@ func stepFlashOSOS(st *state) error {
 	}
 	// Flashing and the restart that finishes it are one write: endWrite
 	// comes after stepFinalReboot (or when the flow ends on an error).
+	plan, err := planData(st.ui, st.dev, outMSE, st.opts.Erase)
+	if err != nil {
+		if errors.Is(err, ErrAborted) {
+			return err
+		}
+		return fmt.Errorf("%w; the custom firmware was not flashed", err)
+	}
+	st.plan = plan
 	if err := beginWrite(st.ui); err != nil {
 		return err
 	}
-	if err := ensureFirmwarePartition(st.ui, st.dev, len(outMSE)); err != nil {
+	if err := st.plan.recreatePartition(st.ui, st.dev); err != nil {
 		return err
 	}
+	syncClock(st.ui, st.dev)
 	return st.dev.FlashBundle(outMSE, func(p int) { st.ui.Progress("Flashing", float64(p)/100) })
 }
 
@@ -1240,8 +1308,19 @@ func stepFinalReboot(st *state) error {
 }
 
 func stepDone(st *state) error {
-	if err := stepVerify(st); err != nil {
-		return err
+	verr := stepVerify(st)
+	if st.plan.fs != "" {
+		// Whether or not the check passed: the music partition is gone.
+		st.dev.Close()
+		if err := st.plan.format(st.ui, st.bound, st.restarted); err != nil {
+			if verr != nil {
+				return fmt.Errorf("%w. Also: %v", verr, err)
+			}
+			return err
+		}
+	}
+	if verr != nil {
+		return verr
 	}
 	recordPatched(st.ui, st.info, "install", st.of, st.recipe.profile)
 	st.ui.Info("Custom firmware installed. Next time, Update changes it without DFU mode.")

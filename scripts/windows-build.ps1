@@ -281,6 +281,9 @@ try {
     if (-not (Test-Path 'assets\payloads\recipes\recipes.tar.zst')) {
         Write-Warning 'no recipes embedded: the app will have nothing to install (use -Recipes).'
     }
+    if (-not (Test-Path 'assets\payloads\install.dfu')) {
+        Write-Warning 'no bootloader installer embedded (assets\payloads\install.dfu, built by scripts/installer.sh on Linux): the app will refuse to install.'
+    }
 
     Build-Exes
     Step 'Done'

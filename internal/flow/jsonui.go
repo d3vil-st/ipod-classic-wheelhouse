@@ -11,6 +11,7 @@ import (
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/diskfmt"
 )
 
 // JSONUI reports a flow as newline-delimited JSON events, one object per
@@ -23,6 +24,12 @@ import (
 //	{"event":"progress","label":"Flashing","fraction":0.42}
 //	{"event":"detected","ipod":{...DeviceJSON...}}
 //	{"event":"abortable","value":true}    (stopping is possible now, or not)
+//	{"event":"confirm","kind":"erase-data","text":"...","choices":["fat32","hfsplus"]}
+//	    (ConfirmErase: the flow waits, with nothing written, for the front
+//	    end's answer, which the program reading it hands to Answer; kind:
+//	    "erase-data" (may the music partition be erased; a no stops the
+//	    flow) or "format" (format a disk that has no filesystem; a no goes
+//	    on without); choices: the filesystems to offer, the default first)
 //	{"event":"done"}                      (Finish(nil))
 //	{"event":"error","message":"...","aborted":true,"written":false,"note":"..."}
 //	    (Finish(err); aborted: stopped by the user; written: something was
@@ -31,6 +38,15 @@ import (
 type JSONUI struct {
 	mu  sync.Mutex
 	enc *json.Encoder
+
+	amu      sync.Mutex
+	pending  chan eraseAnswer // the question waiting for Answer, if any
+	noAnswer bool             // NoAnswers: nobody is there to answer
+}
+
+type eraseAnswer struct {
+	ok bool
+	fs string
 }
 
 // NewJSONUI returns a UI that writes events to w.
@@ -76,6 +92,74 @@ type jsonEnd struct {
 type jsonAbortable struct {
 	Event string `json:"event"`
 	Value bool   `json:"value"`
+}
+
+type jsonConfirm struct {
+	Event   string   `json:"event"`
+	Kind    string   `json:"kind"`
+	Text    string   `json:"text"`
+	Choices []string `json:"choices"`
+}
+
+// ConfirmErase implements ErasePrompter: a confirm event, then the wait
+// for Answer. A stop (Abort) or NoAnswers ends the wait with a no.
+func (j *JSONUI) ConfirmErase(req EraseRequest) (bool, diskfmt.FS) {
+	j.amu.Lock()
+	if j.noAnswer {
+		j.amu.Unlock()
+		return false, ""
+	}
+	ch := make(chan eraseAnswer, 1)
+	j.pending = ch
+	j.amu.Unlock()
+	choices := make([]string, len(req.Choices))
+	for i, c := range req.Choices {
+		choices[i] = string(c)
+	}
+	j.emit(jsonConfirm{"confirm", req.Kind, req.Text, choices})
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case a := <-ch:
+			if !a.ok {
+				return false, ""
+			}
+			if a.fs == "" {
+				return true, req.Choices[0]
+			}
+			fs, err := diskfmt.ParseFS(a.fs)
+			if err != nil {
+				return false, ""
+			}
+			return true, fs
+		case <-tick.C:
+			if device.AbortRequested() {
+				j.Answer(false, "")
+			}
+		}
+	}
+}
+
+// Answer is the front end's answer to the confirm event: ok to erase, and
+// the filesystem chosen ("": the first offered). Without a question
+// waiting it does nothing.
+func (j *JSONUI) Answer(ok bool, fs string) {
+	j.amu.Lock()
+	defer j.amu.Unlock()
+	if j.pending != nil {
+		j.pending <- eraseAnswer{ok, fs}
+		j.pending = nil
+	}
+}
+
+// NoAnswers: the front end is gone (its end of the pipe closed), so a
+// question waiting, and any later one, is answered no.
+func (j *JSONUI) NoAnswers() {
+	j.Answer(false, "")
+	j.amu.Lock()
+	j.noAnswer = true
+	j.amu.Unlock()
 }
 
 // Abortable implements AbortableUI.

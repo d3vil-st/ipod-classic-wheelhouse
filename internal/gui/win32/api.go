@@ -202,6 +202,9 @@ const (
 	mbIconError   = 0x10
 	mbIconWarning = 0x30
 	mbIconInfo    = 0x40
+	mbYesNo       = 0x4
+	mbDefButton2  = 0x100
+	idYes         = 6
 )
 
 type point struct{ X, Y int32 }
@@ -336,6 +339,12 @@ func hiword(v uintptr) int { return int(uint16(v >> 16)) }
 
 func messageBox(owner uintptr, title, text string, flags uintptr) {
 	call(procMessageBoxW, owner, uintptr(unsafe.Pointer(utf16(text))), uintptr(unsafe.Pointer(utf16(title))), flags)
+}
+
+// messageBoxYesNo asks a question whose default answer is No.
+func messageBoxYesNo(owner uintptr, title, text string) bool {
+	return call(procMessageBoxW, owner, uintptr(unsafe.Pointer(utf16(text))), uintptr(unsafe.Pointer(utf16(title))),
+		mbYesNo|mbIconWarning|mbDefButton2) == idYes
 }
 
 // openURL opens a web page in the user's browser.

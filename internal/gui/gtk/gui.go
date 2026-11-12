@@ -18,6 +18,7 @@ import (
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/diskfmt"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/gui/gtk/ui"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
@@ -797,7 +798,8 @@ func (w *window) confirmRestorePage() *ui.NavigationPage {
 		"WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. "+
 			"Only the firmware is written: the music and other files on the iPod stay, "+
 			"unless its firmware partition is too small for Apple's firmware (a new or wiped "+
-			"disk): then it is re-created first, as iTunes does, and the music partition with it. "+
+			"disk). Then the partition has to be re-created, which erases the music partition: "+
+			"WheelHouse asks first if there are files to lose, and formats it afterwards. "+
 			"Connect the iPod normally; one that only shows a blank screen (DFU mode) can be "+
 			"connected as it is, and is restored from DFU through Apple's recovery mode, as "+
 			"iTunes does. Keep it connected until it is done.",
@@ -988,6 +990,52 @@ func (p *progressPage) Abortable(ok bool) {
 			p.stop.SetTooltipText("Writing to the iPod: it can't stop now")
 		}
 	})
+}
+
+// ConfirmErase implements flow.ErasePrompter: a dialog over the progress
+// page, whose default (and Escape) is not to erase (or, for a blank disk,
+// not to format); the flow waits for it with nothing written. Each
+// filesystem offered is a button of its own.
+func (p *progressPage) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
+	answer := make(chan string, 1)
+	ui.IdleAdd(func() {
+		p.log("? " + req.Text)
+		format := req.Kind == flow.AskFormat // a blank disk: nothing is lost
+		heading, keep := "Erase the iPod's music?", "Don't erase"
+		if format {
+			heading, keep = "Format the iPod's disk?", "Don't format"
+		}
+		d := ui.NewAlertDialog(heading, req.Text)
+		d.SetBodyUseMarkup(false)
+		d.AddResponse("keep", keep)
+		for _, c := range req.Choices {
+			text := "Erase, format as " + c.String()
+			switch {
+			case format:
+				text = "Format as " + c.String()
+			case len(req.Choices) == 1:
+				text = "Erase and continue"
+			}
+			d.AddResponse(string(c), text)
+			if !format {
+				d.SetResponseDestructive(string(c))
+			}
+		}
+		d.SetDefaultResponse("keep")
+		d.SetCloseResponse("keep")
+		d.ConnectResponse(func(id string) {
+			select {
+			case answer <- id:
+			default:
+			}
+		})
+		d.Present(p.w.win)
+	})
+	id := <-answer
+	if id == "keep" {
+		return false, ""
+	}
+	return true, diskfmt.FS(id)
 }
 
 // Detected implements flow.UI.

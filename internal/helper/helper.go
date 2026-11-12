@@ -42,12 +42,14 @@ import (
 	"sync"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/diskfmt"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
 )
 
-// Version is the protocol version in the ready event.
-const Version = 1
+// Version is the protocol version in the ready event. 2: the confirm
+// event and its answer (the erase of the music partition).
+const Version = 2
 
 // Request is one thing for the helper to do.
 type Request struct {
@@ -58,6 +60,10 @@ type Request struct {
 	// install: the FireWire GUID of the iPod the GUI read, with fw chosen
 	// for it (flow.Options.IPodGUID): no second read of the model.
 	GUID string `json:"guid,omitempty"`
+	// answer (to a confirm event, while a request runs): erase the music
+	// partition or not, and the filesystem chosen for it.
+	Erase  bool   `json:"erase,omitempty"`
+	Format string `json:"format,omitempty"`
 }
 
 // Ops is what the helper runs: the real flows (DefaultOps), or fakes in
@@ -120,7 +126,9 @@ type event struct {
 	Aborted  bool             `json:"aborted,omitempty"`
 	Written  *bool            `json:"written,omitempty"` // error: nil from a helper that doesn't say
 	Note     string           `json:"note,omitempty"`
-	Value    bool             `json:"value,omitempty"` // abortable
+	Value    bool             `json:"value,omitempty"`   // abortable
+	Kind     string           `json:"kind,omitempty"`    // confirm
+	Choices  []string         `json:"choices,omitempty"` // confirm
 }
 
 // sendReady and sendRefusal open a session.
@@ -178,8 +186,13 @@ func serve(r io.Reader, w io.Writer, ops Ops, mu *sync.Mutex) error {
 				}
 				continue
 			}
+			if err == nil && req.Cmd == "answer" {
+				ui.Answer(req.Erase, req.Format)
+				continue
+			}
 			items <- item{req, err}
 		}
+		ui.NoAnswers() // the GUI is gone
 		close(items)
 		readErr <- sc.Err()
 	}()
@@ -316,6 +329,24 @@ func (c *Client) do(req Request, ui flow.UI) (*device.DeviceInfo, error) {
 		case "abortable":
 			if a, ok := ui.(flow.AbortableUI); ok {
 				a.Abortable(e.Value)
+			}
+		case "confirm":
+			// The flow waits for this answer; a UI that can't ask says no.
+			ans := Request{Cmd: "answer"}
+			if p, ok := ui.(flow.ErasePrompter); ok && (e.Kind == flow.AskErase || e.Kind == flow.AskFormat) {
+				req := flow.EraseRequest{Kind: e.Kind, Text: e.Text}
+				for _, c := range e.Choices {
+					req.Choices = append(req.Choices, diskfmt.FS(c))
+				}
+				erase, fs := p.ConfirmErase(req)
+				ans.Erase, ans.Format = erase, string(fs)
+			}
+			c.wmu.Lock()
+			err := json.NewEncoder(c.w).Encode(ans)
+			c.wmu.Unlock()
+			if err != nil {
+				c.broken = fmt.Errorf("%w: %v", ErrGone, err)
+				return nil, c.broken
 			}
 		case "detected":
 			if e.IPod != nil {
