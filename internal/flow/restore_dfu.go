@@ -237,7 +237,6 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	}
 	err = plan.recreatePartition(ui, d)
 	if err == nil {
-		syncClock(ui, d)
 		err = dfuFlash(d, mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
 	}
 	if err == nil {
@@ -361,19 +360,23 @@ func waitRestoredFromDFU(ui UI, b *device.Binding) (device.DeviceInfo, string, e
 	return device.DeviceInfo{}, serial, nil
 }
 
-// syncClock sets the iPod's clock to this computer's time before a flash
-// (device.SyncClock), as bluewheel's flash.py --sync-clock does. A failure
-// is only reported: the flash goes on.
+// syncClock sets the iPod's clock to this computer's time
+// (device.SyncClock), as bluewheel's flash.py --sync-clock does. Never
+// before a flash: an update with the clock set just before it was ignored,
+// and the iPod restarted into the firmware it had (2.0.4, 2026-11-12); the
+// same update without it took. Install and update set it once the new
+// firmware runs (stepVerify). The result goes to the log only (logOnly),
+// not the step's status; a failure is only logged.
 func syncClock(ui UI, d *device.Device) {
 	before, after, drift, err := dfuSyncClock(d)
 	switch {
 	case err != nil:
-		ui.Info(fmt.Sprintf("Couldn't set the iPod's clock (%v); going on.", err))
+		logOnly(ui, fmt.Sprintf("Couldn't set the iPod's clock (%v); going on.", err))
 	case drift > device.ClockTolerance:
-		ui.Info(fmt.Sprintf("Set the iPod's clock, but it reads %s, %s off this computer's time.",
+		logOnly(ui, fmt.Sprintf("Set the iPod's clock, but it reads %s, %s off this computer's time.",
 			device.FormatClock(after), drift.Round(time.Second)))
 	default:
-		ui.Info(fmt.Sprintf("Set the iPod's clock to this computer's time: %s (it had %s).",
+		logOnly(ui, fmt.Sprintf("Set the iPod's clock to this computer's time: %s (it had %s).",
 			device.FormatClock(after), device.FormatClock(before)))
 	}
 }

@@ -47,7 +47,21 @@ func stepVerify(st *state) error {
 		return err
 	}
 	st.ui.Info("The iPod runs the new custom firmware.")
+	clockAfterRestart(st.ui, st.bound)
 	return nil
+}
+
+// clockAfterRestart sets the clock of the iPod just checked, now on its new
+// firmware and in disk mode (syncClock: never before a flash). Everything
+// goes to the log; nothing stops the flow. A variable for the tests.
+var clockAfterRestart = func(ui UI, b *device.Binding) {
+	d := &device.Device{Log: func(s string) { logOnly(ui, s) }, Bound: b}
+	defer d.Close()
+	if err := d.WaitDiskMode(); err != nil {
+		logOnly(ui, fmt.Sprintf("Couldn't set the iPod's clock (%v).", err))
+		return
+	}
+	syncClock(ui, d)
 }
 
 // namesItself reports whether the recipe's build reports what it is once

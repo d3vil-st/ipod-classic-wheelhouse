@@ -1295,7 +1295,6 @@ func stepFlashOSOS(st *state) error {
 	if err := st.plan.recreatePartition(st.ui, st.dev); err != nil {
 		return err
 	}
-	syncClock(st.ui, st.dev)
 	return st.dev.FlashBundle(outMSE, func(p int) { st.ui.Progress("Flashing", float64(p)/100) })
 }
 

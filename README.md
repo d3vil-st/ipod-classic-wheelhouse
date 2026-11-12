@@ -181,12 +181,13 @@ to:
   mkfs.fat -F 32 -S 4096 -s 8 -n IPOD /dev/sdX1
   ```
 
-Before flashing, WheelHouse also sets the iPod's clock to this computer's
-time, as bluewheel's `flash.py --sync-clock` does (SCSI WRITE BUFFER, the
-command libgpod's `ipod-time-sync` sends), and says what the iPod's clock
-read before and after. The iPod keeps the new time in memory and saves it
-only later, so the restart after the flash may bring back the old time.
-`wheelhouse sync-clock` does only that, with the iPod in disk mode.
+Once an install or update has checked that the new firmware runs, WheelHouse
+also sets the iPod's clock to this computer's time, as bluewheel's
+`flash.py --sync-clock` does (SCSI WRITE BUFFER, the command libgpod's
+`ipod-time-sync` sends), and writes what the iPod's clock read before and
+after to the log. Never before the flash: an update with the clock set just
+before it was ignored by the iPod. `wheelhouse sync-clock` does only that,
+with the iPod in disk mode.
 
 Apple's recovery images are not in WheelHouse: they are downloaded from
 Apple (iTunes' recovery bundles, `x12230000_Recovery.ipsw` and the model's

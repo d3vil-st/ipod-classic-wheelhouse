@@ -280,7 +280,6 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 	if err := plan.recreatePartition(ui, d); err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
-	syncClock(ui, d)
 	err = dfuFlash(d, mse, func(p int) { ui.Progress("Flashing", float64(p)/100) })
 	if err != nil {
 		return err

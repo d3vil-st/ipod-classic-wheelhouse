@@ -32,6 +32,22 @@ type UI interface {
 	Detected(info device.DeviceInfo)
 }
 
+// LogUI is a UI with a log apart from the step's status (the GUIs' log
+// pane): Log writes a line there only, leaving the status as it is.
+type LogUI interface {
+	Log(text string)
+}
+
+// logOnly writes text to ui's log, or narrates it where the UI has no
+// separate log (a terminal, where the narration is the log).
+func logOnly(ui UI, text string) {
+	if l, ok := ui.(LogUI); ok {
+		l.Log(text)
+		return
+	}
+	ui.Info(text)
+}
+
 // TextUI writes the flow to a terminal, as the CLI has always printed it.
 type TextUI struct {
 	w        io.Writer

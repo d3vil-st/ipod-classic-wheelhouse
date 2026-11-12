@@ -322,6 +322,10 @@ func (c *Client) do(req Request, ui flow.UI) (*device.DeviceInfo, error) {
 			ui.Step(e.N, e.Total, e.Title)
 		case "info":
 			ui.Info(e.Text)
+		case "log":
+			if l, ok := ui.(flow.LogUI); ok {
+				l.Log(e.Text)
+			}
 		case "instruct":
 			ui.Instruct(e.Text)
 		case "progress":

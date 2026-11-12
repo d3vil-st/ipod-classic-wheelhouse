@@ -174,6 +174,8 @@ final class AppModel: ObservableObject {
             if let i = steps.lastIndex(where: { $0.state == .running }) {
                 steps[i].note = text.components(separatedBy: "\n").first ?? text
             }
+        case "log":
+            log += (e.text ?? "") + "\n"
         case "instruct":
             instruction = e.text
             log += "> " + (e.text ?? "") + "\n"

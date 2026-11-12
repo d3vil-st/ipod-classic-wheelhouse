@@ -902,6 +902,11 @@ func (pr *progress) Step(n, total int, title string) {
 
 func (pr *progress) instructRow() *row { return pr.p.rows[0] }
 
+// Log implements flow.LogUI: the log only.
+func (pr *progress) Log(text string) {
+	pr.w.post(func() { pr.appendLog(text) })
+}
+
 // Info implements flow.UI.
 func (pr *progress) Info(text string) {
 	pr.w.post(func() {

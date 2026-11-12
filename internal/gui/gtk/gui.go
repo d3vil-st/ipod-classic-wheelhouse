@@ -949,6 +949,11 @@ func (p *progressPage) Step(n, total int, title string) {
 	})
 }
 
+// Log implements flow.LogUI: the log pane only.
+func (p *progressPage) Log(text string) {
+	ui.IdleAdd(func() { p.log(text) })
+}
+
 // Info implements flow.UI.
 func (p *progressPage) Info(text string) {
 	ui.IdleAdd(func() {

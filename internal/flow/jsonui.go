@@ -20,6 +20,7 @@ import (
 //
 //	{"event":"step","n":1,"total":8,"title":"..."}
 //	{"event":"info","text":"..."}
+//	{"event":"log","text":"..."}          (for the log only, not the step's status)
 //	{"event":"instruct","text":"..."}
 //	{"event":"progress","label":"Flashing","fraction":0.42}
 //	{"event":"detected","ipod":{...DeviceJSON...}}
@@ -169,6 +170,7 @@ func (j *JSONUI) Step(n, total int, title string) {
 	j.emit(jsonStep{"step", n, total, title})
 }
 func (j *JSONUI) Info(text string)     { j.emit(jsonText{"info", text}) }
+func (j *JSONUI) Log(text string)      { j.emit(jsonText{"log", text}) }
 func (j *JSONUI) Instruct(text string) { j.emit(jsonText{"instruct", text}) }
 func (j *JSONUI) Progress(label string, fraction float64) {
 	j.emit(jsonProgress{"progress", label, fraction})
