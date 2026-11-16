@@ -25,6 +25,11 @@ import (
 // (toolkit/recipe.py emit_pp).
 const PPRecipeSchemaV1 = "bluewheel-pp502x-recipe-v1"
 
+// PPRecipeSchemaV2 is v1 plus now_playing_rating (the rating feature's
+// Now Playing View copies); only recipes with that key are v2, so an
+// installer that does not know it refuses them.
+const PPRecipeSchemaV2 = "bluewheel-pp502x-recipe-v2"
+
 // FamilyPP502x names the iPod with video's recipes (LoadedRecipe.Family).
 const FamilyPP502x = "pp502x"
 
@@ -62,6 +67,11 @@ type ppRecipeFile struct {
 		At            uint32       `json:"at"`
 		Items         []PPMenuItem `json:"items"`
 	} `json:"settings_menu,omitempty"`
+	NowPlayingRating *struct {
+		ResourceBlock uint32     `json:"resource_block"`
+		SlotIDs       [][]uint16 `json:"slot_ids"`
+		Star          []uint32   `json:"star"`
+	} `json:"now_playing_rating,omitempty"`
 	StampHash bool           `json:"stamp_hash"`
 	RsrcAdd   *recipeRsrcAdd `json:"rsrc_add,omitempty"`
 	Inputs    struct {
@@ -97,6 +107,17 @@ type PPMenuSplice struct {
 	Items         []PPMenuItem
 }
 
+// PPRatingSplice copies Now Playing's two song-line Views of the resource
+// block at file offset ResourceBlock with five star slots under the album
+// (pp502x.splice_rating_views): SlotIDs[view] are the slots' 'BMap' IDs
+// (no cover, cover), Star is width, height, gap, top. The Views' bytes
+// come from the user's osos.
+type PPRatingSplice struct {
+	ResourceBlock uint32
+	SlotIDs       [2][]uint16
+	Star          [4]uint32
+}
+
 // PPRecipe is an iPod with video recipe, ready to apply (ApplyPP).
 type PPRecipe struct {
 	LoadOffset, RuntimeBase uint32
@@ -109,6 +130,7 @@ type PPRecipe struct {
 	PayloadUpto             uint32 // the stock bytes start..upto must be zero
 	Hooks                   []Hook // targets resolved (Symbol empty)
 	Menu                    *PPMenuSplice
+	Rating                  *PPRatingSplice // schema v2 only
 	StampHash               bool
 	RsrcAdd                 *MSERsrcAdd
 }
@@ -122,6 +144,9 @@ func loadPPRecipe(raw []byte, read func(string) ([]byte, error), files func() []
 	}
 	if rf.Family != FamilyPP502x {
 		return nil, fmt.Errorf("recipe: family %q, not %q", rf.Family, FamilyPP502x)
+	}
+	if (rf.NowPlayingRating != nil) != (rf.Schema == PPRecipeSchemaV2) {
+		return nil, errors.New("recipe: now_playing_rating goes with schema v2, and only it")
 	}
 	if rf.ImageStep == 0 || rf.ImageLimit%rf.ImageStep != 0 {
 		return nil, fmt.Errorf("recipe: image_limit %#x is not whole %#x-byte steps", rf.ImageLimit, rf.ImageStep)
@@ -159,6 +184,15 @@ func loadPPRecipe(raw []byte, read func(string) ([]byte, error), files func() []
 		}
 		rec.Menu = &PPMenuSplice{ResourceBlock: m.ResourceBlock, Menu: m.Menu, At: m.At,
 			Items: append([]PPMenuItem(nil), m.Items...)}
+	}
+	if n := rf.NowPlayingRating; n != nil {
+		if len(n.SlotIDs) != 2 || len(n.SlotIDs[0]) == 0 || len(n.SlotIDs[1]) == 0 || len(n.Star) != 4 {
+			return nil, errors.New("recipe: now_playing_rating needs slot_ids for 2 Views and " +
+				"star = width, height, gap, top")
+		}
+		rec.Rating = &PPRatingSplice{ResourceBlock: n.ResourceBlock,
+			SlotIDs: [2][]uint16{append([]uint16(nil), n.SlotIDs[0]...), append([]uint16(nil), n.SlotIDs[1]...)},
+			Star:    [4]uint32(n.Star)}
 	}
 	if rf.RsrcAdd != nil {
 		blob, err := read(rf.RsrcAdd.Blob)
@@ -239,7 +273,8 @@ type PPResult struct {
 // the stock bytes to PayloadUpto are zero; the hooks, each checking its
 // stock word; the Settings-menu splice; the image is cut to whole
 // ImageSteps past the payload or the menu copy and the CFW Info placeholder
-// stamped; CFW_EXTRA.BIN into rsrc's FAT volume.
+// stamped; CFW_EXTRA.BIN into rsrc's FAT volume. A schema v2 recipe also
+// copies the Now Playing Views after the menu copy or the payload.
 func ApplyPP(lr *LoadedRecipe, osos, rsrc []byte) (*PPResult, error) {
 	if lr == nil || lr.PP == nil {
 		return nil, errors.New("ApplyPP: not an iPod with video recipe")
@@ -277,6 +312,12 @@ func ApplyPP(lr *LoadedRecipe, osos, rsrc []byte) (*PPResult, error) {
 		var err error
 		if end, err = spliceSettingsItems(img, r.Menu, r.ImageLimit); err != nil {
 			return nil, fmt.Errorf("Settings menu: %w", err)
+		}
+	}
+	if r.Rating != nil {
+		var err error
+		if end, err = spliceRatingViews(img, r.Rating, (end+3)&^3, r.ImageLimit); err != nil {
+			return nil, fmt.Errorf("Now Playing rating: %w", err)
 		}
 	}
 	step := int(r.ImageStep)
@@ -450,4 +491,174 @@ func spliceSettingsItems(img *Image, m *PPMenuSplice, limit uint32) (uint32, err
 		return 0, err
 	}
 	return m.At + uint32(len(cp)), nil
+}
+
+// Now Playing's song lines (pp502x.py): Views 25529 (no cover) and 25530 (cover) end in Title, Artist
+// and Album, three 'Str ' elements. Element words: [0] size - 4, [1] flags,
+// [2] tag, [3] ID, then edges as (mode, value, 0) triples from word 8: top,
+// left, height; the right edge / width pair at words 17..18.
+var ppNowPlayingLines = [2]int16{25529, 25530}
+
+const (
+	ppPictureView         = -583       // its first element: the picture to copy (88 bytes, 'BMap')
+	ppEdgeAfterPrevious   = 0x300      // top: below the element before, + value
+	ppEdgeAligned         = 0x200      // left: where the element before starts
+	ppEdgeTopOfPrevious   = 0x100      // top: where the element before starts
+	ppEdgeRightOfPrevious = 0x400      // left: where the element before ends
+	ppEdgeAbsolute        = 0x80000002 // from the View's own edge
+	ppEdgeHeight          = 0x80000008
+	ppEdgeWidth           = 0x80000004
+	ppSongLinesTop        = 8   // the title's top (stock 15)
+	ppSongLineHeight      = 24  // each text line (stock 28)
+	ppSongAreaWidth       = 320 // the song lines' width: the screen's
+)
+
+// ppViewElements splits a View resource into its elements.
+func ppViewElements(view []byte) ([][]byte, error) {
+	if len(view) < 4 {
+		return nil, fmt.Errorf("View of %d bytes", len(view))
+	}
+	count := int(binary.LittleEndian.Uint32(view))
+	var elements [][]byte
+	at := 4
+	for i := 0; i < count; i++ {
+		if at+4 > len(view) {
+			return nil, fmt.Errorf("View of %d bytes does not add up", len(view))
+		}
+		size := int(binary.LittleEndian.Uint32(view[at:])) + 4
+		if size < 12 || at+size > len(view) {
+			return nil, fmt.Errorf("View of %d bytes does not add up", len(view))
+		}
+		elements = append(elements, append([]byte(nil), view[at:at+size]...))
+		at += size
+	}
+	if at != len(view) {
+		return nil, fmt.Errorf("View of %d bytes does not add up (%d)", len(view), at)
+	}
+	return elements, nil
+}
+
+// spliceRatingViews is pp502x.splice_rating_views: it copies Now Playing's
+// two song-line Views to runtime address at, each with star slots under
+// the album (copies of View -583's picture element, asking for
+// r.SlotIDs[view]; the payload answers each with a star or a blank), the
+// text lines tightened to make room, and points their resource entries at
+// the copies. Beside the cover the row starts where the album does;
+// without it the row is centred. Returns the copies' end.
+func spliceRatingViews(img *Image, r *PPRatingSplice, at, limit uint32) (uint32, error) {
+	table, dataStart, err := ppResources(img.Data, int(r.ResourceBlock))
+	if err != nil {
+		return 0, err
+	}
+	view := func(id int16) (position int, entry []byte, data []byte, err error) {
+		position, ok := table[resourceKey{"View", id}]
+		if !ok {
+			return 0, nil, nil, fmt.Errorf("no View %d in the resource block", id)
+		}
+		if position+12 > len(img.Data) {
+			return 0, nil, nil, fmt.Errorf("View %d's entry runs past the image", id)
+		}
+		entry = append([]byte(nil), img.Data[position+4:position+12]...)
+		start := dataStart + int(binary.LittleEndian.Uint32(entry))
+		end := start + int(binary.LittleEndian.Uint32(entry[4:]))
+		if start < 0 || end > len(img.Data) || end < start {
+			return 0, nil, nil, fmt.Errorf("View %d is outside the image", id)
+		}
+		return position, entry, img.Data[start:end], nil
+	}
+	u32 := func(e []byte, at int) uint32 { return binary.LittleEndian.Uint32(e[at:]) }
+	put := func(e []byte, at int, words ...uint32) {
+		for i, w := range words {
+			binary.LittleEndian.PutUint32(e[at+4*i:], w)
+		}
+	}
+
+	_, _, pv, err := view(ppPictureView)
+	if err != nil {
+		return 0, err
+	}
+	pictures, err := ppViewElements(pv)
+	if err != nil {
+		return 0, err
+	}
+	picture := pictures[0]
+	if string(picture[8:12]) != "paMB" || len(picture) != 88 {
+		return 0, fmt.Errorf("View %d does not start with a picture element", ppPictureView)
+	}
+	width, height, gap, top := r.Star[0], r.Star[1], r.Star[2], r.Star[3]
+	for v, viewID := range ppNowPlayingLines {
+		ids := r.SlotIDs[v]
+		position, entry, stock, err := view(viewID)
+		if err != nil {
+			return 0, err
+		}
+		lines, err := ppViewElements(stock)
+		if err != nil {
+			return 0, err
+		}
+		if len(lines) < 3 {
+			return 0, fmt.Errorf("View %d does not end in the stock three text lines", viewID)
+		}
+		title, artist, album := lines[len(lines)-3], lines[len(lines)-2], lines[len(lines)-1]
+		stockLines := true
+		for _, e := range [][]byte{title, artist, album} {
+			if len(e) < 64 || string(e[8:12]) != " rtS" || u32(e, 60) != 28 {
+				stockLines = false
+			}
+		}
+		if stockLines {
+			stockLines = u32(title, 36) == 15
+			for _, e := range [][]byte{artist, album} {
+				if u32(e, 32) != ppEdgeAfterPrevious || u32(e, 36) != 1 {
+					stockLines = false
+				}
+			}
+		}
+		if !stockLines {
+			return 0, fmt.Errorf("View %d does not end in the stock three text lines", viewID)
+		}
+		put(title, 36, ppSongLinesTop)
+		for _, e := range [][]byte{title, artist, album} {
+			put(e, 60, ppSongLineHeight)
+		}
+		for _, e := range [][]byte{artist, album} {
+			put(e, 36, 0)
+		}
+		cp := binary.LittleEndian.AppendUint32(nil, uint32(len(lines)+len(ids)))
+		for _, e := range lines {
+			cp = append(cp, e...)
+		}
+		for k, slotID := range ids {
+			e := append([]byte(nil), picture...)
+			binary.LittleEndian.PutUint16(e[12:], slotID)
+			if k == 0 {
+				put(e, 32, ppEdgeAfterPrevious, top, 0)
+				if v == 0 { // no cover: the row centred
+					row := uint32(len(ids))*width + uint32(len(ids)-1)*gap
+					put(e, 44, ppEdgeAbsolute, (ppSongAreaWidth-row)/2, 0)
+				} else { // beside the cover: where the album starts
+					put(e, 44, ppEdgeAligned, 0, 0)
+				}
+			} else {
+				put(e, 32, ppEdgeTopOfPrevious, 0, 0)
+				put(e, 44, ppEdgeRightOfPrevious, gap, 0)
+			}
+			put(e, 56, ppEdgeHeight, height, 0)
+			put(e, 68, ppEdgeWidth, width)
+			cp = append(cp, e...)
+		}
+		if at%4 != 0 || uint64(at)+uint64(len(cp)) > uint64(limit) {
+			return 0, fmt.Errorf("the View %d copy (%d bytes) does not fit at %#x", viewID, len(cp), at)
+		}
+		if err := img.Write(img.Offset(at), cp, nil, false); err != nil {
+			return 0, err
+		}
+		newEntry := binary.LittleEndian.AppendUint32(nil, uint32(img.Offset(at)-dataStart))
+		newEntry = binary.LittleEndian.AppendUint32(newEntry, uint32(len(cp)))
+		if err := img.Write(position+4, newEntry, entry, false); err != nil {
+			return 0, err
+		}
+		at += uint32(len(cp))
+	}
+	return at, nil
 }

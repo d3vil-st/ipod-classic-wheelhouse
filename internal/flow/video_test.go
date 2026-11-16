@@ -54,6 +54,13 @@ func fakeVideo(t *testing.T, disk fakeVideoDisk) *videoFakes {
 		verifyVideoIPSW = saved[6].(func(*device.VideoFirmwarePins, string) error)
 		loadVideoFirmware = saved[7].(func(*device.VideoFirmwarePins, string) ([]byte, error))
 	})
+	// The system's own access (UDisks2 in the GUI on Linux; the eject on
+	// Windows and macOS) and whether it reads the started build (not on
+	// macOS) are faked too: the command line's on Linux, everywhere.
+	savedAccess, savedChecks := currentVideoAccess, videoChecksStart
+	t.Cleanup(func() { currentVideoAccess, videoChecksStart = savedAccess, savedChecks })
+	currentVideoAccess = func() device.VideoAccess { return device.VideoAccess{} }
+	videoChecksStart = true
 	theDisk := device.VideoDisk{Name: "sdz", Node: "/dev/sdz", Serial: "000A2700TEST/x", SectorSize: 2048}
 	listIPods = func() ([]device.AttachedIPod, bool) { return []device.AttachedIPod{the55G}, true }
 	findVideoDisks = func() ([]device.VideoDisk, error) { return []device.VideoDisk{theDisk}, nil }
@@ -246,5 +253,91 @@ func TestVideoRunningBuild(t *testing.T) {
 	}
 	if st.Update != "current" || !strings.Contains(out.String(), "update:     none") {
 		t.Fatalf("the same build: %+v\n%s", st, out.String())
+	}
+}
+
+// mountedDisk is a fake 5.5G whose disk is mounted until unmounted.
+type mountedDisk struct {
+	fakeVideoDisk
+	mounts *[]string
+}
+
+func (d mountedDisk) Mounted() ([]string, error) { return *d.mounts, nil }
+
+// withVideoAccess makes the flows reach the 5.5G as the GUI does (device
+// UseUDisksForVideo), with fakes.
+func withVideoAccess(t *testing.T, a device.VideoAccess) {
+	t.Helper()
+	saved := currentVideoAccess
+	t.Cleanup(func() { currentVideoAccess = saved })
+	currentVideoAccess = func() device.VideoAccess { return a }
+}
+
+// The GUI's access: the music volume is unmounted rather than refused, and
+// the iPod ejected after the restore (it restarts into Apple's firmware).
+func TestRestoreVideoUnmountsAndEjects(t *testing.T) {
+	mounts := []string{"/dev/sdz3 on /run/media/u/iPod"}
+	f := fakeVideo(t, fiveFiveG)
+	disk := mountedDisk{fiveFiveG, &mounts}
+	openVideoDisk = func(string) (device.VideoDisk, videoDisk, error) {
+		return device.VideoDisk{Name: "sdz", Node: "/dev/sdz", Serial: "000A2700TEST/x", SectorSize: 2048}, disk, nil
+	}
+	var unmounted, ejected string
+	withVideoAccess(t, device.VideoAccess{
+		Unmount:  func(d string) error { unmounted, mounts = d, nil; return nil },
+		PowerOff: func(d string) error { ejected = d; return nil },
+	})
+	var out bytes.Buffer
+	if err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3"}); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if unmounted != "/dev/sdz" || ejected != "/dev/sdz" || !f.wrote {
+		t.Fatalf("unmounted %q, ejected %q, wrote %v", unmounted, ejected, f.wrote)
+	}
+	for _, want := range []string{"Unmounting the iPod's disk", "restarts into Apple's firmware"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("no %q in:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "unmount its disk without ejecting") {
+		t.Fatalf("asked the user to unmount:\n%s", out.String())
+	}
+}
+
+// An unmount that fails (refused, or still busy) writes nothing.
+func TestRestoreVideoUnmountFails(t *testing.T) {
+	mounts := []string{"/dev/sdz3 on /run/media/u/iPod"}
+	f := fakeVideo(t, fiveFiveG)
+	disk := mountedDisk{fiveFiveG, &mounts}
+	openVideoDisk = func(string) (device.VideoDisk, videoDisk, error) {
+		return device.VideoDisk{Name: "sdz", Node: "/dev/sdz", Serial: "000A2700TEST/x", SectorSize: 2048}, disk, nil
+	}
+	withVideoAccess(t, device.VideoAccess{
+		Unmount: func(string) error { return errors.New("target is busy") },
+	})
+	var out bytes.Buffer
+	err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3"})
+	if err == nil || !strings.Contains(err.Error(), "busy") || f.read || f.wrote {
+		t.Fatalf("err %v, read %v, wrote %v", err, f.read, f.wrote)
+	}
+	// Unmounted, but still mounted (another program remounted it): refused.
+	withVideoAccess(t, device.VideoAccess{Unmount: func(string) error { return nil }})
+	if err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3"}); err == nil ||
+		!strings.Contains(err.Error(), "unmount the iPod's disk first") || f.wrote {
+		t.Fatalf("still mounted: err %v, wrote %v", err, f.wrote)
+	}
+}
+
+// An eject that fails falls back to asking the user.
+func TestEjectVideoFallsBack(t *testing.T) {
+	target := &videoTarget{v: device.VideoDisk{Node: "/dev/sdz"}}
+	withVideoAccess(t, device.VideoAccess{PowerOff: func(string) error { return errors.New("busy") }})
+	var out bytes.Buffer
+	if ejectVideo(NewTextUI(&out), target) || !strings.Contains(out.String(), "couldn't be ejected") {
+		t.Fatalf("eject failure not reported:\n%s", out.String())
+	}
+	withVideoAccess(t, device.VideoAccess{})
+	if ejectVideo(NewTextUI(&out), target) {
+		t.Fatal("ejected without a way to")
 	}
 }

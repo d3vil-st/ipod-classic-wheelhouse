@@ -47,12 +47,19 @@ func TestSummarize(t *testing.T) {
 	y2008 := device.DeviceInfo{UpdaterFamilyID: 33, Model: device.FamilyFirmware[33].Model, Firmware: "2.0.1",
 		VisibleBuildID: "2.0.1"}
 	check("the 2008 model", y2008, "iPod classic (2008)", "Apple's firmware 2.0.1",
-		"Custom firmware isn't available for this iPod yet", "WheelHouse supports the 2007 and late 2009 models")
+		"Custom firmware isn't available for this iPod yet",
+		"WheelHouse supports the iPod classic 2007 and late 2009, and the iPod with video 5.5G")
 
 	video := device.DeviceInfo{UpdaterFamilyID: 25, Model: device.FamilyFirmware[25].Model, Firmware: "1.3",
 		VisibleBuildID: "1.3"}
 	check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
-		"Custom firmware is installed from the command line", "sudo wheelhouse install --fw 1.3")
+		"Ready for custom firmware", "Add Bluetooth audio, FLAC playback, Album Year and more")
+	if lr, err := bundle.LoadEmbedded("1.3", "full"); err == nil && bundle.IsRelease(lr.Version) {
+		running := video
+		running.BluewheelProfile, running.BluewheelVersion = lr.Profile, lr.Version
+		check("the 5.5G, up to date", running, device.FamilyFirmware[25].Model,
+			"Custom firmware, bluewheel "+strings.TrimPrefix(lr.Version, "v"), "Up to date", RunningFeatures(lr.Profile))
+	}
 
 	lr, err := bundle.LoadEmbedded("2.0.4", "full")
 	if err != nil || !bundle.IsRelease(lr.Version) {

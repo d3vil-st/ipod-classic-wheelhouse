@@ -73,6 +73,15 @@ jobs:
           bundle: wheelhouse.flatpak
           manifest-path: packaging/flatpak/io.github.d3vil_st.wheelhouse.yml
           cache-key: flatpak-builder-${{ github.sha }}
+          # Uploaded below, with a retention (the action keeps it 90 days).
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheelhouse-flatpak-x86_64
+          # Spares once release.yml has published them: 14 days (Actions storage).
+          retention-days: 14
+          path: wheelhouse.flatpak
+          if-no-files-found: error
 
   snap:
     needs: [recipes, installer]
@@ -122,4 +131,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wheelhouse-snap
+          # Spares once release.yml has published them: 14 days (Actions storage).
+          retention-days: 14
           path: ${{ steps.snap.outputs.snap }}

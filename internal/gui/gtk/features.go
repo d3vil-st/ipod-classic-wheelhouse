@@ -40,7 +40,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 	update := false
 	running := false
 	var updateRow *ui.SwitchRow
-	if info != nil {
+	if info != nil && fw != device.VideoFirmware { // the 5.5G has no bootloader patch to keep
 		b, known := flow.KnownBootloader(*info)
 		if !known && w.demo {
 			b, known = flow.Bootloader{Patched: true, How: "install", Since: time.Now()}, true
@@ -269,6 +269,10 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 	next.ConnectClicked(func() {
 		names, variants := selection()
 		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		if fw == device.VideoFirmware {
+			w.nav.Push(w.confirmVideoInstallPage(name, what))
+			return
+		}
 		if update {
 			// Not recorded here: the user's switch is their word for it.
 			w.nav.Push(w.confirmUpdatePage(fw, name, what, !running))

@@ -37,22 +37,41 @@ again; Restore is offered only once something was written.
 ### iPod with video (5G / 5.5G)
 
 A different platform (PortalPlayer, no DFU, firmware in a disk partition),
-so none of the Classic's steps apply; WheelHouse recognises one and the
-Classic paths and the GUIs say so instead of failing. On a 5.5G, from the
-command line on Linux (as root), it can install custom firmware built from
-bluewheel's 1.3 recipes (Apple's own 1.3 osos and rsrc from the IPSW, the
-recipe applied and checked against its tested hashes, then written into
-the firmware partition) and put Apple's firmware 1.3 back:
+so none of the Classic's steps apply. On a 5.5G, WheelHouse installs
+custom firmware built from bluewheel's 1.3 recipes (Apple's own 1.3 osos
+and rsrc from the IPSW, the recipe applied and checked against its tested
+hashes, then written into the firmware partition) and puts Apple's
+firmware 1.3 back. In every app (Linux, Windows, macOS) the iPod's
+details, the features, a check that writes nothing and then the write are
+on the same pages as the Classic's, and the iPod is ejected at the end so
+it restarts:
+- Linux (GTK, the Flatpak included): its disk through the system's disk
+  service (UDisks2), which asks for the administrator password and
+  unmounts the music volume for the write;
+- Windows: the app (elevated) writes the iPod's drive directly; the music
+  volume stays mounted;
+- macOS: as root (the app's password dialog); the music volume stays
+  mounted. Its details come from the volume's SysInfoExtended, which
+  Finder keeps, so after an install WheelHouse asks you to check the
+  iPod's menu instead of reading which build started.
+
+From the command line, as root (or administrator):
 
 ```sh
-sudo wheelhouse install --fw 1.3 --dry-run   # Bluetooth and Clicker (full): builds, checks, writes nothing
+sudo wheelhouse install --fw 1.3 --dry-run   # everything (full): builds, checks, writes nothing
 sudo wheelhouse install --fw 1.3             # keeps a backup, reads every sector back
 sudo wheelhouse restore --fw 1.3 --dry-run   # checks everything, writes nothing
 sudo wheelhouse restore --fw 1.3             # Apple's 1.3 back, same safety checks
 ```
 
-The 1.3 profiles are `core` and `clicker` (`full` there is `clicker`);
-custom firmware on the 5.5G is not yet checked on a device.
+On 1.3 the features are Album Year, Bluetooth (`bt`, with the 44.1 kHz
+resampler lock while a headset is connected), Clicker, FLAC, the track's
+rating on Now Playing (`rating`), a simpler Now Playing (`nowplaying`:
+Select cycles scrubber, seeking and rating) and `sysinfo`; `full` there is
+all of them
+(`wheelhouse profiles --fw 1.3`). A build that outgrows the room before
+the firmware's resources (rsrc) has rsrc moved, as bluewheel's `flash.py`
+does it, and `restore --fw 1.3` puts it back.
 
 ### One iPod at a time
 
@@ -260,7 +279,7 @@ make installer
 # a recipe artifact (directory, .tar.gz, or https URL; optional RECIPES_SHA256)
 make recipes-fetch RECIPES=path/or/url
 # or build them yourself with bluewheel: every feature set on both firmwares
-# by default (198 recipes, ~4 min on 8 cores), or RECIPE_TARGETS="2.0.4/bt+flac
+# by default (384 recipes), or RECIPE_TARGETS="2.0.4/bt+flac
 # 1.1.2/bt" (needs its ARM toolchain and your own stock firmware inputs;
 # BLUEWHEEL=<checkout> overrides the submodule; it must be at a release tag,
 # or RECIPES_ALLOW_DEV_BLUEWHEEL=1 for a local development build)
@@ -346,15 +365,16 @@ the people who install it. `release.yml` adds which file is for what and
 GitHub's compare link.
 
 Users combine features: Bluetooth (or Bluetooth with the phone companion),
-FLAC, Album Year, Clicker, the 24-hour clock (2.0.4), the resampler lock,
-and disks above 128 GiB (1.1.2). bluewheel defines them and the rules for
+FLAC, Album Year, Clicker, the 24-hour clock, the resampler lock, disks
+above 128 GiB (1.1.2), and on the iPod with video the rating and the
+simpler Now Playing. bluewheel defines them and the rules for
 combining them (`firmware/features.json` in the submodule).
 
-Every valid combination is pre-built, 96 on 2.0.4, 96 on 1.1.2 and 6 on the
-5.5G's 1.3, with the demo variants (bluewheel v0.3.2). They are embedded as
-one zstd archive (`assets/payloads/recipes/recipes.tar.zst`) whose window
-spans all of them, so their shared bytes are stored once: 16.0 MB of recipes
-take 190 KB.
+Every valid combination is pre-built, 96 on 2.0.4, 192 on 1.1.2 and 96 on
+the 5.5G's 1.3, with the demo variants (bluewheel v0.4.0). They are embedded
+as one zstd archive (`assets/payloads/recipes/recipes.tar.zst`) whose window
+spans all of them, so their shared bytes are stored once: 29.1 MB of recipes
+take 0.26 MB.
 
 ### Updating custom firmware
 

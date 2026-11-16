@@ -191,12 +191,31 @@ var (
 	videoBootWait    = 5 * time.Minute
 	videoPoll        = time.Second
 	findVideoDisks   = device.FindVideoDisks
+	videoChecksStart = device.VideoChecksStart
 	videoDiskSysInfo = func(v device.VideoDisk) (device.DeviceInfo, error) { return v.SysInfo() }
 )
 
 // videoEject is what the user does once the 5.5G's firmware partition is
 // written: wheelhouse doesn't eject it (the eject is the desktop's, and it
 // restarts the iPod).
+// ejectVideo ejects the 5.5G where this process can (the GUI, through
+// UDisks2), so it restarts into the firmware just written; false: the user
+// has to (the command line, or the eject failed).
+func ejectVideo(ui UI, t *videoTarget) bool {
+	access := currentVideoAccess()
+	if access.PowerOff == nil {
+		return false
+	}
+	ui.Info("Ejecting the iPod: it restarts into the new firmware…")
+	if err := access.PowerOff(t.v.Node); err != nil {
+		ui.Info("It couldn't be ejected from here (" + err.Error() + ").")
+		return false
+	}
+	ui.Instruct("The iPod restarts into the new firmware; if it doesn't, hold Menu+Select. " +
+		"Keep it connected until WheelHouse has checked it.")
+	return true
+}
+
 func videoEject(node string) string {
 	return "Eject the iPod now (your file manager's Eject). It restarts into the new firmware; " +
 		"if it doesn't, hold Menu+Select. Keep it on power for its first start; if you unplug " +
@@ -211,12 +230,19 @@ func videoEject(node string) string {
 // written (checkStarted). A recipe without sysinfo can't be told: the user
 // is asked to look.
 func verifyVideo(ui UI, t *videoTarget, lr *bundle.LoadedRecipe) error {
-	if !namesItself(lr) {
-		ui.Instruct(videoEject(t.v.Node))
+	ejected := ejectVideo(ui, t)
+	if !namesItself(lr) || !videoChecksStart {
+		// Nothing to read the build from (a recipe without sysinfo; on
+		// macOS SysInfo is the volume's file, which Finder last kept).
+		if !ejected {
+			ui.Instruct(videoEject(t.v.Node))
+		}
 		ui.Info("Check that the iPod shows its menu.")
 		return nil
 	}
-	ui.Instruct(videoEject(t.v.Node) + " It is checked when it comes back.")
+	if !ejected {
+		ui.Instruct(videoEject(t.v.Node) + " It is checked when it comes back.")
+	}
 	info, err := readRestartedVideo(ui, t.v, t.bound)
 	if errors.Is(err, device.ErrSeveralIPods) || errors.Is(err, device.ErrOtherIPod) {
 		return fmt.Errorf("%w; the custom firmware is written to %s, but wheelhouse can't check "+

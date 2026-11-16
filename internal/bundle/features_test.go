@@ -30,16 +30,21 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "", "albumyear+ble+clicker+clock24+flac+sysinfo"},
 		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo"},
 		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
-		{"1.1.2", "full", "albumyear+ble+clicker+flac+lba48+sysinfo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+sysinfo"},
+		{"1.1.2", "clock24", "clock24+sysinfo"}, // on 1.1.2 too since bluewheel v0.4.0
 		{"2.0.4", "flac+bt+clicker", "bt+clicker+flac+sysinfo"},
 		{"2.0.4", "clicker+clicker+sysinfo", "clicker+sysinfo"},
 		{"2.0.4", "core", "sysinfo"},
 		{"2.0.4", "bt+demo", "bt+sysinfo+demo"},
 		{"2.0.4", "lab-build", "lab-build"}, // not features: a dev name, as is
-		// The 5.5G's 1.3 (bluewheel's 1.3 port): Bluetooth, Clicker, sysinfo;
-		// full = bt+clicker since bluewheel v0.2.0.
-		{"1.3", "", "bt+clicker+sysinfo"},
-		{"1.3", "full", "bt+clicker+sysinfo"},
+		// The 5.5G's 1.3 (bluewheel's 1.3 port): Album Year, Bluetooth,
+		// Clicker, FLAC, the simpler Now Playing, the rating, sysinfo; full =
+		// all of them (bluewheel v0.4.0).
+		{"1.3", "", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
+		{"1.3", "full", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
+		{"1.3", "nowplaying", "nowplaying+sysinfo"},
+		{"1.3", "flac", "flac+sysinfo"},
+		{"1.3", "rating+clicker", "clicker+rating+sysinfo"},
 		{"1.3", "clicker", "clicker+sysinfo"},
 		{"1.3", "bt", "bt+sysinfo"},
 		{"1.3", "bt+demo", "bt+sysinfo+demo"},
@@ -54,10 +59,10 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "bt+ble", "one of"},
 		{"2.0.4", "bt+resampler", "comes with"},
 		{"2.0.4", "flac+demo", "needs one of"},
-		{"1.1.2", "clock24", "not available"},
+		{"1.1.2", "rating", "not available"},
 		{"2.0.4", "lba48", "not available"},
 		{"1.3", "ble", "not available"},
-		{"1.3", "flac", "not available"},
+		{"1.3", "clock24", "not available"},
 		{"1.3", "clicker+demo", "needs one of"},
 	} {
 		if _, err := m.Resolve(c.fw, c.spec); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -92,6 +97,8 @@ func TestProfileBits(t *testing.T) {
 		{0x100, "sysinfo"},
 		{0x110, "clicker+sysinfo"},
 		{0x111, "bt+clicker+sysinfo"},
+		// 1.3's full since bluewheel v0.4.0: nowplaying is bit 14, rating 13.
+		{0x611d, "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
 		{0x113e, "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
 		{0x19d, "albumyear+bt+clicker+flac+lba48+sysinfo"},
 		{0x1d01, "bt+sysinfo+debug+btlog+demo"},

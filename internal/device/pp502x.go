@@ -291,9 +291,9 @@ type VideoRestorePlan struct {
 // layout of Apple's 1.3 for this family:
 //   - the iPod's sectors are the size the file is laid out for (2048 on
 //     the 5.5G);
-//   - same header, directory place and osos / rsrc slots and devOffsets
-//     (a custom build that moved rsrc needs bluewheel's restore from its
-//     backup);
+//   - same header, directory place, osos / rsrc slots and osos devOffset
+//     (rsrc may be where a custom build moved it, past Apple's place: it
+//     goes back to Apple's, and the moved copy stays, unused);
 //   - its aupd image is 1.3's, byte for byte: Apple's 1.3 osos is only put
 //     next to the flash-ROM updater it shipped with, and a restore never
 //     triggers a flash-ROM update;
@@ -316,27 +316,87 @@ func PlanVideoRestore(current, apple []byte, sectorSize int, pins *VideoFirmware
 			notes = append(notes, "The iPod's firmware resources aren't Apple's "+pins.Firmware+
 				": they are replaced.")
 		}
+		if a, err := ParseVideoPartition(apple); err == nil {
+			ar, _ := a.Image("rsrc")
+			if cr, _ := c.Image("rsrc"); cr.DevOffset != ar.DevOffset {
+				notes = append(notes, fmt.Sprintf("Custom firmware moved the resources to %#x: they "+
+					"go back to Apple's place (the copy there is left unused).", cr.DevOffset))
+			}
+		}
 		return notes
 	}, func(after *VideoPartition) error { return after.verifyPins(pins) })
 }
 
-// planVideoWrite is PlanVideoRestore's planner, writing source (Apple's
-// firmware file, or CustomVideoFirmware's from it) in place of the iPod's
-// osos / rsrc range and their two directory entries. notes describes what
-// is replaced; check verifies the result.
-func planVideoWrite(current, apple, source []byte, sectorSize int, pins *VideoFirmwarePins,
-	notes func(*VideoPartition) []string, check func(*VideoPartition) error) (*VideoRestorePlan, error) {
+// checkVideoTarget is what every write to an iPod's firmware partition
+// (current) checks first: the sector size apple (Apple's pinned firmware
+// file) is laid out for, apple's pins, a partition at least as large in
+// whole sectors, Apple's header and directory place, the osos and rsrc
+// entries in Apple's slots with the osos at Apple's devOffset (rsrc may
+// have been moved by custom firmware: the callers decide), and the iPod's
+// aupd byte for byte apple's. Returns both parsed.
+func checkVideoTarget(current, apple []byte, sectorSize int, pins *VideoFirmwarePins) (a, c *VideoPartition, err error) {
 	if sectorSize != pins.SectorSize {
-		return nil, fmt.Errorf("this iPod's disk has %d-byte sectors; Apple's %s file for "+
+		return nil, nil, fmt.Errorf("this iPod's disk has %d-byte sectors; Apple's %s file for "+
 			"UpdaterFamilyID %d is laid out for %d-byte sectors (the 5.5G's): refusing",
 			sectorSize, pins.Firmware, pins.UpdaterFamilyID, pins.SectorSize)
 	}
-	a, err := ParseVideoPartition(apple)
-	if err != nil {
-		return nil, fmt.Errorf("Apple's firmware: %w", err)
+	if a, err = ParseVideoPartition(apple); err != nil {
+		return nil, nil, fmt.Errorf("Apple's firmware: %w", err)
 	}
 	if err := a.verifyPins(pins); err != nil {
-		return nil, fmt.Errorf("Apple's firmware: %w", err)
+		return nil, nil, fmt.Errorf("Apple's firmware: %w", err)
+	}
+	if len(current) < len(apple) || len(current)%VideoSectorStep != 0 {
+		return nil, nil, fmt.Errorf("the firmware partition is %#x bytes; Apple's firmware needs at "+
+			"least %#x in whole %d-byte sectors", len(current), len(apple), VideoSectorStep)
+	}
+	if c, err = ParseVideoPartition(current); err != nil {
+		return nil, nil, fmt.Errorf("the iPod's firmware partition: %w", err)
+	}
+	if !bytes.Equal(current[0x100:0x10c], apple[0x100:0x10c]) || c.Directory != a.Directory {
+		return nil, nil, errors.New("the iPod's firmware partition header differs from Apple's " +
+			"(another firmware version or layout): refusing")
+	}
+	ao, _ := a.Image("osos")
+	ar, ok := a.Image("rsrc")
+	if !ok {
+		return nil, nil, errors.New("Apple's firmware has no rsrc image")
+	}
+	for _, want := range []VideoImage{ao, ar} {
+		have, ok := c.Image(want.Name)
+		if !ok {
+			return nil, nil, fmt.Errorf("the iPod's firmware directory has no %s image: refusing", want.Name)
+		}
+		if have.Position != want.Position {
+			return nil, nil, fmt.Errorf("the iPod's %s entry is in another directory slot than "+
+				"Apple's: refusing", want.Name)
+		}
+	}
+	if co, _ := c.Image("osos"); co.DevOffset != ao.DevOffset {
+		return nil, nil, fmt.Errorf("the iPod's osos image is at %#x, Apple's at %#x: refusing",
+			co.DevOffset, ao.DevOffset)
+	}
+	appleAupd, _ := a.ImageBytes("aupd", sectorSize)
+	aupd, err := c.ImageBytes("aupd", sectorSize)
+	if err != nil || !bytes.Equal(aupd, appleAupd) {
+		return nil, nil, fmt.Errorf("the iPod's flash-ROM updater (aupd) is not %s's: this iPod is "+
+			"not on firmware %s, which is all wheelhouse writes (use iTunes or Finder)",
+			pins.Firmware, pins.Firmware)
+	}
+	return a, c, nil
+}
+
+// planVideoWrite is PlanVideoRestore's planner, writing source (Apple's
+// firmware file) in place of the iPod's osos / rsrc range and their two
+// directory entries. An rsrc that custom firmware moved (PlanVideoInstall)
+// goes back to Apple's place with the rest; its copy at the moved place is
+// left as it is, unused. notes describes what is replaced; check verifies
+// the result.
+func planVideoWrite(current, apple, source []byte, sectorSize int, pins *VideoFirmwarePins,
+	notes func(*VideoPartition) []string, check func(*VideoPartition) error) (*VideoRestorePlan, error) {
+	a, c, err := checkVideoTarget(current, apple, sectorSize, pins)
+	if err != nil {
+		return nil, err
 	}
 	if len(source) != len(apple) {
 		return nil, fmt.Errorf("the firmware to write is %#x bytes, Apple's file %#x", len(source), len(apple))
@@ -345,49 +405,18 @@ func planVideoWrite(current, apple, source []byte, sectorSize int, pins *VideoFi
 	if err != nil {
 		return nil, fmt.Errorf("the firmware to write: %w", err)
 	}
-	if len(current) < len(apple) || len(current)%VideoSectorStep != 0 {
-		return nil, fmt.Errorf("the firmware partition is %#x bytes; Apple's firmware needs at "+
-			"least %#x in whole %d-byte sectors", len(current), len(apple), VideoSectorStep)
-	}
-	c, err := ParseVideoPartition(current)
-	if err != nil {
-		return nil, fmt.Errorf("the iPod's firmware partition: %w", err)
-	}
-	if !bytes.Equal(current[0x100:0x10c], apple[0x100:0x10c]) || c.Directory != a.Directory {
-		return nil, errors.New("the iPod's firmware partition header differs from Apple's " +
-			"(another firmware version or layout): refusing")
-	}
-
 	ao, _ := a.Image("osos")
-	ar, ok := a.Image("rsrc")
-	if !ok {
-		return nil, errors.New("Apple's firmware has no rsrc image")
-	}
+	ar, _ := a.Image("rsrc")
 	for _, want := range []VideoImage{ao, ar} {
-		have, ok := c.Image(want.Name)
-		if !ok {
-			return nil, fmt.Errorf("the iPod's firmware directory has no %s image: refusing", want.Name)
-		}
-		if have.Position != want.Position {
-			return nil, fmt.Errorf("the iPod's %s entry is in another directory slot than "+
-				"Apple's: refusing", want.Name)
-		}
-		if have.DevOffset != want.DevOffset {
-			return nil, fmt.Errorf("the iPod's %s image is at %#x, Apple's at %#x (moved by a "+
-				"custom build): refusing; restore from the backup taken before that build "+
-				"(bluewheel: flash.py --fw 1.3 --restore <backup>)", want.Name, have.DevOffset, want.DevOffset)
-		}
 		if s, ok := src.Image(want.Name); !ok || s.Position != want.Position || s.DevOffset != want.DevOffset {
 			return nil, fmt.Errorf("the firmware to write has its %s image elsewhere than Apple's", want.Name)
 		}
 	}
-	appleAupd, _ := a.ImageBytes("aupd", sectorSize)
-	aupd, err := c.ImageBytes("aupd", sectorSize)
-	if err != nil || !bytes.Equal(aupd, appleAupd) {
-		return nil, fmt.Errorf("the iPod's flash-ROM updater (aupd) is not %s's: this iPod is "+
-			"not on firmware %s, which is all wheelhouse writes (use iTunes or Finder)",
-			pins.Firmware, pins.Firmware)
+	if cr, _ := c.Image("rsrc"); cr.DevOffset < ar.DevOffset {
+		return nil, fmt.Errorf("the iPod's rsrc image is at %#x, before Apple's place %#x: refusing",
+			cr.DevOffset, ar.DevOffset)
 	}
+	appleAupd, _ := a.ImageBytes("aupd", sectorSize)
 
 	// Write [osos devOffset, rsrc end): both images, the sector before
 	// each, and nothing else of the images.

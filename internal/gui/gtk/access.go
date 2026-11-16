@@ -204,6 +204,25 @@ func realBackend(rs *rootSession) backend {
 		// The flow runs here or in the helper: ask both (a stop outside a
 		// flow is cleared when the next one starts). The helper reports a
 		// refusal while writing in its own event.
+		// The iPod with video: in this process, its disk through UDisks2
+		// (device.UseUDisksForVideo), never the helper.
+		video: func() bool {
+			disks, err := device.FindVideoDisks()
+			return err == nil && len(disks) > 0
+		},
+		videoInfo: func() (device.DeviceInfo, error) {
+			v, err := device.OpenVideoDisk("")
+			if err != nil {
+				return device.DeviceInfo{}, err
+			}
+			return v.SysInfo()
+		},
+		videoInstall: func(ui flow.UI, profile string, dryRun bool) error {
+			return flow.Run(ui, flow.Options{Firmware: device.VideoFirmware, Profile: profile, DryRun: dryRun})
+		},
+		videoRestore: func(ui flow.UI, dryRun bool) error {
+			return flow.Restore(ui, flow.RestoreOptions{Firmware: device.VideoFirmware, DryRun: dryRun})
+		},
 		abort: func() error {
 			if c := rs.current(); c != nil {
 				_ = c.Abort()

@@ -254,7 +254,10 @@ func TestPlanVideoRestoreRefuses(t *testing.T) {
 		errHas     string
 	}{
 		{"512-byte sectors (a 5G)", f.device(stock...), 512, f.apple, "sectors"},
-		{"rsrc moved", f.device(with(1, func(im *fakeImage) { im.dev = 0xb000 })...), 0x800, f.apple, "moved"},
+		// rsrc moved past Apple's place (PlanVideoInstall) is restored
+		// (TestPlanVideoInstallMovesRsrc); anywhere else is not.
+		{"rsrc before Apple's place", f.device(with(1, func(im *fakeImage) { im.dev = 0x5800 })...), 0x800, f.apple, "before Apple's place"},
+		{"osos moved", f.device(with(0, func(im *fakeImage) { im.dev = 0x5000 })...), 0x800, f.apple, "osos image is at"},
 		{"other aupd", f.device(with(2, func(im *fakeImage) { im.data = bytes.Repeat([]byte{1}, 0x800) })...),
 			0x800, f.apple, "aupd"},
 		{"no rsrc", f.device(stock[0], fakeImage{name: "xxxx", dev: f.rsrcDev, data: f.rsrc}, stock[2]),

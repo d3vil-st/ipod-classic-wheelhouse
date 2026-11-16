@@ -48,7 +48,18 @@ type backend struct {
 	// abort asks the running flow to stop where it writes nothing
 	// (flow.Abort); flow.ErrWriting while it writes.
 	abort func() error
+	// The iPod with video (5.5G, firmware 1.3), nil where not offered:
+	// video says one is attached; videoInfo reads its SysInfo (through
+	// UDisks2: the password, once); videoInstall and videoRestore run its
+	// flows (dryRun: check and plan, write nothing).
+	video        func() bool
+	videoInfo    func() (device.DeviceInfo, error)
+	videoInstall func(ui flow.UI, profile string, dryRun bool) error
+	videoRestore func(ui flow.UI, dryRun bool) error
 }
+
+// isVideo: is the iPod connected an iPod with video?
+func (w *window) isVideo() bool { return w.be.video != nil && w.be.video() }
 
 // Run starts the GUI and returns the process exit code.
 // WHEELHOUSE_GUI_DEMO=1 runs it against a simulated iPod (demo.go); =auto
@@ -59,6 +70,9 @@ func Run() int {
 	be, demo := realBackend(session), os.Getenv("WHEELHOUSE_GUI_DEMO")
 	if demo != "" {
 		be = demoBackend
+	} else {
+		// The iPod with video's disk, through the system's disk service.
+		device.UseUDisksForVideo()
 	}
 	app := ui.NewApplication(AppID, ui.ApplicationFlagsNone)
 	// The helper exits with the GUI (it finishes a request in progress).
@@ -166,7 +180,7 @@ func (w *window) about() {
 	d.SetApplicationIcon(AppID)
 	d.SetVersion(version.String())
 	recipes, n := bundle.RecipesVersion()
-	comments := "Custom firmware for the iPod Classic."
+	comments := "Custom firmware for the iPod Classic and iPod with video."
 	if n > 0 {
 		comments += fmt.Sprintf("\n\n%d recipes, built with bluewheel %s.", n, recipes)
 	} else {
@@ -286,7 +300,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	titles := ui.NewBox(ui.OrientationVertical, 2)
 	titles.SetVAlign(ui.AlignCenter)
 	titles.Append(label("WheelHouse", "title-1"))
-	titles.Append(label("Custom firmware for the iPod Classic", "dim-label"))
+	titles.Append(label("Custom firmware for the iPod Classic and iPod with video", "dim-label"))
 	header.Append(titles)
 	box.Append(header)
 
@@ -354,6 +368,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			details.hide()
 		}
 		diskMode, dfu := w.be.present()
+		video := !diskMode && !dfu && w.isVideo()
 		// One iPod at a time: with several, no iPod's details, and no
 		// action until only one is left.
 		several := w.be.several()
@@ -366,14 +381,23 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			details.group.SetDescription("connected, in DFU mode")
 		case diskMode:
 			details.group.SetDescription("connected")
+		case video:
+			details.group.SetDescription("an iPod with video, connected")
 		default:
 			details.group.SetDescription("not connected — plug the iPod into this computer")
 		}
-		if diskMode && !dfu && several == "" {
+		switch {
+		case video && several == "":
+			// Its details come through the disk service, which asks for
+			// the password: only when the user asks (Show…).
+			if !haveInfo {
+				details.showNeedAccess()
+			}
+		case diskMode && !dfu && several == "":
 			if !haveInfo && !reading {
 				readInfo()
 			}
-		} else {
+		default:
 			haveInfo = false
 			details.hide()
 		}
@@ -382,8 +406,8 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			mode = currentAccess()
 		}
 		sessionOpen := w.be.session != nil && w.be.session.current() != nil
-		access.SetVisible(mode != accessDirect)
-		group.SetVisible(mode != accessDirect)
+		access.SetVisible(mode != accessDirect && !video)
+		group.SetVisible(mode != accessDirect && !video)
 		grant.SetVisible(mode == accessManual)
 		always.SetVisible(mode == accessAsk && platform.Sandbox() == "")
 		switch {
@@ -396,7 +420,10 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		}
 		// The details come through the iPod's SCSI node, which can be
 		// closed to this user even where its USB device is open.
-		if !w.demo && canAskForPassword() {
+		if video {
+			details.needAccess.SetSubtitle("reading them asks for the administrator password (the iPod stays mounted)")
+			detailsGrant.SetLabel("Show…")
+		} else if !w.demo && canAskForPassword() {
 			details.needAccess.SetSubtitle("reading them asks for the administrator password (the iPod stays mounted)")
 			detailsGrant.SetLabel("Show…")
 		} else {
@@ -435,6 +462,22 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	// Show (the iPod's details): open the session, which asks for the
 	// password once.
 	detailsGrant.ConnectClicked(func() {
+		if w.isVideo() {
+			detailsGrant.SetSensitive(false)
+			go func() {
+				info, err := w.be.videoInfo()
+				ui.IdleAdd(func() {
+					detailsGrant.SetSensitive(true)
+					if err != nil {
+						w.alert("Couldn't read the iPod's details", upperFirst(err.Error())+".")
+						return
+					}
+					haveInfo = true
+					details.show(info)
+				})
+			}()
+			return
+		}
 		if w.be.session == nil || !canAskForPassword() {
 			w.nav.Push(w.accessStepsPage())
 			return
@@ -458,7 +501,13 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		}()
 	})
 	install.ConnectClicked(func() { w.nav.Push(w.detectPage()) })
-	restore.ConnectClicked(func() { w.nav.Push(w.confirmRestorePage()) })
+	restore.ConnectClicked(func() {
+		if w.isVideo() {
+			w.nav.Push(w.confirmVideoRestorePage())
+			return
+		}
+		w.nav.Push(w.confirmRestorePage())
+	})
 
 	menu := ui.NewMenu()
 	menu.Append("About WheelHouse", "win.about")
@@ -661,6 +710,29 @@ func (w *window) detectPage() *ui.NavigationPage {
 		hint.SetText(model)
 		choices.Append(w.featureChooser(fw, info))
 	}
+	if w.isVideo() {
+		go func() {
+			ui.IdleAdd(func() { status.SetText("Reading the iPod (this asks for the administrator password)…") })
+			info, err := w.be.videoInfo()
+			ui.IdleAdd(func() {
+				if err != nil {
+					spinner.SetVisible(false)
+					status.SetVisible(false)
+					heading.SetText("Couldn't read the iPod")
+					hint.SetText(upperFirst(err.Error()) + ".")
+					again := button("Try again", "pill")
+					again.ConnectClicked(func() {
+						w.nav.Pop()
+						w.nav.Push(w.detectPage())
+					})
+					choices.Append(again)
+					return
+				}
+				show(device.VideoFirmware, fmt.Sprintf("%s, firmware %s.", info.Model, device.VideoFirmware), &info)
+			})
+		}()
+		return p
+	}
 	go func() {
 		if _, dfu := w.be.present(); dfu {
 			ui.IdleAdd(func() {
@@ -808,6 +880,67 @@ func (w *window) confirmRestorePage() *ui.NavigationPage {
 		})
 }
 
+// The iPod with video: a check first (the flow's dry run: Apple's firmware,
+// the build, the plan against the iPod's firmware partition, nothing
+// written), then the write from its outcome.
+
+// videoNote is what the confirm pages say about the iPod with video's write.
+const videoNote = "Your music stays: WheelHouse unmounts the iPod's disk for the write, " +
+	"backs up its firmware partition, writes only the firmware and reads every sector back, " +
+	"then ejects the iPod so it restarts. Reading and writing the iPod's disk asks for the " +
+	"administrator password."
+
+func videoSteps(n int) []flow.Step {
+	var steps []flow.Step
+	for _, s := range flow.VideoInstallSteps[:n] {
+		steps = append(steps, flow.Step{Name: s})
+	}
+	return steps
+}
+
+func (w *window) confirmVideoInstallPage(profile, summary string) *ui.NavigationPage {
+	return w.confirmPage("Install", "Install custom firmware?",
+		"With "+summary+".\n\n"+
+			"WheelHouse first checks everything and shows what it would write, writing nothing: "+
+			"it gets Apple's firmware "+device.VideoFirmware+", builds the custom firmware from it "+
+			"and plans the write on the iPod. Then you choose to install.\n\n"+videoNote,
+		"Check", func() {
+			w.runFlowEnd("Checking", videoSteps(4), func(ui flow.UI) error {
+				return w.be.videoInstall(ui, profile, true)
+			}, flowEnd{
+				title:  "Ready",
+				text:   "Ready to install. Details shows what will be written.",
+				action: "Install",
+				next: func() {
+					w.runFlow("Installing", videoSteps(len(flow.VideoInstallSteps)), func(ui flow.UI) error {
+						return w.be.videoInstall(ui, profile, false)
+					})
+				},
+			})
+		})
+}
+
+func (w *window) confirmVideoRestorePage() *ui.NavigationPage {
+	steps := []flow.Step{{Name: "Find the iPod with video"}, {Name: "Get Apple's firmware " + device.VideoFirmware},
+		{Name: "Check what to write"}, {Name: "Back up and write"}}
+	return w.confirmPage("Restore", "Restore Apple's firmware?",
+		"WheelHouse puts Apple's firmware "+device.VideoFirmware+" back into the iPod's firmware "+
+			"partition. It first checks everything and shows what it would write, writing nothing; "+
+			"then you choose to restore.\n\n"+videoNote,
+		"Check", func() {
+			w.runFlowEnd("Checking", steps[:3], func(ui flow.UI) error {
+				return w.be.videoRestore(ui, true)
+			}, flowEnd{
+				title:  "Ready",
+				text:   "Ready to restore. Details shows what will be written.",
+				action: "Restore",
+				next: func() {
+					w.runFlow("Restoring", steps, func(ui flow.UI) error { return w.be.videoRestore(ui, false) })
+				},
+			})
+		})
+}
+
 // --- progress ------------------------------------------------------------
 
 // progressPage shows a flow as it runs; it implements flow.UI.
@@ -826,13 +959,26 @@ type progressPage struct {
 	stop     *ui.Button // live where nothing is being written
 	outcome  *ui.Label  // revealed under the steps when the flow ends
 	actions  *ui.Box    // and the buttons after it
+	end      flowEnd
+}
+
+// flowEnd is what a flow's page shows when it succeeds, other than Done.
+type flowEnd struct {
+	title  string // the page's title ("" for Done)
+	text   string // the outcome ("" for the default)
+	action string // a button to go on with, running next
+	next   func()
 }
 
 func (w *window) runFlow(title string, steps []flow.Step, run func(flow.UI) error) {
-	p := &progressPage{w: w, current: -1}
+	w.runFlowEnd(title, steps, run, flowEnd{})
+}
+
+func (w *window) runFlowEnd(title string, steps []flow.Step, run func(flow.UI) error, end flowEnd) {
+	p := &progressPage{w: w, current: -1, end: end}
 	p.again = func() {
 		w.nav.Pop()
-		w.runFlow(title, steps, run)
+		w.runFlowEnd(title, steps, run, end)
 	}
 	box := vbox(18)
 	p.instruct = ui.NewBox(ui.OrientationHorizontal, 12)
@@ -1074,6 +1220,20 @@ func (p *progressPage) finish(err error) {
 		again := button("Try again", "pill", "suggested-action")
 		again.ConnectClicked(p.again)
 		p.actions.Append(again)
+	}
+	if err == nil && p.end.text != "" {
+		text = p.end.text
+	}
+	if err == nil && p.end.title != "" {
+		title = p.end.title
+	}
+	if err == nil && p.end.action != "" {
+		next := button(p.end.action, "pill", "destructive-action")
+		next.ConnectClicked(func() {
+			p.w.nav.Pop()
+			p.end.next()
+		})
+		p.actions.Append(next)
 	}
 	switch {
 	case aborted:

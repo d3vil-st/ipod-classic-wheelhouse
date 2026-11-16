@@ -21,6 +21,17 @@ enum Page: Equatable {
     case uninstall
 }
 
+/// A flow to run next from the outcome of the one that ran (the iPod with
+/// video's check, then its write).
+struct NextFlow {
+    let label: String // the button
+    let title: String // the running page's
+    let args: [String]
+}
+
+/// The iPod with video's firmware (device.VideoFirmware).
+let videoFirmware = "1.3"
+
 /// What the user chose to install.
 struct Plan: Equatable {
     var firmware: String
@@ -59,8 +70,11 @@ final class AppModel: ObservableObject {
     /// not Try again.
     @Published var written = true
     @Published var note = ""
+    /// What the finished flow's outcome offers to run next (the iPod with
+    /// video: the write, after its check).
+    @Published var next: NextFlow?
 
-    private var last: (String, [String])? // the flow Try again runs again
+    private var last: (String, [String], NextFlow?)? // the flow Try again runs again
 
     private var timer: Timer?
     private var reading = false
@@ -87,7 +101,7 @@ final class AppModel: ObservableObject {
             status = s
             if !(s?.ipodsError ?? "").isEmpty {
                 ipod = nil // several iPods: none of them is "this iPod"
-            } else if s?.diskMode == true && s?.dfu != true {
+            } else if (s?.diskMode == true && s?.dfu != true) || s?.ipodVideo == true {
                 if ipod == nil && !reading {
                     reading = true
                     ipod = await Core.json(IPod.self, "identify", "--json")
@@ -102,6 +116,13 @@ final class AppModel: ObservableObject {
     // MARK: flows
 
     func install(_ plan: Plan) {
+        if plan.firmware == videoFirmware {
+            // A check first (the dry run: Apple's firmware, the build, the
+            // plan; nothing written), then the write from its outcome.
+            let args = ["install", "--json", "--yes", "--fw", videoFirmware, "--profile", plan.profile]
+            run("Checking", args + ["--dry-run"], then: NextFlow(label: "Install", title: "Installing", args: args))
+            return
+        }
         var args = [plan.update ? "update" : "install", "--json", "--yes",
                     "--fw", plan.firmware, "--profile", plan.profile]
         if plan.update && plan.freebooted { args.append("--freebooted") }
@@ -109,6 +130,17 @@ final class AppModel: ObservableObject {
     }
 
     func restore() { run("Restoring", ["restore", "--json", "--yes"]) }
+
+    /// The iPod with video: Apple's 1.3 back, after a check.
+    func restoreVideo() {
+        let args = ["restore", "--json", "--yes", "--fw", videoFirmware]
+        run("Checking", args + ["--dry-run"], then: NextFlow(label: "Restore", title: "Restoring", args: args))
+    }
+
+    /// Runs the flow the finished one's outcome offers.
+    func runNext() {
+        if let n = next { run(n.title, n.args) }
+    }
 
     func stop() { canStop = false; Core.stop() }
 
@@ -119,11 +151,12 @@ final class AppModel: ObservableObject {
     }
 
     func again() {
-        if let l = last { run(l.0, l.1) }
+        if let l = last { run(l.0, l.1, then: l.2) }
     }
 
-    private func run(_ title: String, _ args: [String]) {
-        last = (title, args)
+    private func run(_ title: String, _ args: [String], then: NextFlow? = nil) {
+        last = (title, args, then)
+        next = then
         written = true
         note = ""
         canStop = false
@@ -149,7 +182,7 @@ final class AppModel: ObservableObject {
             ipod = nil // read again: the iPod restarted
             failure = error
             finished = true
-            page = .running(error == nil ? "Done" : (stoppedFlow ? "Stopped" : "Failed"))
+            page = .running(error == nil ? (next != nil ? "Ready" : "Done") : (stoppedFlow ? "Stopped" : "Failed"))
         }
     }
 

@@ -51,7 +51,7 @@ func (w *window) welcomePage() *page {
 		call(procSetTextColor, hdc, uintptr(cText.rgb()))
 		w.drawText(hdc, fTitle, "WheelHouse", rect{x, y, r.Right, r.Bottom})
 		call(procSetTextColor, hdc, uintptr(cDim.rgb()))
-		w.drawText(hdc, fBody, "Custom firmware for the iPod Classic", rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
+		w.drawText(hdc, fBody, "Custom firmware for the iPod Classic and iPod with video", rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
 	}
 	p.row(8, header)
 
@@ -79,7 +79,13 @@ func (w *window) welcomePage() *page {
 	d := newDetails(p)
 
 	install := p.button("Install custom firmware", true, func() { w.push(w.detectPage()) })
-	restore := p.button("Restore stock firmware", false, func() { w.push(w.confirmRestorePage()) })
+	restore := p.button("Restore stock firmware", false, func() {
+		if w.isVideo() {
+			w.push(w.confirmVideoRestorePage())
+			return
+		}
+		w.push(w.confirmRestorePage())
+	})
 	p.row(20, install, restore)
 
 	about := p.label(aboutText(), fCaption, cDim)
@@ -107,6 +113,7 @@ func (w *window) welcomePage() *page {
 		polling = true
 		go func() {
 			diskMode, dfu := w.be.present()
+			video := !diskMode && !dfu && w.isVideo()
 			several := w.be.several()
 			w.post(func() {
 				polling = false
@@ -121,10 +128,12 @@ func (w *window) welcomePage() *page {
 					connection.set("connected, in DFU mode")
 				case diskMode:
 					connection.set("connected")
+				case video:
+					connection.set("an iPod with video, connected")
 				default:
 					connection.set("not connected — plug the iPod into this computer")
 				}
-				if !diskMode || dfu || several != "" {
+				if (!diskMode && !video) || dfu || several != "" {
 					haveInfo = false
 					d.hide()
 					return
@@ -135,7 +144,11 @@ func (w *window) welcomePage() *page {
 				reading = true
 				at := w.flows
 				go func() {
-					info, err := w.be.info()
+					read := w.be.info
+					if video {
+						read = w.be.videoInfo
+					}
+					info, err := read()
 					w.post(func() {
 						reading = false
 						if at != w.flows {
@@ -299,6 +312,30 @@ func (w *window) detectPage() *page {
 	p.onClose = func() { alive = false }
 
 	go func() {
+		if w.isVideo() {
+			info, err := w.be.videoInfo()
+			w.post(func() {
+				if !alive {
+					return
+				}
+				status.set("")
+				if err != nil {
+					heading.set("Couldn't read the iPod")
+					hint.set(upperFirst(err.Error()) + ".")
+					again := p.button("Try again", false, func() {
+						w.pop()
+						w.push(w.detectPage())
+					})
+					p.row(14, again).width(-1)
+				} else {
+					heading.set("Choose what to install")
+					hint.set(fmt.Sprintf("%s, firmware %s.", info.Model, device.VideoFirmware))
+					w.featureChooser(p, device.VideoFirmware, &info)
+				}
+				p.relayout()
+			})
+			return
+		}
 		if _, dfu := w.be.present(); dfu {
 			w.post(func() {
 				if !alive {
@@ -422,7 +459,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 	// installation's record alone may be stale (a restore by another tool,
 	// or by another installation of wheelhouse, leaves it behind).
 	update, running := false, false
-	if info != nil {
+	if info != nil && fw != device.VideoFirmware { // the 5.5G has no bootloader patch to keep
 		b, known := flow.KnownBootloader(*info)
 		if !known && w.demo {
 			b, known = flow.Bootloader{Patched: true, How: "install", Since: time.Now()}, true
@@ -649,6 +686,10 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 	next.onClick = func() {
 		names, variants := selection()
 		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		if fw == device.VideoFirmware {
+			w.push(w.confirmVideoInstallPage(name, what))
+			return
+		}
 		if update {
 			// Not recorded here: the user's switch is their word for it.
 			w.push(w.confirmUpdatePage(fw, name, what, !running))
@@ -754,6 +795,65 @@ func (w *window) confirmRestorePage() *page {
 		"Restore", func() { w.runFlow("Restoring", nil, w.be.restore) })
 }
 
+// isVideo: is the iPod connected an iPod with video?
+func (w *window) isVideo() bool { return w.be.video != nil && w.be.video() }
+
+// The iPod with video: a check first (the flow's dry run: Apple's firmware,
+// the build, the plan against the iPod's firmware partition, nothing
+// written), then the write from its outcome.
+
+const videoNote = "Your music stays: WheelHouse backs up the iPod's firmware partition, writes " +
+	"only the firmware and reads every sector back, then ejects the iPod so it restarts."
+
+func videoSteps(n int) []flow.Step {
+	var steps []flow.Step
+	for _, s := range flow.VideoInstallSteps[:n] {
+		steps = append(steps, flow.Step{Name: s})
+	}
+	return steps
+}
+
+func (w *window) confirmVideoInstallPage(profile, summary string) *page {
+	return w.confirmPage("Install", "Install custom firmware?",
+		"With "+summary+".\n\nWheelHouse first checks everything and shows what it would write, writing "+
+			"nothing: it gets Apple's firmware "+device.VideoFirmware+", builds the custom firmware from it "+
+			"and plans the write on the iPod. Then you choose to install.\n\n"+videoNote,
+		"Check", func() {
+			w.runFlowEnd("Checking", videoSteps(4), func(ui flow.UI) error {
+				return w.be.videoInstall(ui, profile, true)
+			}, flowEnd{title: "Ready", text: "Ready to install. Details shows what will be written.",
+				action: "Install", next: func() {
+					w.runFlow("Installing", videoSteps(len(flow.VideoInstallSteps)), func(ui flow.UI) error {
+						return w.be.videoInstall(ui, profile, false)
+					})
+				}})
+		})
+}
+
+func (w *window) confirmVideoRestorePage() *page {
+	steps := []flow.Step{{Name: "Find the iPod with video"}, {Name: "Get Apple's firmware " + device.VideoFirmware},
+		{Name: "Check what to write"}, {Name: "Back up and write"}}
+	return w.confirmPage("Restore", "Restore Apple's firmware?",
+		"WheelHouse puts Apple's firmware "+device.VideoFirmware+" back into the iPod's firmware partition. "+
+			"It first checks everything and shows what it would write, writing nothing; then you choose "+
+			"to restore.\n\n"+videoNote,
+		"Check", func() {
+			w.runFlowEnd("Checking", steps[:3], func(ui flow.UI) error { return w.be.videoRestore(ui, true) },
+				flowEnd{title: "Ready", text: "Ready to restore. Details shows what will be written.",
+					action: "Restore", next: func() {
+						w.runFlow("Restoring", steps, func(ui flow.UI) error { return w.be.videoRestore(ui, false) })
+					}})
+		})
+}
+
+// flowEnd is what a flow's page shows when it succeeds, other than Done.
+type flowEnd struct {
+	title  string // the page's title ("" for Done)
+	text   string // the outcome ("" for the default)
+	action string // a button to go on with, running next
+	next   func()
+}
+
 // --- progress -----------------------------------------------------------
 
 // progress shows a flow as it runs; it implements flow.UI (and
@@ -778,14 +878,19 @@ type progress struct {
 	outRow   *row
 	actions  *row
 	log      *control
+	end      flowEnd
 }
 
 func (w *window) runFlow(title string, steps []flow.Step, run func(flow.UI) error) {
+	w.runFlowEnd(title, steps, run, flowEnd{})
+}
+
+func (w *window) runFlowEnd(title string, steps []flow.Step, run func(flow.UI) error, end flowEnd) {
 	p := w.newPage(title)
-	pr := &progress{w: w, p: p, current: -1}
+	pr := &progress{w: w, p: p, current: -1, end: end}
 	pr.again = func() {
 		w.pop()
-		w.runFlow(title, steps, run)
+		w.runFlowEnd(title, steps, run, end)
 	}
 	pr.instruct = p.banner("Do this now", "", cAccent)
 	p.row(8, pr.instruct).hide()
@@ -1023,6 +1128,14 @@ func (pr *progress) finish(err error) {
 		} else {
 			again = true
 		}
+	case pr.end.action != "":
+		title = pr.end.title
+		pr.outcome.setBanner(pr.end.title, pr.end.text, cSuccess)
+		next := p.button(pr.end.action, true, func() {
+			w.pop()
+			pr.end.next()
+		})
+		pr.actions.ctls = append(pr.actions.ctls, next)
 	default:
 		pr.outcome.setBanner("Done", "You can disconnect the iPod once it shows its menu.", cSuccess)
 	}

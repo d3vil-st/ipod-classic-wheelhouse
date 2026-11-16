@@ -64,6 +64,7 @@ struct WelcomeView: View {
         if let e = s.ipodsError, !e.isEmpty { return e }
         if s.dfu { return "connected, in DFU mode" }
         if s.diskMode { return "connected" }
+        if s.ipodVideo == true { return "an iPod with video, connected" }
         return "not connected — plug the iPod into this Mac"
     }
 
@@ -77,7 +78,7 @@ struct WelcomeView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("WheelHouse").font(.title.bold())
-                        Text("Custom firmware for the iPod Classic").foregroundStyle(.secondary)
+                        Text("Custom firmware for the iPod Classic and iPod with video").foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
@@ -95,7 +96,8 @@ struct WelcomeView: View {
                 HStack(spacing: 12) {
                     Button("Install custom firmware") { model.page = .choose }
                         .buttonStyle(.borderedProminent)
-                        .disabled(several || (model.status?.diskMode != true && model.status?.dfu != true))
+                        .disabled(several || (model.status?.diskMode != true && model.status?.dfu != true &&
+                                              model.status?.ipodVideo != true))
                     Button("Restore stock firmware") { model.page = .restoreConfirm }
                         .disabled(several)
                 }
@@ -180,6 +182,9 @@ struct ChooseView: View {
                 let m = info.manifest
                 if let ipod = model.ipod {
                     Text("\(ipod.model), firmware \(ipod.firmware).")
+                } else if model.status?.ipodVideo == true {
+                    Text("An iPod with video, firmware \(videoFirmware) (its details can't be read here: " +
+                         "its music volume has no SysInfoExtended yet).")
                 } else {
                     Text("The iPod is in DFU mode, or not read yet: choose the firmware it runs " +
                          "(WheelHouse checks the model again before flashing anything firmware-specific).")
@@ -192,7 +197,7 @@ struct ChooseView: View {
                 if !firmware.isEmpty && (info.embedded[firmware] ?? []).isEmpty {
                     Text("This build of WheelHouse has nothing to install on firmware \(firmware).")
                 } else if !firmware.isEmpty {
-                    if model.ipod != nil { howSection }
+                    if model.ipod != nil && firmware != videoFirmware { howSection } // the 5.5G has no bootloader patch
                     FeaturesForm(manifest: m, firmware: firmware, selection: $selection)
                     continueRow(m, embedded: info.embedded[firmware] ?? [])
                 }
@@ -274,7 +279,7 @@ struct ChooseView: View {
     func setUp() {
         guard !ready else { return }
         ready = true
-        firmware = model.ipod?.firmware ?? ""
+        firmware = model.ipod?.firmware ?? (model.status?.ipodVideo == true ? videoFirmware : "")
         update = runsCustom
         reset()
     }
@@ -383,6 +388,22 @@ struct ConfirmView: View {
     let plan: Plan
 
     var body: some View {
+        if plan.firmware == videoFirmware {
+            PageView(title: "Install custom firmware?") {
+                Text("With \(plan.summary).")
+                Text("WheelHouse first checks everything and shows what it would write, writing nothing: " +
+                     "it gets Apple's firmware \(videoFirmware), builds the custom firmware from it and plans " +
+                     "the write on the iPod. Then you choose to install.")
+                Text(videoNote).foregroundStyle(.secondary)
+                Button("Check") { model.install(plan) }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+        } else {
+            classic
+        }
+    }
+
+    var classic: some View {
         PageView(title: plan.update ? "Update the custom firmware?" : "Install custom firmware?") {
             Text("With \(plan.summary).")
             Text(plan.update
@@ -400,10 +421,30 @@ struct ConfirmView: View {
     }
 }
 
+/// What the confirm pages say about the iPod with video's write.
+let videoNote = "Your music stays: WheelHouse backs up the iPod's firmware partition, writes only " +
+    "the firmware and reads every sector back, then ejects the iPod so it restarts. macOS asks for " +
+    "your password: only an administrator may write the iPod's disk."
+
 struct RestoreConfirmView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        if model.status?.ipodVideo == true && model.status?.diskMode != true {
+            PageView(title: "Restore Apple's firmware?") {
+                Text("WheelHouse puts Apple's firmware \(videoFirmware) back into the iPod's firmware " +
+                     "partition. It first checks everything and shows what it would write, writing " +
+                     "nothing; then you choose to restore.")
+                Text(videoNote).foregroundStyle(.secondary)
+                Button("Check") { model.restoreVideo() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+        } else {
+            classic
+        }
+    }
+
+    var classic: some View {
         PageView(title: "Restore Apple's firmware?") {
             Text("WheelHouse downloads Apple's firmware for this iPod, checks it, and flashes it. " +
                  "Only the firmware is written: the music and other files on the iPod stay, " +
@@ -435,11 +476,18 @@ struct FlowView: View {
                  ? "Nothing more will be written to the iPod. If it doesn't start, Restore puts Apple's firmware back."
                  : model.note))
                 .font(.title3).foregroundStyle(.red).textSelection(.enabled)
+        } else if let n = model.next {
+            Text("Ready to \(n.label.lowercased()). Details shows what will be written.")
+                .font(.title3).foregroundStyle(.green)
         } else {
             Text("Done. You can disconnect the iPod once it shows its menu.")
                 .font(.title3).foregroundStyle(.green)
         }
         HStack(spacing: 12) {
+            if model.failure == nil, let n = model.next {
+                Button(n.label, role: .destructive) { model.runNext() }
+                    .buttonStyle(.borderedProminent)
+            }
             if model.failure != nil && !model.written {
                 Button("Try again") { model.again() }
                     .buttonStyle(.borderedProminent)

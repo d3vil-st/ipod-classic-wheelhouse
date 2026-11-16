@@ -104,4 +104,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wheelhouse-macos-arm64
+          # Spares once release.yml has published them: 14 days (Actions storage).
+          retention-days: 14
           path: dist/wheelhouse-macos-*.dmg

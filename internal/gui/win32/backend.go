@@ -30,6 +30,15 @@ type backend struct {
 	// abort asks the running flow to stop where it writes nothing
 	// (flow.Abort); flow.ErrWriting while it writes.
 	abort func() error
+	// The iPod with video (5.5G, firmware 1.3), nil where not offered:
+	// video says one is attached; videoInfo reads its SysInfo; videoInstall
+	// and videoRestore run its flows (dryRun: check and plan, write
+	// nothing). Its drive is read and written directly (the app runs
+	// elevated).
+	video        func() bool
+	videoInfo    func() (device.DeviceInfo, error)
+	videoInstall func(ui flow.UI, profile string, dryRun bool) error
+	videoRestore func(ui flow.UI, dryRun bool) error
 }
 
 func realBackend() backend {
@@ -59,6 +68,23 @@ func realBackend() backend {
 		},
 		restore: func(ui flow.UI) error { return flow.Restore(ui, flow.RestoreOptions{}) },
 		abort:   flow.Abort,
+		video: func() bool {
+			disks, err := device.FindVideoDisks()
+			return err == nil && len(disks) > 0
+		},
+		videoInfo: func() (device.DeviceInfo, error) {
+			v, err := device.OpenVideoDisk("")
+			if err != nil {
+				return device.DeviceInfo{}, err
+			}
+			return v.SysInfo()
+		},
+		videoInstall: func(ui flow.UI, profile string, dryRun bool) error {
+			return flow.Run(ui, flow.Options{Firmware: device.VideoFirmware, Profile: profile, DryRun: dryRun})
+		},
+		videoRestore: func(ui flow.UI, dryRun bool) error {
+			return flow.Restore(ui, flow.RestoreOptions{Firmware: device.VideoFirmware, DryRun: dryRun})
+		},
 	}
 }
 

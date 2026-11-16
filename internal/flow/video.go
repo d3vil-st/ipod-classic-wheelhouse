@@ -35,6 +35,7 @@ var (
 		return v, v, err
 	}
 	readPartition      = device.ReadPartition
+	currentVideoAccess = device.CurrentVideoAccess
 	writeSectors       = device.WriteSectors
 	planVideoRestore   = device.PlanVideoRestore
 	planVideoInstall   = device.PlanVideoInstall
@@ -44,24 +45,15 @@ var (
 	buildVideoFirmware = buildCustomVideoFirmware
 )
 
-// buildCustomVideoFirmware builds the custom firmware file for a 5.5G:
-// the recipe applied to the osos and rsrc of Apple's pinned firmware file
-// (bundle.ApplyPP, gated by the recipe's input pins and goldens), put in
-// place of Apple's in a copy of that file.
-func buildCustomVideoFirmware(lr *bundle.LoadedRecipe, apple []byte, pins *device.VideoFirmwarePins) ([]byte, *bundle.PPResult, error) {
+// buildCustomVideoFirmware builds the custom firmware for a 5.5G: the
+// recipe applied to the osos and rsrc of Apple's pinned firmware file
+// (bundle.ApplyPP, gated by the recipe's input pins and goldens).
+func buildCustomVideoFirmware(lr *bundle.LoadedRecipe, apple []byte, pins *device.VideoFirmwarePins) (*bundle.PPResult, error) {
 	osos, rsrc, err := device.VideoImages(apple, pins)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	res, err := bundle.ApplyPP(lr, osos, rsrc)
-	if err != nil {
-		return nil, nil, err
-	}
-	custom, err := device.CustomVideoFirmware(apple, pins, res.Osos, res.Rsrc)
-	if err != nil {
-		return nil, nil, err
-	}
-	return custom, res, nil
+	return bundle.ApplyPP(lr, osos, rsrc)
 }
 
 // errVideoConnected is the refusal of a Classic flow when an iPod with
@@ -109,8 +101,14 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 	if err := onlyOneIPod(false); err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play " +
-		"for disk mode), and unmount its disk without ejecting it.")
+	access := currentVideoAccess()
+	if access.Unmount != nil {
+		ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play " +
+			"for disk mode).")
+	} else {
+		ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play " +
+			"for disk mode), and unmount its disk without ejecting it.")
+	}
 	v, d, err := openVideoDisk(disk)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
@@ -142,9 +140,21 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 		// (2048-byte sectors, Apple's layout, 1.3's flash-ROM updater).
 		ui.Info("Its details can't be read; the firmware's own checks decide.")
 	}
-	if m, err := d.Mounted(); err != nil {
+	m, err := d.Mounted()
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
-	} else if len(m) > 0 {
+	}
+	if len(m) > 0 && access.Unmount != nil {
+		// The GUI: the disk service unmounts it (the user's own mount).
+		ui.Info("Unmounting the iPod's disk (your music stays on it)…")
+		if err := access.Unmount(v.Node); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		if m, err = d.Mounted(); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+	}
+	if len(m) > 0 {
 		return nil, fmt.Errorf("%s: unmount the iPod's disk first, without ejecting it "+
 			"(e.g. udisksctl unmount -b <partition>): %v", what, m)
 	}
@@ -301,6 +311,14 @@ func restoreVideo(ui UI, opts RestoreOptions) error {
 	if _, err := writeVideoPlan(ui, t, current, plan, "restore"); err != nil {
 		return err
 	}
+	if access := currentVideoAccess(); access.PowerOff != nil {
+		ui.Info("Ejecting the iPod: it restarts into Apple's firmware…")
+		if err := access.PowerOff(t.v.Node); err == nil {
+			ui.Instruct("The iPod restarts into Apple's firmware " + t.pins.Firmware + "; if it " +
+				"doesn't, hold Menu+Select. Keep it on power during its first start.")
+			return nil
+		}
+	}
 	ui.Instruct("Eject the iPod. If it doesn't restart on its own, hold Menu+Select. Keep it on " +
 		"power during its first start.")
 	return nil
@@ -321,10 +339,9 @@ var VideoInstallSteps = []string{
 // `update --fw 1.3` is the same, as there is no bootloader patch to keep
 // or skip): the recipe (embedded, or opts.RecipeDir) is applied to the
 // osos and rsrc of Apple's pinned 1.3 firmware file and hash-gated by its
-// goldens (bundle.ApplyPP), the result put in a copy of that file
-// (device.CustomVideoFirmware), and that written into the iPod's firmware
-// partition as restoreVideo writes Apple's (device.PlanVideoInstall: the
-// same refusals, the same range, a backup, a read-back). opts.DryRun stops
+// goldens (bundle.ApplyPP), and its osos and rsrc written into the iPod's
+// firmware partition (device.PlanVideoInstall: the restore's refusals,
+// rsrc moved when the osos needs its place, a backup, a read-back). opts.DryRun stops
 // after the plan. Then, for a build with sysinfo, it waits for the iPod to
 // restart and checks it runs exactly that build (verifyVideo).
 func installVideo(ui UI, opts Options) error {
@@ -369,7 +386,7 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 	}
 
 	ui.Step(3, total, VideoInstallSteps[2])
-	custom, _, err := buildVideoFirmware(lr, apple, t.pins)
+	custom, err := buildVideoFirmware(lr, apple, t.pins)
 	if err != nil {
 		return fmt.Errorf("%s: nothing was written: %w", what, err)
 	}
@@ -380,7 +397,7 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	plan, err := planVideoInstall(current, apple, custom, t.v.SectorSize, t.pins)
+	plan, err := planVideoInstall(current, apple, custom.Osos, custom.Rsrc, t.v.SectorSize, t.pins)
 	if err != nil {
 		return fmt.Errorf("%s: nothing was written: %w", what, err)
 	}

@@ -28,8 +28,81 @@ var sysfsRoot = "/sys"
 // devRoot is "/dev"; tests point it at a directory of plain files.
 var devRoot = "/dev"
 
+// VideoChecksStart says whether this system can read which build a 5.5G
+// started after an install (its SysInfo over SCSI): yes.
+const VideoChecksStart = true
+
 // procMounts is the mount table.
 var procMounts = "/proc/mounts"
+
+// VideoAccess is how this process reaches an iPod with video's disk:
+// directly through /dev (root, the command line: the default), or through
+// UDisks2 (UseUDisksForVideo: the GUI, unprivileged, a Flatpak included).
+type VideoAccess struct {
+	// Open opens a block device of the iPod (read-only, or read and write).
+	Open func(node string, write bool) (*os.File, error)
+	// Unmount unmounts the disk's filesystems; nil: the user does, and a
+	// write refuses while one is mounted.
+	Unmount func(disk string) error
+	// PowerOff ejects the disk, so the iPod restarts; nil: the user does.
+	PowerOff func(disk string) error
+	// viaService: Open is a service's, so SysInfo goes through the disk
+	// (SG_IO on its descriptor), not the SCSI generic node.
+	viaService bool
+}
+
+var videoAccess = VideoAccess{Open: openDirect}
+
+func openDirect(node string, write bool) (*os.File, error) {
+	if write {
+		return os.OpenFile(node, os.O_RDWR, 0)
+	}
+	return os.Open(node)
+}
+
+// CurrentVideoAccess is the access UseUDisksForVideo set, or the direct one.
+func CurrentVideoAccess() VideoAccess { return videoAccess }
+
+// UseUDisksForVideo makes this process reach iPods with video through
+// UDisks2 (connected on first use; each open may ask for the password,
+// which polkit keeps a few minutes).
+func UseUDisksForVideo() {
+	var u *UDisks
+	get := func() (*UDisks, error) {
+		if u != nil {
+			return u, nil
+		}
+		c, err := ConnectUDisks()
+		if err == nil {
+			u = c
+		}
+		return c, err
+	}
+	videoAccess = VideoAccess{
+		Open: func(node string, write bool) (*os.File, error) {
+			c, err := get()
+			if err != nil {
+				return nil, err
+			}
+			return c.Open(node, write)
+		},
+		Unmount: func(disk string) error {
+			c, err := get()
+			if err != nil {
+				return err
+			}
+			return c.Unmount(disk)
+		},
+		PowerOff: func(disk string) error {
+			c, err := get()
+			if err != nil {
+				return err
+			}
+			return c.PowerOff(disk)
+		},
+		viaService: true,
+	}
+}
 
 // VideoDisk is an iPod with video attached to the system as a disk.
 type VideoDisk struct {
@@ -131,6 +204,16 @@ func OpenVideoDisk(node string) (VideoDisk, error) {
 // node (INQUIRY only; usb-storage stays bound). A 5.5G answers with
 // UpdaterFamilyID 25 and FamilyID 6 (seen on 000A2700150A0CFA).
 func (v VideoDisk) SysInfo() (DeviceInfo, error) {
+	if videoAccess.viaService {
+		f, err := videoAccess.Open(v.Node, false)
+		if err != nil {
+			return DeviceInfo{}, err
+		}
+		defer f.Close()
+		info, _, err := ReadSysInfoFile(f)
+		info.DiskBytes = v.DiskBytes
+		return info, err
+	}
 	nodes, _ := filepath.Glob(filepath.Join(sysfsRoot, "class", "block", v.Name, "device", "scsi_generic", "sg*"))
 	if len(nodes) != 1 {
 		return DeviceInfo{}, fmt.Errorf("%s: no SCSI generic node", v.Node)
@@ -146,7 +229,7 @@ func (v VideoDisk) FirmwarePartition() (string, FirmwarePartitionLocation, error
 	if v.SectorSize <= 0 {
 		return "", FirmwarePartitionLocation{}, fmt.Errorf("%s: unknown sector size", v.Node)
 	}
-	f, err := os.Open(v.Node)
+	f, err := videoAccess.Open(v.Node, false)
 	if err != nil {
 		return "", FirmwarePartitionLocation{}, err
 	}
@@ -223,7 +306,7 @@ func onDisk(name, disk string) bool {
 
 // ReadPartition reads the whole partition at node.
 func ReadPartition(node string, size int64) ([]byte, error) {
-	f, err := os.Open(node)
+	f, err := videoAccess.Open(node, false)
 	if err != nil {
 		return nil, err
 	}
@@ -239,12 +322,31 @@ func ReadPartition(node string, size int64) ([]byte, error) {
 // disk (BLKFLSBUF; bluewheel flash.py).
 const blkflsbuf = 0x1261
 
+// dropCache drops f's cached pages, so a read-back reads the disk: the
+// block device's whole buffer cache (BLKFLSBUF), which takes
+// CAP_SYS_ADMIN; without it (a descriptor from UDisks2) its clean pages
+// for this file (posix_fadvise POSIX_FADV_DONTNEED, after the sync).
+func dropCache(f *os.File) error {
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), blkflsbuf, 0)
+	switch errno {
+	case 0, syscall.ENOTTY: // a plain file (tests) has no buffer cache to drop
+		return nil
+	case syscall.EPERM, syscall.EACCES:
+		const fadvDontNeed = 4
+		if _, _, errno := syscall.Syscall6(syscall.SYS_FADVISE64, f.Fd(), 0, 0, fadvDontNeed, 0, 0); errno != 0 {
+			return errno
+		}
+		return nil
+	}
+	return errno
+}
+
 // WriteSectors writes the step-byte sectors at offsets from data (the
 // partition's new contents) to the partition at node, syncs, drops the
 // cache and reads every sector back. progress, when non-nil, gets the
 // fraction written.
 func WriteSectors(node string, data []byte, offsets []int, step int, progress func(float64)) error {
-	f, err := os.OpenFile(node, os.O_RDWR, 0)
+	f, err := videoAccess.Open(node, true)
 	if err != nil {
 		return err
 	}
@@ -260,9 +362,8 @@ func WriteSectors(node string, data []byte, offsets []int, step int, progress fu
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("sync: %w", err)
 	}
-	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), blkflsbuf, 0); errno != 0 &&
-		errno != syscall.ENOTTY { // a plain file (tests) has no buffer cache to drop
-		return fmt.Errorf("flush the buffer cache: %w", errno)
+	if err := dropCache(f); err != nil {
+		return fmt.Errorf("flush the buffer cache: %w", err)
 	}
 	back := make([]byte, step)
 	for _, off := range offsets {

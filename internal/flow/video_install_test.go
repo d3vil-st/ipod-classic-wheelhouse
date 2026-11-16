@@ -66,16 +66,16 @@ func fakeVideoInstall(t *testing.T, disk fakeVideoDisk) *installFakes {
 	f := &installFakes{videoFakes: fakeVideo(t, disk)}
 	savedPlan, savedBuild := planVideoInstall, buildVideoFirmware
 	t.Cleanup(func() { planVideoInstall, buildVideoFirmware = savedPlan, savedBuild })
-	buildVideoFirmware = func(lr *bundle.LoadedRecipe, apple []byte, pins *device.VideoFirmwarePins) ([]byte, *bundle.PPResult, error) {
+	buildVideoFirmware = func(lr *bundle.LoadedRecipe, apple []byte, pins *device.VideoFirmwarePins) (*bundle.PPResult, error) {
 		f.built = true
 		if f.buildErr != nil {
-			return nil, nil, f.buildErr
+			return nil, f.buildErr
 		}
-		return []byte("custom"), &bundle.PPResult{Osos: make([]byte, 0x736000), Rsrc: make([]byte, 0x500800)}, nil
+		return &bundle.PPResult{Osos: []byte("custom osos"), Rsrc: []byte("custom rsrc")}, nil
 	}
-	planVideoInstall = func(current, apple, custom []byte, sector int, pins *device.VideoFirmwarePins) (*device.VideoRestorePlan, error) {
-		if string(custom) != "custom" || string(apple) != "apple" || sector != 2048 {
-			t.Errorf("planned %q from %q, %d-byte sectors", custom, apple, sector)
+	planVideoInstall = func(current, apple, osos, rsrc []byte, sector int, pins *device.VideoFirmwarePins) (*device.VideoRestorePlan, error) {
+		if string(osos) != "custom osos" || string(rsrc) != "custom rsrc" || string(apple) != "apple" || sector != 2048 {
+			t.Errorf("planned %q, %q from %q, %d-byte sectors", osos, rsrc, apple, sector)
 		}
 		return f.plan, f.planErr
 	}

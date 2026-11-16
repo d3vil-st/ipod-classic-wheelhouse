@@ -88,6 +88,18 @@ func ReadSysInfoSG(node string) (DeviceInfo, []byte, error) {
 		return DeviceInfo{}, nil, err
 	}
 	defer f.Close()
+	info, plist, err := ReadSysInfoFile(f)
+	if err == nil {
+		info.DiskBytes = diskBytes(filepath.Base(node))
+	}
+	return info, plist, err
+}
+
+// ReadSysInfoFile reads SysInfoExtended through f, an open SCSI generic
+// node or SCSI disk (SG_IO works on both; on a disk opened read-only the
+// kernel allows INQUIRY without CAP_SYS_RAWIO, so a descriptor that
+// UDisks2 hands an unprivileged GUI will do). DiskBytes is left 0.
+func ReadSysInfoFile(f *os.File) (DeviceInfo, []byte, error) {
 	inquiry := func(page uint8) ([]byte, error) {
 		cdb := inquiryVPDCDB(page)
 		data := make([]byte, vpdPageBytes)
@@ -126,9 +138,7 @@ func ReadSysInfoSG(node string) (DeviceInfo, []byte, error) {
 	if err != nil {
 		return DeviceInfo{}, nil, err
 	}
-	info := ParseSysInfo(plist)
-	info.DiskBytes = diskBytes(filepath.Base(node))
-	return info, plist, nil
+	return ParseSysInfo(plist), plist, nil
 }
 
 // diskBytes is the size of the block device behind SCSI generic node sg

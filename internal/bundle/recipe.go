@@ -248,12 +248,12 @@ func LoadRecipeFS(fsys fs.FS, dir string) (*LoadedRecipe, error) {
 	if err := json.Unmarshal(raw, &rf); err != nil {
 		return nil, fmt.Errorf("recipe: parse: %w", err)
 	}
-	if rf.Schema == PPRecipeSchemaV1 {
+	if rf.Schema == PPRecipeSchemaV1 || rf.Schema == PPRecipeSchemaV2 {
 		return loadPPRecipe(raw, read, func() []string { return files })
 	}
 	if rf.Schema != RecipeSchemaV1 {
-		return nil, fmt.Errorf("recipe: schema %q not supported (want %q or %q)",
-			rf.Schema, RecipeSchemaV1, PPRecipeSchemaV1)
+		return nil, fmt.Errorf("recipe: schema %q not supported (want %q, %q or %q)",
+			rf.Schema, RecipeSchemaV1, PPRecipeSchemaV1, PPRecipeSchemaV2)
 	}
 
 	payload, err := read(rf.Payload.Blob)

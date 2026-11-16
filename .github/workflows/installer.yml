@@ -61,3 +61,5 @@ jobs:
           name: installer
           path: assets/payloads/install.dfu
           if-no-files-found: error
+          # Passed between this run's jobs only: gone after a day.
+          retention-days: 1

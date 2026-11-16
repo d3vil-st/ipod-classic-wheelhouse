@@ -1166,8 +1166,7 @@ func printClassic(out io.Writer, info device.DeviceInfo) {
 		fmt.Fprintf(out, "    install:    firmware %s is supported, but this build embeds no recipe for it\n", fw)
 		return
 	}
-	fmt.Fprintln(out, "    install:    supported; choose features with `install --profile <features>`:")
-	printFeatures(out, fw, "      ")
+	fmt.Fprintf(out, "    install:    supported; to see what you can install: `wheelhouse profiles --fw %s`\n", fw)
 }
 
 // Profiles prints what this build can install on fw ("" = every
@@ -1196,7 +1195,8 @@ func Profiles(out io.Writer, fw string) error {
 	return nil
 }
 
-// printFeatures lists fw's features and the rules for combining them.
+// printFeatures lists fw's features and the rules for combining them
+// (`wheelhouse profiles`).
 func printFeatures(out io.Writer, fw, indent string) {
 	m := bundle.Features()
 	// A rule or variant naming none of fw's features (Bluetooth's on the

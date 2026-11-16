@@ -14,6 +14,8 @@ struct Status: Decodable {
     // The refusal while more than one iPod is connected ("" otherwise;
     // nil from an older core).
     let ipodsError: String?
+    // An iPod with video (5G/5.5G) is connected (nil from an older core).
+    let ipodVideo: Bool?
 }
 
 struct IPod: Decodable, Equatable {

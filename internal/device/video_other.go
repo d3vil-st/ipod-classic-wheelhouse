@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//go:build !linux
+//go:build !linux && !windows && !darwin
 
 package device
 
-import "errors"
+import (
+	"errors"
+)
 
 // ErrVideoNotHere: restoring an iPod with video's firmware partition is
 // Linux-only so far.
@@ -16,6 +18,9 @@ type VideoDisk struct {
 	SectorSize         int
 	DiskBytes          int64
 }
+
+// VideoChecksStart: nothing can be read here.
+const VideoChecksStart = false
 
 // FindVideoDisks is Linux-only.
 func FindVideoDisks() ([]VideoDisk, error) { return nil, ErrVideoNotHere }
@@ -39,3 +44,16 @@ func ReadPartition(string, int64) ([]byte, error) { return nil, ErrVideoNotHere 
 
 // WriteSectors is Linux-only.
 func WriteSectors(string, []byte, []int, int, func(float64)) error { return ErrVideoNotHere }
+
+// VideoAccess is how this process reaches an iPod with video's disk
+// (Linux-only: here nothing does).
+type VideoAccess struct {
+	Unmount  func(disk string) error
+	PowerOff func(disk string) error
+}
+
+// CurrentVideoAccess: none here.
+func CurrentVideoAccess() VideoAccess { return VideoAccess{} }
+
+// UseUDisksForVideo is Linux-only: a no-op here.
+func UseUDisksForVideo() {}

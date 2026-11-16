@@ -72,3 +72,5 @@ jobs:
           name: recipes
           path: assets/payloads/recipes/recipes.tar.zst
           if-no-files-found: error
+          # Passed between this run's jobs only: gone after a day.
+          retention-days: 1
