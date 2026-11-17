@@ -279,7 +279,7 @@ make installer
 # a recipe artifact (directory, .tar.gz, or https URL; optional RECIPES_SHA256)
 make recipes-fetch RECIPES=path/or/url
 # or build them yourself with bluewheel: every feature set on both firmwares
-# by default (384 recipes), or RECIPE_TARGETS="2.0.4/bt+flac
+# by default (672 recipes), or RECIPE_TARGETS="2.0.4/bt+flac
 # 1.1.2/bt" (needs its ARM toolchain and your own stock firmware inputs;
 # BLUEWHEEL=<checkout> overrides the submodule; it must be at a release tag,
 # or RECIPES_ALLOW_DEV_BLUEWHEEL=1 for a local development build)
@@ -365,16 +365,18 @@ the people who install it. `release.yml` adds which file is for what and
 GitHub's compare link.
 
 Users combine features: Bluetooth (or Bluetooth with the phone companion),
-FLAC, Album Year, Clicker, the 24-hour clock, the resampler lock, disks
-above 128 GiB (1.1.2), and on the iPod with video the rating and the
-simpler Now Playing. bluewheel defines them and the rules for
+FLAC, Album Year, Clicker, the 24-hour clock, the resampler lock, USB
+Mode on the iPod classic (Settings > USB Mode > Audio: the iPod is a USB
+sound card for a computer), disks above 128 GiB (1.1.2), and on the iPod
+with video the rating and the simpler Now Playing. bluewheel defines them
+and the rules for
 combining them (`firmware/features.json` in the submodule).
 
-Every valid combination is pre-built, 96 on 2.0.4, 192 on 1.1.2 and 96 on
-the 5.5G's 1.3, with the demo variants (bluewheel v0.4.0). They are embedded
+Every valid combination is pre-built, 192 on 2.0.4, 384 on 1.1.2 and 96
+on the 5.5G's 1.3, with the demo variants (bluewheel v0.5.0). They are embedded
 as one zstd archive (`assets/payloads/recipes/recipes.tar.zst`) whose window
-spans all of them, so their shared bytes are stored once: 29.1 MB of recipes
-take 0.26 MB.
+spans all of them, so their shared bytes are stored once: 69.0 MB of recipes
+take 0.42 MB.
 
 ### Updating custom firmware
 

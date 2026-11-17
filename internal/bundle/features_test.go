@@ -27,10 +27,11 @@ func TestResolve(t *testing.T) {
 	m := Features()
 	for _, c := range []struct{ fw, spec, want string }{
 		// Every install carries sysinfo (AlwaysOn).
-		{"2.0.4", "", "albumyear+ble+clicker+clock24+flac+sysinfo"},
-		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo"},
-		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
-		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+sysinfo"},
+		{"2.0.4", "", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
+		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
+		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac+demo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+sysinfo+usbdac"},
+		{"1.1.2", "usbdac", "sysinfo+usbdac"}, // Settings > USB Mode, bluewheel v0.5.0
 		{"1.1.2", "clock24", "clock24+sysinfo"}, // on 1.1.2 too since bluewheel v0.4.0
 		{"2.0.4", "flac+bt+clicker", "bt+clicker+flac+sysinfo"},
 		{"2.0.4", "clicker+clicker+sysinfo", "clicker+sysinfo"},
@@ -63,6 +64,7 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "lba48", "not available"},
 		{"1.3", "ble", "not available"},
 		{"1.3", "clock24", "not available"},
+		{"1.3", "usbdac", "not available"},
 		{"1.3", "clicker+demo", "needs one of"},
 	} {
 		if _, err := m.Resolve(c.fw, c.spec); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -101,6 +103,8 @@ func TestProfileBits(t *testing.T) {
 		{0x611d, "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
 		{0x113e, "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
 		{0x19d, "albumyear+bt+clicker+flac+lba48+sysinfo"},
+		// The Classics' full since bluewheel v0.5.0: usbdac is bit 15.
+		{0x813e, "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
 		{0x1d01, "bt+sysinfo+debug+btlog+demo"},
 		{0x700, "sysinfo+high+debug"},
 		{0, "core"},
