@@ -1,11 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // The iPod with video (5G/5.5G, PortalPlayer PP502x): its firmware
 // partition, and restoring Apple's firmware 1.3 into it.
 //
 // Formats: Rockbox utils/ipodpatcher (read_partinfo, read_directory;
 // GPL-2.0-or-later) and bluewheel's toolkit/pp502x.py + flash.py
-// (video_plan; GPL-3.0-only, device-tested on a 5.5G).
+// (video_plan; GPL-3.0-or-later, device-tested on a 5.5G).
 //
 // Nothing here talks to a device: the planner takes the partition's bytes
 // and returns the bytes to write, so it is tested without hardware

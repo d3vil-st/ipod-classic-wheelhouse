@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // FAT16/FAT12 reader and writer for the MSE's `rsrc` volume — a Go port
 // of the `_Fat16` class, `add_rsrc_file`, `patch_rsrc_file` and their
-// helpers in bluewheel/toolkit/bundle.py (GPL-3.0-only).
+// helpers in bluewheel/toolkit/bundle.py (GPL-3.0-or-later).
 //
 // The stock Classic MSE embeds an MS-DOS FAT16 volume as its `rsrc`
 // component (OSOS mounts it as volume 4). The write side we need is

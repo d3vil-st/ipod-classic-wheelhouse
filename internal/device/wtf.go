@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Restore from DFU, as iTunes does: through Apple's "WTF" recovery loader.
 //

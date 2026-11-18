@@ -174,7 +174,7 @@ what the iPod's own firmware can do on your own device.
 
 ## License
 
-GPL-3.0-only; see [LICENSE](LICENSE).
+GPL-3.0-or-later; see [LICENSE](LICENSE).
 
 - The iPod communication code in `internal/device` is a Go port of
   [wInd3x](https://github.com/freemyipod/wInd3x) (Serge "q3k" Bazanski,
@@ -182,8 +182,7 @@ GPL-3.0-only; see [LICENSE](LICENSE).
   full attribution.
 - iPod with video disk handling follows Rockbox's `ipodpatcher`
   (GPL-2.0-or-later).
-- The submodules keep their own licences: freeboot is GPL-2.0-or-later,
-  bluewheel is GPL-3.0-only.
+- freeboot and bluewheel are GPL-3.0-or-later as well.
 
 ## Acknowledgements
 

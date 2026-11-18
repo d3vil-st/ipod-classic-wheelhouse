@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Command recipes fills assets/payloads/recipes/recipes.tar.zst, the
 // archive `go build` embeds, from bluewheel --emit-recipe output. It is the

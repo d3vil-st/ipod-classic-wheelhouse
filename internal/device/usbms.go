@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Port of bluewheel/flash.py's MassStorage + UpdateFirmware +
 // FinalizeAndReset + sync_clock (clock excluded here; the Classic
-// flasher doesn't need it for the install flow). Original: GPL-3.0-only.
+// flasher doesn't need it for the install flow). Original: GPL-3.0-or-later.
 
 package device
 

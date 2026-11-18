@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Cross-build environment for wheelhouse.exe and wheelhouse-cli.exe
 # (scripts/windows-build.sh, for development): Go with the MinGW-w64

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # One GitHub release per new v* tag, with every platform's builds:
 #   - wheelhouse-<tag>-linux-x86_64.tar.gz     (GTK GUI + CLI)  from ci.yml

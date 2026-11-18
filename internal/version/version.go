@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package version is wheelhouse's version: the git tag it was built from
 // (without the "v"), as scripts/version.sh works it out.

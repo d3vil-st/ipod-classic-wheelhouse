@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package helper runs wheelhouse's privileged part apart from its GUI, so
 // the GUI never runs as root and nothing on the system has to change:

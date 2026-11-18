@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Cross-build wheelhouse for Windows in a container, for development:
 # dist/windows/wheelhouse.exe (the Win32 app) and wheelhouse-cli.exe, plus

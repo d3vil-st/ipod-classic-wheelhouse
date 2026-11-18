@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package bundle applies a bluewheel-emitted recipe to the user's own
 // decrypted OSOS + stock MSE, producing the patched firmware bundle to

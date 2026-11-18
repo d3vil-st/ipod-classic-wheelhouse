@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Snap build of wheelhouse's GTK4 + libadwaita GUI for Ubuntu (make snap, or
 # CI). The gnome extension provides GTK and libadwaita; the GUI needs
@@ -28,7 +28,7 @@ description: |
   steps: it reads the iPod's model, lets you choose what to install
   (Bluetooth audio, FLAC playback, Album Year, the click-wheel clicker and
   more), and flashes it over USB.
-license: GPL-3.0-only
+license: GPL-3.0-or-later
 grade: devel
 confinement: strict
 icon: packaging/linux/io.github.d3vil_st.wheelhouse.svg

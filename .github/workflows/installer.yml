@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The bootloader installer every release embeds, built from source:
 # freeboot's install.dfu (scripts/installer.sh: Rockbox's mks5lboot with

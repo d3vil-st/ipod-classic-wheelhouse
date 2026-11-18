@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package platform holds the host-OS integration a front end needs around
 // the flow: today, USB access for an unprivileged user on Linux.

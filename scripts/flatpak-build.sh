@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Build the Flatpak (GNOME runtime) from the working tree, embedded recipes
 # included, and bundle it as dist/wheelhouse.flatpak:

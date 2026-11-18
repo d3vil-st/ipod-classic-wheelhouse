@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // MSE assembly — a Go port of bluewheel's `toolkit/bundle.py:assemble()`
-// (bluewheel is GPL-3.0-only). Byte-identical with the Python reference
+// (bluewheel is GPL-3.0-or-later). Byte-identical with the Python reference
 // against pinned albumyear/2.0.4 builds.
 //
 // The stock MSE keeps an `!ATA` directory at 0x5000 listing four

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 <#
 .SYNOPSIS
     Install the Windows build environment and build wheelhouse for Windows:

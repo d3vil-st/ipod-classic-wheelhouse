@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package diskfmt writes an empty music volume onto an iPod classic's disk
 // as the host sees it in disk mode: a partition table and a filesystem,

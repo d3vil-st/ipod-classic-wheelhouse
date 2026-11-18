@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Build wheelhouse with its GTK4 + libadwaita front end inside a container,
 # so the GTK/libadwaita/libusb development packages never touch the host.

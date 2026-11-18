@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Deletes workflow artifacts older than a few days: Actions storage is
 # small on this plan, and the builds people download live in the releases

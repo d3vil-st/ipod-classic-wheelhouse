@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package update asks GitHub whether a newer wheelhouse has been released.
 // It only tells: the apps show the new version with a link to its release

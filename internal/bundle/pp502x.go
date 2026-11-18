@@ -1,10 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // The iPod with video (5.5G, PortalPlayer PP502x, firmware 1.3) recipe
 // applier: a Go port of bluewheel's toolkit/recipe.py apply_pp, which
 // replays build.py build_pp (toolkit/image.py, pp502x.py
 // splice_settings_items, bundle.py add_rsrc_file / stamp_hash; all
-// GPL-3.0-only) on Apple's own plaintext osos and rsrc images.
+// GPL-3.0-or-later) on Apple's own plaintext osos and rsrc images.
 //
 // Apple's 1.3 IPSW holds both images in the clear (no DFU, no decrypt):
 // the device layer reads them out of the pinned firmware file, and this

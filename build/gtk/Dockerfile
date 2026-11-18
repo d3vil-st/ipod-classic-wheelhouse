@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Build environment for wheelhouse's GTK4 + libadwaita front end. The
 # development packages live in this image, not on the host. Build it on

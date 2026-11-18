@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Builds the Linux packages: the Flatpak (GNOME runtime) and the snap
 # (core26 + gnome extension), with the recipes recipes.yml builds and the

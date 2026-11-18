@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Build wheelhouse for macOS, on a Mac: the Go core and the SwiftUI app
 # around it, as dist/macos/Wheelhouse.app and dist/wheelhouse-macos-<arch>.dmg
@@ -121,7 +121,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key><true/>
-	<key>NSHumanReadableCopyright</key><string>GPL-3.0-only</string>
+	<key>NSHumanReadableCopyright</key><string>GPL-3.0-or-later</string>
 </dict>
 </plist>
 EOF

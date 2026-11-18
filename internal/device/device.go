@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package device is wheelhouse's DFU / recovery-entry / USBMS-updater
 // layer — ported from upstream wInd3x <https://github.com/freemyipod/wInd3x>

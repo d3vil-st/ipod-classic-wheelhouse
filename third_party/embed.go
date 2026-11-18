@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package thirdparty embeds build inputs straight from the submodules, so
 // the binary carries them without a copy in this repository. Building

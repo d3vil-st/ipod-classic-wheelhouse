@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // winres writes the Windows resources of wheelhouse.exe as a COFF object
 // (.syso) the Go linker links in: the application manifest, the icon and
@@ -194,7 +194,7 @@ func versionInfo(version, name string, gui bool) ([]byte, error) {
 		{"FileDescription", desc},
 		{"FileVersion", numeric},
 		{"InternalName", strings.TrimSuffix(name, ".exe")},
-		{"LegalCopyright", "GPL-3.0-only"},
+		{"LegalCopyright", "GPL-3.0-or-later"},
 		{"OriginalFilename", name},
 		{"ProductName", "WheelHouse"},
 		{"ProductVersion", version},

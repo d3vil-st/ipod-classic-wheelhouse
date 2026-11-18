@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // BUILD_HASH placeholder stamping — a Go port of bluewheel's
 // `toolkit/bundle.py:stamp_hash()` with the placeholder constant from
-// `toolkit/menus.py` (both GPL-3.0-only).
+// `toolkit/menus.py` (both GPL-3.0-or-later).
 
 package bundle
 

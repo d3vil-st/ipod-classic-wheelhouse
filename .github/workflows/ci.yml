@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Continuous integration for Linux and Windows: tests, and the builds that
 # end users get (the GTK binary; wheelhouse.exe, the Win32 app, and

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Signal-strength glyphs drawn into the CJK<ppem>.ttf bitmap strikes
 // on the rsrc volume — a Go port of bluewheel/toolkit/glyphs.py (GPL-

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Add this build's version to an installed AppStream metainfo file, as its
 # newest <release>, unless it is already listed (the Flatpak and the snap

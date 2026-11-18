@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # macOS build: the Go core and the SwiftUI app (scripts/macos-build.sh),
 # on Apple Silicon, on the getmac runner. Manual (Actions > macos > Run

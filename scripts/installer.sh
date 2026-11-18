@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Fill assets/payloads/install.dfu (embedded by `go build`, never committed):
 # the bootloader installer, built with freeboot from source.

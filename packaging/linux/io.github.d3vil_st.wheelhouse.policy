@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- polkit action for the snap's root service (wheelhouse serve). snapd
      installs it with the snap's polkit interface and removes it with the
      snap; the standalone binary uses pkexec and needs no policy. -->

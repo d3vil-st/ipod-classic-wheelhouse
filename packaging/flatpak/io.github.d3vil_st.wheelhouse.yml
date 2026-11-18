@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Flatpak build of wheelhouse's GTK4 + libadwaita GUI (make flatpak).
 # The GNOME runtime provides GTK and libadwaita (the GUI needs libadwaita

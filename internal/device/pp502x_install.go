@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Custom firmware on the iPod with video 5.5G (firmware 1.3): the osos and
 // rsrc images a recipe builds from Apple's (internal/bundle ApplyPP) are
