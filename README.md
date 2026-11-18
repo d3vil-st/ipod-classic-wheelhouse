@@ -536,13 +536,56 @@ In a Flatpak or snap it shows the command that removes the package
 instead. The iPod is not touched: run Restore first to put Apple's
 firmware back.
 
+## Project scope
+
+WheelHouse is a guided installer that brings together the work of
+[freeboot](https://github.com/d3vil-st/ipod-classic-freeboot) (the
+bootloader installer) and
+[bluewheel](https://github.com/d3vil-st/ipod-classic-bluewheel) (the
+firmware add-on with Bluetooth, FLAC and more), which in turn build on
+ideas and code from [Rockbox](https://www.rockbox.org/),
+[freemyipod](https://freemyipod.org/),
+[wInd3x](https://github.com/freemyipod/wInd3x) and
+[osos-lab](https://github.com/lgreitis/osos-lab) / RepriseOS. Its purpose
+is to extend what the iPod's own firmware can do, on the user's own device.
+It is a hobbyist project: it ships no Apple code, firmware or keys, and
+every Apple-derived file it needs is produced on the user's machine from
+their own iPod or Apple's public update server.
+
 ## License
 
-GPL-3.0-only; see [LICENSE](LICENSE). Builds on
-[wInd3x](https://github.com/freemyipod/wInd3x),
-[Rockbox](https://github.com/Rockbox/rockbox), and the author's
-freeboot / bluewheel projects.
+GPL-3.0-only; see [LICENSE](LICENSE).
 
-iPod and iPod Classic are trademarks of Apple Inc., used here only to
-describe the hardware this project targets. Not affiliated with, endorsed
-by, or sponsored by Apple Inc.
+- `internal/device` ports the DFU, recovery and firmware-decrypt routines of
+  [wInd3x](https://github.com/freemyipod/wInd3x) (Serge "q3k" Bazanski,
+  user890104, zizzy, d42; GPL-2.0-or-later) to Go; the files that host the
+  port carry the full attribution. Its own device-side payloads are
+  assembled from `tools/payloads/*.asm`.
+- `internal/device` reads iPod Video (5G/5.5G) partition formats after
+  Rockbox's `ipodpatcher` (GPL-2.0-or-later) and bluewheel's port of it.
+- The submodules keep their own licences: freeboot is GPL-2.0-or-later
+  (with Rockbox's `mks5lboot`, GPL-2.0-or-later, and the EDK II Tiano codec,
+  BSD/MIT); bluewheel is GPL-3.0-only (see its README for its third-party
+  code).
+
+## Acknowledgements
+
+- **wInd3x** and **freemyipod** — the DFU tooling and the public
+  documentation of the iPod's boot ROM, images and NOR.
+- **Rockbox** — `mks5lboot`, which freeboot's installer is built from, and
+  `ipodpatcher`.
+- **osos-lab / RepriseOS** — the OSOS framework bluewheel grew out of.
+
+## AI disclosure
+
+Parts of this project (code, scripts and documentation) were written with
+the help of an AI coding assistant, Anthropic's Claude (Claude Code), under
+the direction and review of the human maintainer; installs are tested on
+real iPods before release. Commits with AI-assisted work carry a
+`Co-Authored-By: Claude` trailer.
+
+## Trademark notice
+
+iPod, iPod Classic and iPod Video are trademarks of Apple Inc., used here
+only to describe the hardware this project targets. Not affiliated with,
+endorsed by, or sponsored by Apple Inc.
