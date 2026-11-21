@@ -134,6 +134,27 @@ var demoBackend = backend{
 		ui.Step(5, n, flow.UpdateSteps[4].Name)
 		return nil
 	},
+	partition: func(ui flow.UI) error {
+		ui.Step(1, 2, flow.PartitionSteps[0].Name)
+		time.Sleep(time.Second)
+		ui.Step(2, 2, flow.PartitionSteps[1].Name)
+		ui.Info("The music partition matches the disk: FAT32, 160.0 GB of 160.0 GB.")
+		if p, ok := ui.(flow.ErasePrompter); ok {
+			ok, fs := p.ConfirmErase(flow.EraseRequest{Kind: flow.AskErase, Choices: flow.OfferedFilesystems(),
+				Text: "Erasing it anyway means re-creating the partition table and formatting the music " +
+					"partition, which ERASES EVERYTHING on it (demo: nothing is written)."})
+			if ok {
+				for f := 0.0; f <= 1; f += 0.1 {
+					ui.Progress("Formatting the music partition", f)
+					time.Sleep(100 * time.Millisecond)
+				}
+				ui.Info("The music partition is formatted to fit the disk: " + fs.String() + ", 160.0 GB, empty.")
+				return nil
+			}
+		}
+		ui.Info("The music partition is left as it is.")
+		return nil
+	},
 	restore: func(ui flow.UI) error {
 		ui.Step(1, 4, "Wait for the iPod in disk mode")
 		time.Sleep(time.Second)

@@ -290,3 +290,25 @@ func TestEraseQuestionCrossesTheHelper(t *testing.T) {
 		}
 	}
 }
+
+// TestPartitionCrossesTheHelper: the menu's music partition check runs in
+// the helper; a helper without it says so.
+func TestPartitionCrossesTheHelper(t *testing.T) {
+	ran := 0
+	ops := Ops{Partition: func(ui flow.UI) error {
+		ran++
+		ui.Step(2, 2, "Check the music partition")
+		return nil
+	}}
+	c, _ := session(t, ops)
+	rec := &recorder{}
+	if err := c.Partition(rec); err != nil || ran != 1 || len(rec.events) != 1 {
+		t.Fatalf("Partition = %v, ran %d, events %v", err, ran, rec.events)
+	}
+	c.Close()
+	c, _ = session(t, Ops{})
+	defer c.Close()
+	if err := c.Partition(nil); err == nil || !strings.Contains(err.Error(), "can't check the music partition") {
+		t.Fatalf("no Partition op: %v", err)
+	}
+}

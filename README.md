@@ -122,6 +122,7 @@ Every app also works as a command-line tool. The common commands:
 | `wheelhouse install` | Install custom firmware (`--profile flac+bt+clicker` picks features; the default is everything) |
 | `wheelhouse update` | Replace the custom firmware only |
 | `wheelhouse restore` | Put Apple's firmware back (`--dfu` forces the DFU route) |
+| `wheelhouse partition` | Check the music partition against the disk, fix it, or erase and format it (asks first) |
 | `wheelhouse profiles` | List the features and how they combine |
 | `wheelhouse status` | Show the connected iPod |
 | `wheelhouse sync-clock` | Set the iPod's clock to the computer's time |

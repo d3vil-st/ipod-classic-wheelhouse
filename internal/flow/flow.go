@@ -1419,7 +1419,7 @@ func (st *state) afterRestart() error {
 			return err
 		}
 	}
-	return checkVolume(st.ui, st.bound, st.bundle[:min(len(st.bundle), 4096)], st.opts.Erase, "Update")
+	return checkVolume(st.ui, st.bound, st.bundle[:min(len(st.bundle), 4096)], st.opts.Erase, "Update", false)
 }
 
 func stepDone(st *state) error {

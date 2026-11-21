@@ -43,6 +43,8 @@ type backend struct {
 	// page (flow.Options.IPodGUID), "" when its model wasn't read.
 	install func(ui flow.UI, fw, profile, guid string) error
 	restore func(flow.UI) error
+	// partition: the music partition check on its own (flow.CheckPartition)
+	partition func(flow.UI) error
 	// update: custom firmware without DFU or the bootloader patch (flow.Update)
 	update func(ui flow.UI, fw, profile string, freebooted bool) error
 	// abort asks the running flow to stop where it writes nothing
@@ -168,6 +170,15 @@ func newWindow(app *ui.Application, be backend, demo bool) *window {
 	about := ui.NewSimpleAction("about", nil)
 	about.ConnectActivate(func(*ui.Variant) { w.about() })
 	w.win.AddAction(about)
+	partition := ui.NewSimpleAction("partition", nil)
+	partition.ConnectActivate(func(*ui.Variant) {
+		if w.running {
+			w.toast("WheelHouse is writing to the iPod; wait until it is done")
+			return
+		}
+		w.nav.Push(w.confirmPartitionPage())
+	})
+	w.win.AddAction(partition)
 	w.nav.Add(w.welcomePage())
 	return w
 }
@@ -510,6 +521,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	})
 
 	menu := ui.NewMenu()
+	menu.Append("Music Partition…", "win.partition")
 	menu.Append("About WheelHouse", "win.about")
 	menu.Append("Uninstall WheelHouse…", "win.uninstall")
 	menuButton := ui.NewMenuButton()
@@ -877,6 +889,24 @@ func (w *window) confirmRestorePage() *ui.NavigationPage {
 			"iTunes does. Keep it connected until it is done.",
 		"Restore", func() {
 			w.runFlow("Restoring", nil, w.be.restore)
+		})
+}
+
+// confirmPartitionPage starts the music partition check (the menu's
+// "Music Partition…"). It writes nothing by itself: every fix it offers is
+// a question of its own.
+func (w *window) confirmPartitionPage() *ui.NavigationPage {
+	return w.confirmPage("Music Partition", "Check the music partition?",
+		"WheelHouse reads the iPod's music partition and compares it with the disk the iPod's "+
+			"firmware shows. On a 2007 iPod with a disk above 128 GB the two can differ: firmware "+
+			"with the large-disk fix sees the whole disk, Apple's firmware and custom firmware "+
+			"without the fix see 128 GB. If they don't match, WheelHouse offers to fix the "+
+			"partition table (nothing is lost) or to format the music partition to fit the disk. "+
+			"If they match, it offers to erase and format it anyway. Formatting ERASES the music "+
+			"partition. Nothing is written unless you say yes to it. Connect the iPod with its "+
+			"firmware running (an iPod classic).",
+		"Check", func() {
+			w.runFlow("Checking the music partition", flow.PartitionSteps, w.be.partition)
 		})
 }
 

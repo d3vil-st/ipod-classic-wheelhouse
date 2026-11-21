@@ -306,7 +306,7 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 	if err := waitRestartGone(); err != nil {
 		return err
 	}
-	if err := checkVolume(ui, d.Bound, mse[:min(len(mse), 4096)], opts.Erase, "Restore"); err != nil {
+	if err := checkVolume(ui, d.Bound, mse[:min(len(mse), 4096)], opts.Erase, "Restore", false); err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
 	ui.Info("Done: the iPod restarts with Apple's firmware.")

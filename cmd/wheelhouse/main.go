@@ -41,6 +41,12 @@ Commands:
   update     Flash custom firmware on an iPod that already has the patched
              bootloader (an earlier install): no bootloader patch, and no
              DFU unless the firmware isn't decrypted on this computer yet.
+  partition  Check the music partition against the disk the iPod's firmware
+             shows (disk mode; iPod classic), as install, update and restore
+             do after the restart. Offers to fix a table that runs past the
+             disk's end (nothing lost), or to format it to fit, which erases
+             it; when it matches, to erase and format it anyway. Asks first
+             every time (--erase-data, --format below).
   flash-osos Development: update with the decrypted firmware from the cache
              only (never DFU), the bootloader patch taken as given.
   identify   Read the connected iPod's model and firmware (disk mode;
@@ -250,6 +256,20 @@ func main() {
 		runFlow("restore", *jsonOut, func(ui flow.UI) error {
 			return flow.Restore(ui, flow.RestoreOptions{Firmware: *fw, IPSW: *ipsw, PinsFile: *pins,
 				FromDFU: *fromDFU, Disk: *disk, DryRun: *dryRun, Erase: erase.get()})
+		})
+	case "partition":
+		fs := flag.NewFlagSet("partition", flag.ExitOnError)
+		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
+		erase := eraseFlags(fs)
+		if err := fs.Parse(os.Args[2:]); err != nil {
+			os.Exit(2)
+		}
+		erase.check("partition")
+		elevate(*jsonOut)
+		mustBeOnlyInstance()
+		// Nothing to confirm up front: every write it offers is asked for.
+		runFlow("partition", *jsonOut, func(ui flow.UI) error {
+			return flow.CheckPartition(ui, flow.PartitionOptions{Erase: erase.get()})
 		})
 	case "update":
 		fs := flag.NewFlagSet("update", flag.ExitOnError)

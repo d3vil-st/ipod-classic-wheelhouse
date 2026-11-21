@@ -27,6 +27,8 @@ type backend struct {
 	install func(ui flow.UI, fw, profile, guid string) error
 	update  func(ui flow.UI, fw, profile string, freebooted bool) error
 	restore func(flow.UI) error
+	// partition: the music partition check on its own (flow.CheckPartition)
+	partition func(flow.UI) error
 	// abort asks the running flow to stop where it writes nothing
 	// (flow.Abort); flow.ErrWriting while it writes.
 	abort func() error
@@ -67,6 +69,9 @@ func realBackend() backend {
 			return flow.Update(ui, flow.UpdateOptions{Firmware: fw, Profile: profile, Freebooted: freebooted})
 		},
 		restore: func(ui flow.UI) error { return flow.Restore(ui, flow.RestoreOptions{}) },
+		partition: func(ui flow.UI) error {
+			return flow.CheckPartition(ui, flow.PartitionOptions{})
+		},
 		abort:   flow.Abort,
 		video: func() bool {
 			disks, err := device.FindVideoDisks()
@@ -203,6 +208,22 @@ var demoBackend = backend{
 		ui.Step(4, n, flow.UpdateSteps[3].Name)
 		pause(time.Second)
 		ui.Step(5, n, flow.UpdateSteps[4].Name)
+		return nil
+	},
+	partition: func(ui flow.UI) error {
+		ui.Step(1, 2, flow.PartitionSteps[0].Name)
+		time.Sleep(time.Second)
+		ui.Step(2, 2, flow.PartitionSteps[1].Name)
+		ui.Info("The music partition matches the disk: FAT32, 160.0 GB of 160.0 GB.")
+		if p, ok := ui.(flow.ErasePrompter); ok {
+			if ok, fs := p.ConfirmErase(flow.EraseRequest{Kind: flow.AskErase, Choices: flow.OfferedFilesystems(),
+				Text: "Erasing it anyway means re-creating the partition table and formatting the music " +
+					"partition, which ERASES EVERYTHING on it (demo: nothing is written)."}); ok {
+				ui.Info("The music partition is formatted to fit the disk: " + fs.String() + ", 160.0 GB, empty.")
+				return nil
+			}
+		}
+		ui.Info("The music partition is left as it is.")
 		return nil
 	},
 	restore: func(ui flow.UI) error {

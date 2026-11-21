@@ -74,6 +74,8 @@ type Ops struct {
 	Install func(ui flow.UI, fw, profile, guid string) error
 	Restore func(ui flow.UI, fw string) error
 	Update  func(ui flow.UI, fw, profile string, freebooted bool) error
+	// Partition checks the music partition on its own (flow.CheckPartition).
+	Partition func(ui flow.UI) error
 	// After runs after every request.
 	After func()
 	// Abort asks the running request to stop (flow.Abort).
@@ -106,6 +108,9 @@ func DefaultOps() Ops {
 		},
 		Update: func(ui flow.UI, fw, profile string, freebooted bool) error {
 			return flow.Update(ui, flow.UpdateOptions{Firmware: fw, Profile: profile, Freebooted: freebooted})
+		},
+		Partition: func(ui flow.UI) error {
+			return flow.CheckPartition(ui, flow.PartitionOptions{})
 		},
 		After: platform.GiveCacheToInvoker,
 		Abort: flow.Abort,
@@ -146,7 +151,7 @@ var (
 )
 
 func (r Request) check() error {
-	if !slices.Contains([]string{"info", "detect", "install", "restore", "update"}, r.Cmd) {
+	if !slices.Contains([]string{"info", "detect", "install", "restore", "update", "partition"}, r.Cmd) {
 		return fmt.Errorf("unknown request %q", r.Cmd)
 	}
 	if r.Firmware != "" && !slices.Contains(device.SupportedFirmwares, r.Firmware) {
@@ -231,6 +236,11 @@ func run(ui flow.UI, req Request, ops Ops) error {
 		return ops.Restore(ui, req.Firmware)
 	case "update":
 		return ops.Update(ui, req.Firmware, req.Profile, req.Freebooted)
+	case "partition":
+		if ops.Partition == nil {
+			return fmt.Errorf("this helper can't check the music partition")
+		}
+		return ops.Partition(ui)
 	}
 	return fmt.Errorf("unknown request %q", req.Cmd) // check() refuses these first
 }
@@ -420,6 +430,12 @@ func (c *Client) Update(ui flow.UI, fw, profile string, freebooted bool) error {
 // Restore runs the restore flow (flow.Restore).
 func (c *Client) Restore(ui flow.UI, fw string) error {
 	_, err := c.do(Request{Cmd: "restore", Firmware: fw}, ui)
+	return err
+}
+
+// Partition checks the iPod's music partition (flow.CheckPartition).
+func (c *Client) Partition(ui flow.UI) error {
+	_, err := c.do(Request{Cmd: "partition"}, ui)
 	return err
 }
 

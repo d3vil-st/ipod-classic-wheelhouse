@@ -97,6 +97,13 @@ func (w *window) welcomePage() *page {
 		}
 	}
 	p.row(4, uninstall)
+	partition := p.add(kLink, "Check or format the iPod's music partition…", fCaption, cText)
+	partition.onClick = func() {
+		if !w.running {
+			w.push(w.confirmPartitionPage())
+		}
+	}
+	p.row(4, partition)
 
 	// SysInfo is read once per connection, off the window's thread,
 	// through the system's SCSI layer (the iPod stays mounted).
@@ -779,6 +786,21 @@ func (w *window) confirmUpdatePage(fw, profile, summary string, freebooted bool)
 				return w.be.update(ui, fw, profile, freebooted)
 			})
 		})
+}
+
+// confirmPartitionPage starts the music partition check. It writes nothing
+// by itself: every fix it offers is a question of its own.
+func (w *window) confirmPartitionPage() *page {
+	return w.confirmPage("Music Partition", "Check the music partition?",
+		"WheelHouse reads the iPod's music partition and compares it with the disk the iPod's "+
+			"firmware shows. On a 2007 iPod with a disk above 128 GB the two can differ: firmware "+
+			"with the large-disk fix sees the whole disk, Apple's firmware and custom firmware "+
+			"without the fix see 128 GB. If they don't match, WheelHouse offers to fix the "+
+			"partition table (nothing is lost) or to format the music partition to fit the disk. "+
+			"If they match, it offers to erase and format it anyway. Formatting ERASES the music "+
+			"partition. Nothing is written unless you say yes to it. Connect the iPod with its "+
+			"firmware running (an iPod classic).",
+		"Check", func() { w.runFlow("Checking the music partition", flow.PartitionSteps, w.be.partition) })
 }
 
 func (w *window) confirmRestorePage() *page {

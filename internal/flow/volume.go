@@ -39,8 +39,10 @@ var (
 //
 // Checks it can't make are noted and skipped; its errors are failed
 // writes. head is the flashed bundle's first block, for
-// device.CheckDataView; again names the flow to run for a later fix.
-func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) error {
+// device.CheckDataView (nil: none flashed); again names the flow to run
+// for a later fix ("": none). anyway (the menu's check): a volume that fits,
+// or one it doesn't understand, is offered to erase and format all the same.
+func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string, anyway bool) error {
 	d := newDevice(ui, b)
 	defer func() { d.Close() }()
 	skip := func(err error) error {
@@ -65,6 +67,9 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) e
 	}
 	disk := gb(g.Bytes())
 	verdict := ext.Assess(g)
+	if verdict == diskfmt.Fits && !anyway {
+		return nil
+	}
 	switch verdict {
 	case diskfmt.TableOverrun:
 		text := fmt.Sprintf("The iPod's music partition table is wrong: its partition ends at %s, past "+
@@ -83,9 +88,26 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) e
 			return fmt.Errorf("fixing the music partition table: %w; the firmware is flashed", err)
 		}
 		ui.Info("The music partition table is fixed: the partition ends at the disk's end, its files kept.")
-	case diskfmt.Short, diskfmt.TooLarge:
+	default: // Short, TooLarge, or (anyway) Fits
 		var why, left string
-		if verdict == diskfmt.Short {
+		blank := false // nothing on the disk to lose (anyway only)
+		switch {
+		case verdict == diskfmt.Fits && ext.Known():
+			ui.Info(fmt.Sprintf("The music partition matches the disk: %s, %s of %s.", ext.FS,
+				gb(ext.VolumeEnd), disk))
+			why = "Erasing it anyway"
+			left = "The music partition is left as it is."
+		case verdict == diskfmt.Fits:
+			found := "no partition table or filesystem WheelHouse knows"
+			if c, err := dataProbe(d); err == nil && c.What != "" {
+				found = c.What + " WheelHouse can't measure"
+			} else if err == nil && c.Blank {
+				found, blank = "no partition table and no filesystem", true
+			}
+			ui.Info(fmt.Sprintf("The iPod's %s music disk holds %s.", disk, found))
+			why = "Formatting it"
+			left = "The music partition is left as it is."
+		case verdict == diskfmt.Short:
 			table := ""
 			if ext.PartitionEnd > g.Bytes() {
 				table = fmt.Sprintf(", and its partition table runs past the disk's end (%s)",
@@ -97,7 +119,7 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) e
 			left = fmt.Sprintf("The music partition is left as it is: %s of the %s disk. To use all of "+
 				"it later, run %s again with --erase-data (it erases the music partition).",
 				gb(ext.VolumeEnd), disk, again)
-		} else {
+		default:
 			why = fmt.Sprintf("The iPod's firmware shows a %s music disk, but the %s music volume on it "+
 				"is %s: it was formatted by a firmware that saw more of the disk (on the 2007 iPod, a "+
 				"firmware without the fix for disks above 128 GB shows them as 128 GB). As it is, the "+
@@ -108,10 +130,18 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) e
 				"--erase-data to make it match (it erases the music partition), or put a firmware "+
 				"with the large-disk fix on it.", gb(ext.VolumeEnd), disk, disk, again)
 		}
+		if again == "" && verdict != diskfmt.Fits {
+			left = fmt.Sprintf("The music partition is left as it is: %s on a %s disk.", gb(ext.VolumeEnd), disk)
+		}
 		text := why + " means re-creating the partition table and formatting the music partition, " +
 			"which ERASES EVERYTHING on it: music, playlists, photos, settings and any other files. " +
 			"Back up what you need before you go on. Afterwards the music partition is formatted, " +
 			"empty, ready to be set up and synced."
+		kind := AskErase
+		if blank {
+			kind = AskFormat
+			text = "There are no files on it to lose. Format it, empty, ready to be set up and synced?"
+		}
 		choices, err := e.choices()
 		if err != nil {
 			return err
@@ -124,7 +154,7 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) e
 			ui.Info(text + " Formatting it, as you allowed (--erase-data).")
 			ok = true
 		} else {
-			ok, fs = confirmVolume(ui, AskErase, text, choices)
+			ok, fs = confirmVolume(ui, kind, text, choices)
 		}
 		if !ok {
 			ui.Info(left)
@@ -147,6 +177,54 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string) e
 			"is in disk mode: set it up in iTunes (or Finder), or eject it.", fs, gb(got.Bytes())))
 	}
 	return nil
+}
+
+// PartitionSteps are CheckPartition's steps.
+var PartitionSteps = []Step{
+	{Name: "Wait for the iPod in disk mode"},
+	{Name: "Check the music partition"},
+}
+
+// PartitionOptions configure CheckPartition.
+type PartitionOptions struct {
+	Erase Erase // --erase-data / --format: the answers given beforehand
+}
+
+// CheckPartition is the music partition check on its own (the menu's
+// "Music Partition…", `wheelhouse partition`): the iPod classic in disk mode,
+// its music partition against the disk its firmware shows, with the
+// offers an install or a restore makes after the restart (checkVolume).
+// When the partition matches the disk, it offers to erase and format it
+// anyway. Nothing is written without a yes.
+func CheckPartition(ui UI, opts PartitionOptions) error {
+	beginRun()
+	startFlow(ui)
+	defer endFlow(ui)
+	err := checkPartition(ui, opts)
+	return ended(err, false)
+}
+
+func checkPartition(ui UI, opts PartitionOptions) error {
+	if err := onlyOneIPod(true); err != nil {
+		return err
+	}
+	ui.Step(1, len(PartitionSteps), PartitionSteps[0].Name)
+	ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play for disk mode).")
+	b := newClassic()
+	d := newDevice(ui, b)
+	if err := dfuWaitDisk(d); err != nil {
+		d.Close()
+		return plainTimeout(ui, err, "the iPod didn't appear in disk mode within a minute: connect "+
+			"it with its firmware running (or reset it and hold Select+Play for disk mode)")
+	}
+	info, err := dfuIdentify(d)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	ui.Detected(info)
+	ui.Step(2, len(PartitionSteps), PartitionSteps[1].Name)
+	return checkVolume(ui, b, nil, opts.Erase, "", true)
 }
 
 // confirmVolumeFix asks a yes/no question with one choice; --erase-data

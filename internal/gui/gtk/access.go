@@ -238,5 +238,14 @@ func realBackend(rs *rootSession) backend {
 			}
 			return rs.use(func(c *helper.Client) error { return c.Restore(ui, "") })
 		},
+		partition: func(ui flow.UI) error {
+			if direct() && rs.current() == nil {
+				return flow.CheckPartition(ui, flow.PartitionOptions{})
+			}
+			if err := needed(); err != nil {
+				return err
+			}
+			return rs.use(func(c *helper.Client) error { return c.Partition(ui) })
+		},
 	}
 }
