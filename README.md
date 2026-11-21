@@ -21,7 +21,8 @@ Choose any combination in the app:
 - **Album Year** in the album list
 - **Clicker** settings, a **24-hour clock** on the idle screen, and a
   **resampler lock** for bit-perfect 44.1 kHz output
-- **Disks above 128 GB** on the 2007 model
+- **Disks above 128 GB** on the 2007 model, in the firmware and in button
+  Disk Mode
 
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.
@@ -67,6 +68,14 @@ Your music stays on the iPod. The only exception is an iPod whose firmware
 partition is too small for the firmware (common after fitting a new SD or
 flash card): WheelHouse then has to recreate the partitions, which erases
 the music. It always asks first, and you can say no.
+
+After the new firmware starts, WheelHouse checks the music partition
+against the disk the iPod now shows. On a 2007 iPod with a disk above
+128 GB, a music partition formatted before had only 128 GB. WheelHouse then offers to use the
+whole disk, which means formatting the music partition and erasing what is
+on it. It always asks first, and you can say no. A partition table that runs
+past the end of the disk is fixed without losing anything, also after
+asking.
 
 ### Changing features or updating
 

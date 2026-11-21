@@ -1152,9 +1152,13 @@ func (p *progressPage) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
 	ui.IdleAdd(func() {
 		p.log("? " + req.Text)
 		format := req.Kind == flow.AskFormat // a blank disk: nothing is lost
+		fix := req.Kind == flow.AskFixTable  // a partition table: nothing is lost
 		heading, keep := "Erase the iPod's music?", "Don't erase"
-		if format {
+		switch {
+		case format:
 			heading, keep = "Format the iPod's disk?", "Don't format"
+		case fix:
+			heading, keep = "Fix the iPod's partition table?", "Leave it"
 		}
 		d := ui.NewAlertDialog(heading, req.Text)
 		d.SetBodyUseMarkup(false)
@@ -1162,13 +1166,15 @@ func (p *progressPage) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
 		for _, c := range req.Choices {
 			text := "Erase, format as " + c.String()
 			switch {
+			case fix:
+				text = "Fix it"
 			case format:
 				text = "Format as " + c.String()
 			case len(req.Choices) == 1:
 				text = "Erase and continue"
 			}
 			d.AddResponse(string(c), text)
-			if !format {
+			if !format && !fix {
 				d.SetResponseDestructive(string(c))
 			}
 		}

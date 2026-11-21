@@ -57,8 +57,11 @@ type promptUI struct {
 func (p promptUI) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
 	p.Info(req.Text)
 	flag, what := "--erase-data", "erase the music partition and go on"
-	if req.Kind == flow.AskFormat {
+	switch req.Kind {
+	case flow.AskFormat:
 		flag, what = "--format <fs>", "format it (anything else: go on without)"
+	case flow.AskFixTable:
+		flag, what = "--erase-data", "fix it (anything else: leave it)"
 	}
 	if !p.interactive {
 		fmt.Fprintf(p.out, "stdin is not a terminal: pass %s to allow it.\n", flag)

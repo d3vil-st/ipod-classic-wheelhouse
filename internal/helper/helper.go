@@ -337,7 +337,7 @@ func (c *Client) do(req Request, ui flow.UI) (*device.DeviceInfo, error) {
 		case "confirm":
 			// The flow waits for this answer; a UI that can't ask says no.
 			ans := Request{Cmd: "answer"}
-			if p, ok := ui.(flow.ErasePrompter); ok && (e.Kind == flow.AskErase || e.Kind == flow.AskFormat) {
+			if p, ok := ui.(flow.ErasePrompter); ok && (e.Kind == flow.AskErase || e.Kind == flow.AskFormat || e.Kind == flow.AskFixTable) {
 				req := flow.EraseRequest{Kind: e.Kind, Text: e.Text}
 				for _, c := range e.Choices {
 					req.Choices = append(req.Choices, diskfmt.FS(c))

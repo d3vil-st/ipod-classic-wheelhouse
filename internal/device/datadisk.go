@@ -184,3 +184,48 @@ func (d *Device) CheckDataView(firmware []byte) error {
 	}
 	return CheckDataView(d.disk, firmware)
 }
+
+// MeasureData reads the size of the disk the host sees and how much of it
+// the music volume on it uses (diskfmt.Measure). It only reads.
+func MeasureData(s SCSI) (diskfmt.Geometry, diskfmt.Extent, error) {
+	g, err := DataGeometry(s)
+	if err != nil {
+		return g, diskfmt.Extent{}, err
+	}
+	e, err := diskfmt.Measure(scsiDisk{s, g.BlockSize}, g)
+	return g, e, err
+}
+
+// FitDataPartition shortens a DOS partition entry that runs past the disk's
+// end, the volume in it untouched (diskfmt.FitPartition), and has the iPod
+// flush it.
+func FitDataPartition(s SCSI) error {
+	g, err := DataGeometry(s)
+	if err != nil {
+		return err
+	}
+	if err := diskfmt.FitPartition(scsiDisk{s, g.BlockSize}, g); err != nil {
+		return err
+	}
+	if _, err := s.Command([]byte{0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0}, nil, 0, 60*time.Second); err != nil {
+		return fmt.Errorf("SYNCHRONIZE CACHE: %w", err)
+	}
+	time.Sleep(syncSettle)
+	return nil
+}
+
+// MeasureData: see the package function.
+func (d *Device) MeasureData() (diskfmt.Geometry, diskfmt.Extent, error) {
+	if d == nil || d.disk == nil {
+		return diskfmt.Geometry{}, diskfmt.Extent{}, errors.New("device.MeasureData: no iPod in disk mode open")
+	}
+	return MeasureData(d.disk)
+}
+
+// FitDataPartition: see the package function.
+func (d *Device) FitDataPartition() error {
+	if d == nil || d.disk == nil {
+		return errors.New("device.FitDataPartition: no iPod in disk mode open")
+	}
+	return FitDataPartition(d.disk)
+}

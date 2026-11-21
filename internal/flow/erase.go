@@ -284,13 +284,8 @@ func (p dataPlan) format(ui UI, b *device.Binding, back bool) error {
 	manual := "the firmware is flashed, but the music partition is not formatted: " + manualFormat(p.fs)
 	ui.Info("Waiting for the iPod to restart, to format its music partition…")
 	if !back {
-		for gone := timeNow().Add(30 * time.Second); timeNow().Before(gone); {
-			if disk, _ := present(); !disk {
-				break
-			}
-			if err := pause(500 * time.Millisecond); err != nil {
-				return fmt.Errorf("%v; %s", err, manual)
-			}
+		if err := waitRestartGone(); err != nil {
+			return fmt.Errorf("%v; %s", err, manual)
 		}
 	}
 	// The iPod in disk mode, showing the music partition's area (see
@@ -331,6 +326,21 @@ func (p dataPlan) format(ui UI, b *device.Binding, back bool) error {
 	}
 	ui.Info(fmt.Sprintf("The music partition is formatted: %s, %.1f GB, empty. The iPod is in disk "+
 		"mode: set it up in iTunes (or Finder), or eject it.", p.fs, float64(g.Bytes())/1e9))
+	return nil
+}
+
+// waitRestartGone waits (30 s at most) for the iPod that was just told to
+// restart to leave USB, so that what is waited for next is the restarted
+// one, not the session before it.
+func waitRestartGone() error {
+	for gone := timeNow().Add(30 * time.Second); timeNow().Before(gone); {
+		if disk, _ := present(); !disk {
+			return nil
+		}
+		if err := pause(500 * time.Millisecond); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

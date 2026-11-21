@@ -23,8 +23,8 @@ func TestInstallDFUEmbeddedPin(t *testing.T) {
 		}
 		t.Skip("no install.dfu embedded (make installer)")
 	}
-	if len(bytes) != 110396 {
-		t.Fatalf("install.dfu len = %d; want 110396", len(bytes))
+	if len(bytes) != 116268 {
+		t.Fatalf("install.dfu len = %d; want 116268", len(bytes))
 	}
 	sum := sha256.Sum256(bytes)
 	if hex.EncodeToString(sum[:]) != InstallDFUPin {
@@ -35,6 +35,33 @@ func TestInstallDFUEmbeddedPin(t *testing.T) {
 	}
 	if err := CheckInstallDFU(); err != nil {
 		t.Fatalf("CheckInstallDFU: %v", err)
+	}
+}
+
+// TestInstallDFUWithDiskBlob: the pinned install.dfu has an empty flsh patch
+// slot at its end; InstallDFUWith(nil) sends it unchanged, and a blob goes
+// in the slot without touching the pinned bytes before it.
+func TestInstallDFUWithDiskBlob(t *testing.T) {
+	base := InstallDFUBytes()
+	if base == nil {
+		t.Skip("no install.dfu embedded (make installer)")
+	}
+	plain, err := InstallDFUWith(nil)
+	if err != nil || !bytes.Equal(plain, base) {
+		t.Fatalf("InstallDFUWith(nil) changed the installer (%v)", err)
+	}
+	slot := bytes.LastIndex(base, []byte("BWFPSLOT"))
+	if slot < 0 || len(base)-slot > 32 || !bytes.Equal(base[slot+8:slot+16], make([]byte, 8)) {
+		t.Fatalf("pinned install.dfu has no empty flsh patch slot near its end (at %d of %d)", slot, len(base))
+	}
+	blob := append([]byte("BWFP"), make([]byte, 1088)...)
+	with, err := InstallDFUWith(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := binary.LittleEndian.Uint32(with[slot+8:])
+	if !bytes.Equal(with[:slot+8], base[:slot+8]) || !bytes.Equal(with[slot+int(off):], blob) {
+		t.Fatal("blob not in the slot, or the pinned bytes changed")
 	}
 }
 

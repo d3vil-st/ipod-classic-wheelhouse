@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package flow
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/diskfmt"
+)
+
+// The disk of the 2026-11-21 iPod as the lba48 firmware shows it: 4 KiB
+// blocks, 238 GiB; its FAT32 volume formatted at 128 GiB under a partition
+// entry that runs past the end.
+var (
+	bigDisk = diskfmt.Geometry{Blocks: 62488444, BlockSize: 4096}
+	short   = diskfmt.Extent{What: "FAT32 in a DOS partition", FS: diskfmt.FAT32, Table: true,
+		PartitionEnd: 256154275840 + 1<<20, VolumeEnd: 137204236288}
+	overrun = diskfmt.Extent{What: "FAT32 in a DOS partition", FS: diskfmt.FAT32, Table: true,
+		PartitionEnd: bigDisk.Bytes() + 200<<20, VolumeEnd: bigDisk.Bytes() - 1<<20}
+	fits = diskfmt.Extent{What: "FAT32 in a DOS partition", FS: diskfmt.FAT32, Table: true,
+		PartitionEnd: bigDisk.Bytes(), VolumeEnd: bigDisk.Bytes()}
+)
+
+// fakeVolume makes checkVolume's device calls answer with g and e, and
+// records the writes.
+func fakeVolume(t *testing.T, g diskfmt.Geometry, e diskfmt.Extent) *[]string {
+	t.Helper()
+	var calls []string
+	saved := []any{dfuWaitDisk, dataViewCheck, volumeMeasure, volumeFit, dataFormat}
+	t.Cleanup(func() {
+		dfuWaitDisk = saved[0].(func(*device.Device) error)
+		dataViewCheck = saved[1].(func(*device.Device, []byte) error)
+		volumeMeasure = saved[2].(func(*device.Device) (diskfmt.Geometry, diskfmt.Extent, error))
+		volumeFit = saved[3].(func(*device.Device) error)
+		dataFormat = saved[4].(func(*device.Device, diskfmt.FS, func(float64)) (diskfmt.Geometry, error))
+	})
+	dfuWaitDisk = func(*device.Device) error { return nil }
+	dataViewCheck = func(*device.Device, []byte) error { return nil }
+	volumeMeasure = func(*device.Device) (diskfmt.Geometry, diskfmt.Extent, error) { return g, e, nil }
+	volumeFit = func(*device.Device) error { calls = append(calls, "fit"); return nil }
+	dataFormat = func(_ *device.Device, fs diskfmt.FS, p func(float64)) (diskfmt.Geometry, error) {
+		calls = append(calls, "format "+string(fs))
+		p(1)
+		return g, nil
+	}
+	return &calls
+}
+
+func TestCheckVolumeShortAsksAndWarns(t *testing.T) {
+	calls := fakeVolume(t, bigDisk, short)
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ui.asked) != 1 || ui.asked[0].Kind != AskErase || ui.asked[0].Choices[0] != diskfmt.FAT32 ||
+		!strings.Contains(ui.asked[0].Text, "ERASES EVERYTHING") ||
+		!strings.Contains(ui.asked[0].Text, "partition table runs past") {
+		t.Fatalf("asked %+v", ui.asked)
+	}
+	if !slices.Equal(*calls, []string{"format fat32"}) {
+		t.Fatalf("calls %q", *calls)
+	}
+}
+
+func TestCheckVolumeShortDeclined(t *testing.T) {
+	calls := fakeVolume(t, bigDisk, short)
+	ui := &askUI{stepUI: newStepUI()}
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 0 || !strings.Contains(ui.out.String(), "left as it is") {
+		t.Fatalf("calls %q\n%s", *calls, ui.out)
+	}
+	// a UI that can't ask is a no
+	calls = fakeVolume(t, bigDisk, short)
+	plain := newStepUI()
+	if err := checkVolume(plain, nil, fakeMSE, Erase{}); err != nil || len(*calls) != 0 {
+		t.Fatalf("no prompter: %v, calls %q", err, *calls)
+	}
+}
+
+func TestCheckVolumeShortAllowed(t *testing.T) {
+	calls := fakeVolume(t, bigDisk, short)
+	ui := &askUI{stepUI: newStepUI()}
+	if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ui.asked) != 0 || len(*calls) != 1 || !strings.HasPrefix((*calls)[0], "format ") {
+		t.Fatalf("asked %d, calls %q", len(ui.asked), *calls)
+	}
+}
+
+func TestCheckVolumeTableOverrun(t *testing.T) {
+	calls := fakeVolume(t, bigDisk, overrun)
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ui.asked) != 1 || ui.asked[0].Kind != AskFixTable ||
+		!strings.Contains(ui.asked[0].Text, "without losing anything") {
+		t.Fatalf("asked %+v", ui.asked)
+	}
+	if !slices.Equal(*calls, []string{"fit"}) {
+		t.Fatalf("calls %q", *calls)
+	}
+}
+
+func TestCheckVolumeLeavesFitsAndLarger(t *testing.T) {
+	for name, c := range map[string]struct {
+		g diskfmt.Geometry
+		e diskfmt.Extent
+	}{
+		"fits":    {bigDisk, fits},
+		"unknown": {bigDisk, diskfmt.Extent{}},
+		// a firmware that sees less of the disk (1.1.2 without lba48): never a shrink
+		"larger": {diskfmt.Geometry{Blocks: 33505216, BlockSize: 4096}, fits},
+	} {
+		calls := fakeVolume(t, c.g, c.e)
+		ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+		if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}); err != nil {
+			t.Fatal(err)
+		}
+		if len(ui.asked) != 0 || len(*calls) != 0 {
+			t.Errorf("%s: asked %d, calls %q", name, len(ui.asked), *calls)
+		}
+	}
+}

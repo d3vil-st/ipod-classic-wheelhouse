@@ -24,6 +24,7 @@ import (
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
+	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
 )
 
 // Small wrappers so the Restore + stepExtract bodies read as one
@@ -159,20 +160,92 @@ func (r recipeSource) load() (*bundle.LoadedRecipe, error) {
 	return bundle.LoadEmbedded(r.fw, r.profile)
 }
 
-// donors lists the pieces of another firmware the recipe copies (lba48 on
-// 1.1.2), as the device layer decrypts and caches them.
+// donors lists the pieces of another firmware the install copies, as the
+// device layer decrypts and caches them: the recipe's (lba48 on 1.1.2),
+// then those of freeboot's Disk Mode patch that the recipe doesn't have
+// (diskPatch; today the same pieces).
 func (r recipeSource) donors() ([]device.DonorRange, error) {
-	lr, err := r.load()
+	slices, fw, offset, err := r.donorSlices()
 	if err != nil {
 		return nil, err
 	}
-	fw, slices, op := lr.Donor()
 	var ranges []device.DonorRange
 	for _, s := range slices {
-		ranges = append(ranges, device.DonorRange{Firmware: fw, Offset: op.FileOffset(s),
+		ranges = append(ranges, device.DonorRange{Firmware: fw, Offset: offset(s),
 			Size: int(s.Size), SHA256: s.SHA256})
 	}
 	return ranges, nil
+}
+
+// donorSlices is donors() as slices, with the donor firmware and the
+// slice -> file offset map.
+func (r recipeSource) donorSlices() ([]bundle.DonorSlice, string, func(bundle.DonorSlice) int, error) {
+	lr, err := r.load()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	fw, slices, op := lr.Donor()
+	offset := func(s bundle.DonorSlice) int { return 0 }
+	if op != nil {
+		offset = op.FileOffset
+	}
+	dp, err := r.diskPatch(lr)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if dp != nil {
+		if dp.DonorFirmware != fw || dp.DonorLoad != op.DonorLoad {
+			return nil, "", nil, fmt.Errorf("freeboot's Disk Mode patch wants %s donor pieces, the recipe %s",
+				dp.DonorFirmware, fw)
+		}
+		have := map[bundle.DonorSlice]bool{}
+		for _, s := range slices {
+			have[s] = true
+		}
+		for _, s := range dp.Slices() {
+			if !have[s] {
+				slices = append(slices, s)
+				have[s] = true
+			}
+		}
+	}
+	return slices, fw, offset, nil
+}
+
+// diskPatch is freeboot's Disk Mode lba48 patch (third_party/freeboot's
+// disk_lba48.json) when this install puts it into install.dfu: a 1.1.2
+// recipe with the lba48 op (the 2.0.4 pieces are fetched anyway); else nil.
+func (r recipeSource) diskPatch(lr *bundle.LoadedRecipe) (*bundle.DiskPatch, error) {
+	if lr.Firmware != "1.1.2" || lr.Recipe.LBA48 == nil {
+		return nil, nil
+	}
+	dp, err := bundle.ParseDiskPatch(thirdparty.FreebootDiskLBA48)
+	if err != nil {
+		return nil, err
+	}
+	if dp.ONB != lr.Firmware {
+		return nil, nil
+	}
+	return dp, nil
+}
+
+// donorBytes maps the donor pieces (in donors() order) to their slices.
+func (r recipeSource) donorBytes(donor [][]byte) (bundle.DonorBytes, error) {
+	slices, _, _, err := r.donorSlices()
+	if err != nil {
+		return nil, err
+	}
+	if len(slices) == 0 {
+		return nil, nil
+	}
+	if len(donor) != len(slices) {
+		return nil, fmt.Errorf("the install needs %d donor pieces, have %d", len(slices), len(donor))
+	}
+	pieces := bundle.DonorBytes{}
+	for i, sl := range slices {
+		pieces[sl.Source] = donor[i]
+	}
+	return pieces, nil
 }
 
 // build applies the recipe to the stock inputs and the donor pieces (in
@@ -182,18 +255,31 @@ func (r recipeSource) build(osos, mse []byte, donor [][]byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, slices, _ := lr.Donor()
-	var pieces bundle.DonorBytes
-	if len(slices) > 0 {
-		if len(donor) != len(slices) {
-			return nil, fmt.Errorf("recipe needs %d donor pieces, have %d", len(slices), len(donor))
-		}
-		pieces = bundle.DonorBytes{}
-		for i, sl := range slices {
-			pieces[sl.Source] = donor[i]
-		}
+	pieces, err := r.donorBytes(donor)
+	if err != nil {
+		return nil, err
 	}
 	return bundle.BuildBundleDonor(lr, osos, mse, pieces)
+}
+
+// diskBlob is the blob that lets install.dfu put lba48 into the NOR `disk`
+// image (button Disk Mode) on a stock 1.1.2 ONB, built from freeboot's
+// definition and the donor pieces step 3 decrypted: nil when this install
+// doesn't carry it (diskPatch).
+func (r recipeSource) diskBlob(donor [][]byte) ([]byte, error) {
+	lr, err := r.load()
+	if err != nil {
+		return nil, err
+	}
+	dp, err := r.diskPatch(lr)
+	if err != nil || dp == nil {
+		return nil, err
+	}
+	pieces, err := r.donorBytes(donor)
+	if err != nil {
+		return nil, err
+	}
+	return dp.Blob(pieces)
 }
 
 // requestedFirmware is the firmware the user asked for: --fw, else
@@ -516,6 +602,9 @@ func updateSteps(st *state, opts UpdateOptions) error {
 	}
 	ui.Step(total, total, UpdateSteps[total-1].Name)
 	if err := stepVerify(st); err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
+	if err := st.afterRestart(); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
 	recordPatched(ui, st.info, "install", st.of, st.recipe.profile)
@@ -945,12 +1034,22 @@ func stepInstallONB(st *state) error {
 	if err := recheck(st.bound, device.KindClassic, device.ModeDFU); err != nil {
 		return fmt.Errorf("%w; nothing was written", err)
 	}
-	st.ui.Info("Sending the bootloader patch to the iPod…")
+	// lba48 on 1.1.2: the same patch for the disk image button Disk Mode
+	// runs, which the installer applies on a stock 1.1.2 ONB.
+	blob, err := st.recipe.diskBlob(st.donor)
+	if err != nil {
+		return fmt.Errorf("%w; nothing was written", err)
+	}
+	if blob != nil {
+		st.ui.Info("Sending the bootloader patch to the iPod, with the large-disk fix for Disk Mode…")
+	} else {
+		st.ui.Info("Sending the bootloader patch to the iPod…")
+	}
 	if err := beginWrite(st.ui); err != nil {
 		return err
 	}
 	defer endWrite(st.ui)
-	return st.dev.SendInstallDFU()
+	return st.dev.SendInstallDFU(blob)
 }
 
 func stepWaitOSOS(st *state) error {
@@ -1306,6 +1405,23 @@ func stepFinalReboot(st *state) error {
 	return err
 }
 
+// afterRestart checks the music volume against the disk the new firmware
+// shows (checkVolume), unless the flow just formatted the music partition.
+func (st *state) afterRestart() error {
+	if st.plan.fs != "" || len(st.bundle) == 0 {
+		return nil
+	}
+	st.dev.Close()
+	if !st.restarted {
+		// a build that doesn't name itself: nothing waited for the restart yet
+		st.ui.Info("Waiting for the iPod to restart, to check its music partition…")
+		if err := waitRestartGone(); err != nil {
+			return err
+		}
+	}
+	return checkVolume(st.ui, st.bound, st.bundle[:min(len(st.bundle), 4096)], st.opts.Erase)
+}
+
 func stepDone(st *state) error {
 	verr := stepVerify(st)
 	if st.plan.fs != "" {
@@ -1320,6 +1436,9 @@ func stepDone(st *state) error {
 	}
 	if verr != nil {
 		return verr
+	}
+	if err := st.afterRestart(); err != nil {
+		return err
 	}
 	recordPatched(st.ui, st.info, "install", st.of, st.recipe.profile)
 	st.ui.Info("Custom firmware installed. Next time, Update changes it without DFU mode.")

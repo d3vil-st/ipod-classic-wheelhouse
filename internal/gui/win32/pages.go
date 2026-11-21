@@ -1070,8 +1070,11 @@ func (pr *progress) ConfirmErase(req flow.EraseRequest) (bool, diskfmt.FS) {
 	pr.w.post(func() {
 		pr.appendLog("? " + req.Text)
 		title, ask := "Erase the iPod's music?", "Erase the music partition and continue?"
-		if req.Kind == flow.AskFormat { // a blank disk: nothing is lost
+		switch req.Kind {
+		case flow.AskFormat: // a blank disk: nothing is lost
 			title, ask = "Format the iPod's disk?", "Format it? (No: continue without.)"
+		case flow.AskFixTable: // a partition table: nothing is lost
+			title, ask = "Fix the iPod's partition table?", "Fix it? (No: leave it as it is.)"
 		}
 		answer <- messageBoxYesNo(pr.w.hwnd, title, req.Text+"\n\n"+ask)
 	})

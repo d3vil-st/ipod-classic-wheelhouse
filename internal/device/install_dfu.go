@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/assets"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 )
 
 // installDFU is the universal, Apple-byte-free freeboot ONB installer
@@ -23,12 +24,13 @@ import (
 var installDFU = assets.InstallDFU()
 
 // InstallDFUPin is the sha256 of the install.dfu wheelhouse sends: the
-// build of freeboot v0.1.0 (the submodule's commit) that bluewheel's
-// install path has run against. The build is reproducible, so
+// build of freeboot at the submodule's commit (the ONB patch plus the NOR
+// flsh patcher, whose slot carries the Disk Mode lba48 blob on 1.1.2),
+// device-checked on 1.1.2 (2026-11-21). The build is reproducible, so
 // scripts/installer.sh refuses a build with another hash, and so does
 // the installer for whatever bytes were embedded (CheckInstallDFU).
 // Moving the submodule means a new pin, checked on a device.
-const InstallDFUPin = "4a449d5909e36de964dd2a27d2cab120a937c00bde781b6142f34c87b727a946"
+const InstallDFUPin = "5c70e646f703d2c3eb8e1712d2bb998202c4b15f26b8bbe7a6f74da17d618821"
 
 // ErrNoInstaller is CheckInstallDFU's error in a build without install.dfu.
 var ErrNoInstaller = errors.New("this build has no bootloader installer (install.dfu); " +
@@ -68,7 +70,10 @@ func InstallDFUBytes() []byte {
 // SendInstallDFU uploads the embedded universal freeboot install.dfu
 // (a one-shot DFU RAM payload) and lets it run. The payload identifies
 // the firmware on-device and patches the ONB in place on NOR — wheelhouse
-// only sends it.
+// only sends it. With flshBlob (lba48 on 1.1.2: bundle.DiskLBA48Blob) the
+// DFU carries that blob in its flsh patch slot, and on a stock 1.1.2 ONB
+// the payload also patches the NOR `disk` image that button Disk Mode
+// runs; the pinned bytes are checked before the slot is filled.
 // Haxed reports whether the iPod is in haxed DFU: the mode the decryption
 // exploit leaves it in (string descriptor 2 reads ProductStringHaxed),
 // where the bootloader installer doesn't run.
@@ -80,15 +85,32 @@ func (d *Device) Haxed() bool {
 	return err == nil && s == ProductStringHaxed
 }
 
-func (d *Device) SendInstallDFU() error {
+func (d *Device) SendInstallDFU(flshBlob []byte) error {
 	if d == nil || d.dev == nil {
 		return errors.New("device.SendInstallDFU: device closed")
 	}
-	if err := CheckInstallDFU(); err != nil {
+	img, err := InstallDFUWith(flshBlob)
+	if err != nil {
 		return err
 	}
 	// Idempotent haxdfu — no-op if the device is already haxed from
 	// an earlier step in the flow. The ONB installer needs regular
 	// DFU though, not haxed DFU; so skip the haxdfu entry here.
-	return SendDFUImage(d.dev, installDFU)
+	return SendDFUImage(d.dev, img)
+}
+
+// InstallDFUWith is the DFU SendInstallDFU sends: the pinned install.dfu,
+// with flshBlob (if any) in its flsh patch slot.
+func InstallDFUWith(flshBlob []byte) ([]byte, error) {
+	if err := CheckInstallDFU(); err != nil {
+		return nil, err
+	}
+	if flshBlob == nil {
+		return installDFU, nil
+	}
+	img, err := bundle.FillFlshSlot(installDFU, flshBlob)
+	if err != nil {
+		return nil, fmt.Errorf("the bootloader installer with the Disk Mode patch: %w; nothing is sent", err)
+	}
+	return img, nil
 }
