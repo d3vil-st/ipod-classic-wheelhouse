@@ -27,26 +27,37 @@ doctor: build
 test:
 	go test ./...
 
-bundle-golden-test: ## Run the full bundle oracle suite against bluewheel 2.0.4 builds (MSE Assemble + OSOS PatchOSOS, albumyear + full).
-	WHEELHOUSE_TEST_STOCK_MSE_204=$${WHEELHOUSE_TEST_STOCK_MSE_204:?set WHEELHOUSE_TEST_STOCK_MSE_204} \
-	WHEELHOUSE_TEST_STOCK_OSOS_204_DEC=$${WHEELHOUSE_TEST_STOCK_OSOS_204_DEC:?set WHEELHOUSE_TEST_STOCK_OSOS_204_DEC} \
-	WHEELHOUSE_TEST_BLUEWHEEL_ROOT=$${WHEELHOUSE_TEST_BLUEWHEEL_ROOT:?set WHEELHOUSE_TEST_BLUEWHEEL_ROOT} \
-	WHEELHOUSE_TEST_PATCHED_OSOS_ALBUMYEAR_204=$${WHEELHOUSE_TEST_PATCHED_OSOS_ALBUMYEAR_204:?set WHEELHOUSE_TEST_PATCHED_OSOS_ALBUMYEAR_204} \
-	WHEELHOUSE_TEST_GOLDEN_ALBUMYEAR_204=$${WHEELHOUSE_TEST_GOLDEN_ALBUMYEAR_204:?set WHEELHOUSE_TEST_GOLDEN_ALBUMYEAR_204} \
-	WHEELHOUSE_TEST_PATCHED_OSOS_FULL_204=$${WHEELHOUSE_TEST_PATCHED_OSOS_FULL_204:?set WHEELHOUSE_TEST_PATCHED_OSOS_FULL_204} \
-	WHEELHOUSE_TEST_CFW_EXTRA_FULL_204=$${WHEELHOUSE_TEST_CFW_EXTRA_FULL_204:?set WHEELHOUSE_TEST_CFW_EXTRA_FULL_204} \
-	WHEELHOUSE_TEST_GOLDEN_FULL_204=$${WHEELHOUSE_TEST_GOLDEN_FULL_204:?set WHEELHOUSE_TEST_GOLDEN_FULL_204} \
+# The oracle targets below compare against a bluewheel checkout of your own:
+# BLUEWHEEL_DEV=<dir> names it (its inputs/ with the stock firmware, staged
+# by its prepare.py, and its build/), and Apple's IPSWs are named one by one.
+# Nothing has a default: a missing one stops the target and names it.
+need_bluewheel = @test -n "$(BLUEWHEEL_DEV)" || { echo "make $@: set BLUEWHEEL_DEV=<a bluewheel checkout with inputs/ and build/>"; exit 2; }
+BW_INPUTS = $(BLUEWHEEL_DEV)/inputs
+BW_BUILD = $(BLUEWHEEL_DEV)/build
+
+bundle-golden-test: ## Run the full bundle oracle suite against bluewheel 2.0.4 builds (MSE Assemble + OSOS PatchOSOS, albumyear + full). BLUEWHEEL_DEV=<dir>.
+	$(need_bluewheel)
+	WHEELHOUSE_TEST_STOCK_MSE_204=$(BW_INPUTS)/2.0.4/Firmware-35.9.0.4 \
+	WHEELHOUSE_TEST_STOCK_OSOS_204_DEC=$(BW_INPUTS)/2.0.4/osos.bin \
+	WHEELHOUSE_TEST_BLUEWHEEL_ROOT=$(BLUEWHEEL_DEV) \
+	WHEELHOUSE_TEST_PATCHED_OSOS_ALBUMYEAR_204=$(BW_BUILD)/2.0.4/albumyear/osos.bin \
+	WHEELHOUSE_TEST_GOLDEN_ALBUMYEAR_204=$(BW_BUILD)/2.0.4/albumyear/firmware-albumyear.mse \
+	WHEELHOUSE_TEST_PATCHED_OSOS_FULL_204=$(BW_BUILD)/2.0.4/full/osos.bin \
+	WHEELHOUSE_TEST_CFW_EXTRA_FULL_204=$(BW_BUILD)/2.0.4/full/CFW_EXTRA.BIN \
+	WHEELHOUSE_TEST_GOLDEN_FULL_204=$(BW_BUILD)/2.0.4/full/firmware-full.mse \
 	go test ./internal/bundle -v
 
-device-golden-test: ## Run the device layer's env-gated oracles (IMG1 roundtrip + IPSW/MSE pin checks).
-	WHEELHOUSE_TEST_STOCK_OSOS_204_DEC=$${WHEELHOUSE_TEST_STOCK_OSOS_204_DEC:?set WHEELHOUSE_TEST_STOCK_OSOS_204_DEC} \
-	WHEELHOUSE_TEST_BLUEWHEEL_ROOT=$${WHEELHOUSE_TEST_BLUEWHEEL_ROOT:?set WHEELHOUSE_TEST_BLUEWHEEL_ROOT} \
-	WHEELHOUSE_TEST_IPSW_204=$${WHEELHOUSE_TEST_IPSW_204:?set WHEELHOUSE_TEST_IPSW_204} \
+device-golden-test: ## Run the device layer's env-gated oracles (IMG1 roundtrip + IPSW/MSE pin checks). BLUEWHEEL_DEV=<dir> WHEELHOUSE_TEST_IPSW_204=<iPod_35.2.0.4.ipsw>.
+	$(need_bluewheel)
+	@test -n "$$WHEELHOUSE_TEST_IPSW_204" || { echo "make $@: set WHEELHOUSE_TEST_IPSW_204=<iPod_35.2.0.4.ipsw>"; exit 2; }
+	WHEELHOUSE_TEST_STOCK_OSOS_204_DEC=$(BW_INPUTS)/2.0.4/osos.bin \
+	WHEELHOUSE_TEST_BLUEWHEEL_ROOT=$(BLUEWHEEL_DEV) \
 	go test ./internal/device -v
 
-flash-osos-golden-test: ## Host half of flash-osos (IPSW + osos caches -> recipe bundle), no USB.
-	WHEELHOUSE_TEST_FIRMWARE_JSON=$${WHEELHOUSE_TEST_FIRMWARE_JSON:?set WHEELHOUSE_TEST_FIRMWARE_JSON} \
-	WHEELHOUSE_TEST_RECIPE_FULL_204=$${WHEELHOUSE_TEST_RECIPE_FULL_204:?set WHEELHOUSE_TEST_RECIPE_FULL_204} \
+flash-osos-golden-test: ## Host half of flash-osos (IPSW + osos caches -> recipe bundle), no USB. BLUEWHEEL_DEV=<dir>.
+	$(need_bluewheel)
+	WHEELHOUSE_TEST_FIRMWARE_JSON=$(BLUEWHEEL_DEV)/firmware/2.0.4/firmware.json \
+	WHEELHOUSE_TEST_RECIPE_FULL_204=$(BW_BUILD)/2.0.4/full \
 	WHEELHOUSE_TEST_GOLDEN_FULL_204_SHA=f5c67481f0fe08173ed98aa1eee35c1f33073d11afc0123ab919fc80c1df1a52 \
 	go test ./internal/flow -run TestFlashOSOSHostInputsGolden -v
 
@@ -72,20 +83,22 @@ recipes-fetch:    ## Import a recipe artifact: RECIPES=<dir|.tar.gz|https URL> [
 recipes-local:    ## Build + import recipes with bluewheel at a release tag: [BLUEWHEEL=dir] [BLUEWHEEL_INPUTS=dir] [RECIPE_TARGETS="2.0.4/bt+flac ..."; default: every feature set] [RECIPE_JOBS=n] [RECIPES_ALLOW_DEV_BLUEWHEEL=1: a development bluewheel, local use only].
 	scripts/recipes.sh local $(RECIPE_TARGETS)
 
-recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden from the stock inputs, and no blob carries stock bytes.
-	WHEELHOUSE_TEST_STOCK_OSOS_204=$${WHEELHOUSE_TEST_STOCK_OSOS_204:?set WHEELHOUSE_TEST_STOCK_OSOS_204} \
-	WHEELHOUSE_TEST_STOCK_MSE_204=$${WHEELHOUSE_TEST_STOCK_MSE_204:?set WHEELHOUSE_TEST_STOCK_MSE_204} \
-	WHEELHOUSE_TEST_STOCK_OSOS_112=$${WHEELHOUSE_TEST_STOCK_OSOS_112:?set WHEELHOUSE_TEST_STOCK_OSOS_112} \
-	WHEELHOUSE_TEST_STOCK_MSE_112=$${WHEELHOUSE_TEST_STOCK_MSE_112:?set WHEELHOUSE_TEST_STOCK_MSE_112} \
-	WHEELHOUSE_TEST_STOCK_OSOS_13=$${WHEELHOUSE_TEST_STOCK_OSOS_13:?set WHEELHOUSE_TEST_STOCK_OSOS_13} \
-	WHEELHOUSE_TEST_STOCK_RSRC_13=$${WHEELHOUSE_TEST_STOCK_RSRC_13:?set WHEELHOUSE_TEST_STOCK_RSRC_13} \
+recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden from the stock inputs, and no blob carries stock bytes. BLUEWHEEL_DEV=<dir>.
+	$(need_bluewheel)
+	WHEELHOUSE_TEST_STOCK_OSOS_204=$(BW_INPUTS)/2.0.4/osos.bin \
+	WHEELHOUSE_TEST_STOCK_MSE_204=$(BW_INPUTS)/2.0.4/Firmware-35.9.0.4 \
+	WHEELHOUSE_TEST_STOCK_OSOS_112=$(BW_INPUTS)/1.1.2/osos.bin \
+	WHEELHOUSE_TEST_STOCK_MSE_112=$(BW_INPUTS)/1.1.2/Firmware-24.9.1.2 \
+	WHEELHOUSE_TEST_STOCK_OSOS_13=$(BW_INPUTS)/1.3/osos_image.bin \
+	WHEELHOUSE_TEST_STOCK_RSRC_13=$(BW_INPUTS)/1.3/rsrc_image.bin \
 	go test -count=1 -timeout 0 ./internal/bundle -run 'TestEmbeddedRecipesApply|TestEmbeddedRecipesHaveNoStockBytes' -v
 
-video-golden-test: ## iPod with video 5.5G (1.3): bluewheel's 1.3 recipes against Apple's IPSW, applier and planner end to end (no device). RECIPES_13=<bluewheel build.py --fw 1.3 --emit-recipe output>.
-	@test -n "$(RECIPES_13)" || { echo "usage: make video-golden-test RECIPES_13=<dir> [WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>]"; exit 2; }
-	WHEELHOUSE_VIDEO_IPSW=$${WHEELHOUSE_VIDEO_IPSW:?set WHEELHOUSE_VIDEO_IPSW} \
-	WHEELHOUSE_TEST_STOCK_OSOS_13=$${WHEELHOUSE_TEST_STOCK_OSOS_13:?set WHEELHOUSE_TEST_STOCK_OSOS_13} \
-	WHEELHOUSE_TEST_STOCK_RSRC_13=$${WHEELHOUSE_TEST_STOCK_RSRC_13:?set WHEELHOUSE_TEST_STOCK_RSRC_13} \
+video-golden-test: ## iPod with video 5.5G (1.3): bluewheel's 1.3 recipes against Apple's IPSW, applier and planner end to end (no device). RECIPES_13=<bluewheel build.py --fw 1.3 --emit-recipe output> BLUEWHEEL_DEV=<dir> WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>.
+	@test -n "$(RECIPES_13)" || { echo "usage: make video-golden-test RECIPES_13=<dir> BLUEWHEEL_DEV=<dir> WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>"; exit 2; }
+	$(need_bluewheel)
+	@test -n "$$WHEELHOUSE_VIDEO_IPSW" || { echo "make $@: set WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>"; exit 2; }
+	WHEELHOUSE_TEST_STOCK_OSOS_13=$(BW_INPUTS)/1.3/osos_image.bin \
+	WHEELHOUSE_TEST_STOCK_RSRC_13=$(BW_INPUTS)/1.3/rsrc_image.bin \
 	WHEELHOUSE_TEST_RECIPES_13="$(RECIPES_13)" \
 	go test -count=1 ./internal/bundle ./internal/device -run 'TestPPRecipesMatchBluewheel|TestVideoInstallFromIPSW|TestVideo13FromIPSW' -v
 

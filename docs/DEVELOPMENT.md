@@ -21,7 +21,8 @@ make installer                      # freeboot's install.dfu (needs arm-none-eab
 make recipes-fetch RECIPES=<dir, .tar.gz or URL>   # recipes from a CI artifact
 # or build the recipes yourself with bluewheel (needs its toolchain and your
 # own stock firmware): make recipes-local BLUEWHEEL_INPUTS=/path/to/inputs
-make recipes-audit                  # each recipe reproduces its golden hash
+make recipes-audit BLUEWHEEL_DEV=<bluewheel checkout>   # each recipe reproduces
+                                    # its golden hash (from that checkout's inputs/)
 make build
 ./wheelhouse profiles
 ```
