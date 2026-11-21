@@ -52,7 +52,7 @@ func fakeVolume(t *testing.T, g diskfmt.Geometry, e diskfmt.Extent) *[]string {
 func TestCheckVolumeShortAsksAndWarns(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, short)
 	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
-	if err := checkVolume(ui, nil, fakeMSE, Erase{}); err != nil {
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Update"); err != nil {
 		t.Fatal(err)
 	}
 	if len(ui.asked) != 1 || ui.asked[0].Kind != AskErase || ui.asked[0].Choices[0] != diskfmt.FAT32 ||
@@ -68,7 +68,7 @@ func TestCheckVolumeShortAsksAndWarns(t *testing.T) {
 func TestCheckVolumeShortDeclined(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, short)
 	ui := &askUI{stepUI: newStepUI()}
-	if err := checkVolume(ui, nil, fakeMSE, Erase{}); err != nil {
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Update"); err != nil {
 		t.Fatal(err)
 	}
 	if len(*calls) != 0 || !strings.Contains(ui.out.String(), "left as it is") {
@@ -77,7 +77,7 @@ func TestCheckVolumeShortDeclined(t *testing.T) {
 	// a UI that can't ask is a no
 	calls = fakeVolume(t, bigDisk, short)
 	plain := newStepUI()
-	if err := checkVolume(plain, nil, fakeMSE, Erase{}); err != nil || len(*calls) != 0 {
+	if err := checkVolume(plain, nil, fakeMSE, Erase{}, "Update"); err != nil || len(*calls) != 0 {
 		t.Fatalf("no prompter: %v, calls %q", err, *calls)
 	}
 }
@@ -85,7 +85,7 @@ func TestCheckVolumeShortDeclined(t *testing.T) {
 func TestCheckVolumeShortAllowed(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, short)
 	ui := &askUI{stepUI: newStepUI()}
-	if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}); err != nil {
+	if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}, "Update"); err != nil {
 		t.Fatal(err)
 	}
 	if len(ui.asked) != 0 || len(*calls) != 1 || !strings.HasPrefix((*calls)[0], "format ") {
@@ -96,7 +96,7 @@ func TestCheckVolumeShortAllowed(t *testing.T) {
 func TestCheckVolumeTableOverrun(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, overrun)
 	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
-	if err := checkVolume(ui, nil, fakeMSE, Erase{}); err != nil {
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Update"); err != nil {
 		t.Fatal(err)
 	}
 	if len(ui.asked) != 1 || ui.asked[0].Kind != AskFixTable ||
@@ -108,23 +108,44 @@ func TestCheckVolumeTableOverrun(t *testing.T) {
 	}
 }
 
-func TestCheckVolumeLeavesFitsAndLarger(t *testing.T) {
-	for name, c := range map[string]struct {
-		g diskfmt.Geometry
-		e diskfmt.Extent
-	}{
-		"fits":    {bigDisk, fits},
-		"unknown": {bigDisk, diskfmt.Extent{}},
-		// a firmware that sees less of the disk (1.1.2 without lba48): never a shrink
-		"larger": {diskfmt.Geometry{Blocks: 33505216, BlockSize: 4096}, fits},
-	} {
-		calls := fakeVolume(t, c.g, c.e)
+func TestCheckVolumeLeavesFits(t *testing.T) {
+	for name, e := range map[string]diskfmt.Extent{"fits": fits, "unknown": {}} {
+		calls := fakeVolume(t, bigDisk, e)
 		ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
-		if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}); err != nil {
+		if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}, "Update"); err != nil {
 			t.Fatal(err)
 		}
 		if len(ui.asked) != 0 || len(*calls) != 0 {
 			t.Errorf("%s: asked %d, calls %q", name, len(ui.asked), *calls)
 		}
+	}
+}
+
+// TestCheckVolumeTooLarge: the full-size volume of an lba48 build, after a
+// restore to Apple's 1.1.2 or a custom build without lba48 (128 GiB seen):
+// asked with the erase warning, formatted to the disk on a yes, left with a
+// warning on a no.
+func TestCheckVolumeTooLarge(t *testing.T) {
+	capped := diskfmt.Geometry{Blocks: 33505216, BlockSize: 4096}
+	calls := fakeVolume(t, capped, fits)
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Restore"); err != nil {
+		t.Fatal(err)
+	}
+	if len(ui.asked) != 1 || ui.asked[0].Kind != AskErase ||
+		!strings.Contains(ui.asked[0].Text, "ERASES EVERYTHING") ||
+		!strings.Contains(ui.asked[0].Text, "can damage the music partition") {
+		t.Fatalf("asked %+v", ui.asked)
+	}
+	if !slices.Equal(*calls, []string{"format fat32"}) {
+		t.Fatalf("calls %q", *calls)
+	}
+	calls = fakeVolume(t, capped, fits)
+	no := &askUI{stepUI: newStepUI()}
+	if err := checkVolume(no, nil, fakeMSE, Erase{}, "Restore"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 0 || !strings.Contains(no.out.String(), "Run Restore again with --erase-data") {
+		t.Fatalf("calls %q\n%s", *calls, no.out)
 	}
 }

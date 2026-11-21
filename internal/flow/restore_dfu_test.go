@@ -183,8 +183,10 @@ func fakeDFURestore(t *testing.T, f *dfuFakes) {
 			return err
 		}
 		d.Bound.Bind(p)
-		p.Serial = "RAM firmware's own" // what the recovery firmware may answer with
-		d.Bound.Serial = p.Serial
+		if f.flashed == nil { // the recovery firmware, before the flash
+			p.Serial = "RAM firmware's own" // what it may answer with
+			d.Bound.Serial = p.Serial
+		}
 		return nil
 	}
 	dfuIdentify = func(d *device.Device) (device.DeviceInfo, error) {
@@ -258,7 +260,7 @@ func TestRestoreFromDFU(t *testing.T) {
 	t.Logf("output:\n%s", ui.out)
 	want := []string{"wait DFU", "get x12230000_Recovery.ipsw", "send loader", "wait WTF",
 		"get x12470000_Recovery.ipsw", "get MSE 2.0.4", "send recovery firmware", "wait disk mode",
-		"identify", "flash", "restart"}
+		"identify", "flash", "restart", "wait disk mode"} // the last: the music volume's check
 	if !slices.Equal(f.calls, want) {
 		t.Fatalf("calls %q", f.calls)
 	}

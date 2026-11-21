@@ -20,7 +20,7 @@ func formatted(t *testing.T, fs FS, bs int, size, formatted uint64) (*fileDisk, 
 	return d, g
 }
 
-func TestExtentGrowOnly(t *testing.T) {
+func TestExtentAssess(t *testing.T) {
 	const gib = 1 << 30
 	for _, fs := range []FS{FAT32, HFSPlus} {
 		for _, bs := range []int{512, 4096} {
@@ -39,10 +39,10 @@ func TestExtentGrowOnly(t *testing.T) {
 			if v := e.Assess(g); v != Short {
 				t.Errorf("%s/%d half: %v (%+v), want Short", fs, bs, v, e)
 			}
-			// a firmware that sees less than the volume: never a shrink
+			// a firmware that sees less of the disk than the volume
 			small := Geometry{Blocks: g.Blocks / 4, BlockSize: bs}
-			if v := e.Assess(small); v != Fits {
-				t.Errorf("%s/%d seen smaller: %v, want Fits", fs, bs, v)
+			if v := e.Assess(small); v != TooLarge {
+				t.Errorf("%s/%d seen smaller: %v, want TooLarge", fs, bs, v)
 			}
 		}
 	}

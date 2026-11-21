@@ -69,13 +69,18 @@ partition is too small for the firmware (common after fitting a new SD or
 flash card): WheelHouse then has to recreate the partitions, which erases
 the music. It always asks first, and you can say no.
 
-After the new firmware starts, WheelHouse checks the music partition
-against the disk the iPod now shows. On a 2007 iPod with a disk above
-128 GB, a music partition formatted before had only 128 GB. WheelHouse then offers to use the
-whole disk, which means formatting the music partition and erasing what is
-on it. It always asks first, and you can say no. A partition table that runs
-past the end of the disk is fixed without losing anything, also after
-asking.
+After the new firmware starts (install, update or restore), WheelHouse
+checks the music partition against the disk the iPod now shows. On a 2007 iPod
+with a disk above 128 GB, firmware with the large-disk fix sees the whole
+disk. Apple's firmware, and custom firmware without the fix, see it as 128 GB.
+So a music partition formatted under one doesn't match under the other:
+- If it is smaller than the disk, WheelHouse offers to format it at full
+  size.
+- If it is larger, WheelHouse offers to format it to fit. As it is, the iPod
+  may report a storage problem, and filling it past 128 GB can damage it.
+Formatting erases what is on the music partition, so WheelHouse always asks
+first, and you can say no. A partition table that only runs past the end of
+the disk is fixed without losing anything, also after asking.
 
 ### Changing features or updating
 

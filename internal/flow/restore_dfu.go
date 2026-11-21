@@ -279,6 +279,14 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	if err := plan.format(ui, b, read || serial != ""); err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
+	if plan.fs == "" {
+		// The music volume against the disk Apple's firmware shows (1.1.2
+		// sees a disk above 128 GiB as 128 GiB): asked before anything is
+		// written.
+		if err := checkVolume(ui, b, mse[:min(len(mse), 4096)], opts.Erase, "Restore"); err != nil {
+			return fmt.Errorf("restore: %w", err)
+		}
+	}
 	if !read {
 		ui.Info("Done: Apple's firmware " + fw + " is installed. Check that the iPod shows its menu.")
 		return nil

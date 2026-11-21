@@ -215,12 +215,15 @@ func TestBlankDiskFormatAsked(t *testing.T) {
 			t.Errorf("%s: calls %q", c.name, f.calls)
 		}
 	}
-	// A disk with files and a firmware that fits: nothing is asked or formatted.
+	// A disk with files and a firmware that fits: nothing is asked or
+	// formatted; after the restart the music volume is checked (checkVolume,
+	// which waits for disk mode once more).
 	f := &dfuFakes{mode: device.ModeDisk}
 	fakeData(t, f, files)
 	dataFwPartFits = func(*device.Device, int) (uint32, bool, error) { return 196608, true, nil }
 	ui := &askUI{stepUI: newStepUI(), ok: true, fs: lastFS}
-	if err := Restore(ui, RestoreOptions{}); err != nil || len(ui.asked) != 0 || f.calls[len(f.calls)-1] != "restart" {
+	if err := Restore(ui, RestoreOptions{}); err != nil || len(ui.asked) != 0 ||
+		!slices.Equal(f.calls[len(f.calls)-2:], []string{"restart", "wait disk mode"}) {
 		t.Errorf("files, fits: %v, asked %+v, calls %q", err, ui.asked, f.calls)
 	}
 }

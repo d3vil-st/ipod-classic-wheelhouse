@@ -30,8 +30,7 @@ func (e Extent) Known() bool { return e.What != "" && e.VolumeEnd > 0 }
 type Verdict int
 
 const (
-	// Fits: leave it (also: not understood, or a volume larger than the
-	// disk, formatted by a firmware that saw more of it).
+	// Fits: leave it (also: not understood).
 	Fits Verdict = iota
 	// TableOverrun: the DOS partition runs past the disk's end but the
 	// filesystem fits; FitPartition shortens the entry, nothing is lost.
@@ -40,17 +39,22 @@ const (
 	// 256 MiB) unused; only re-creating the volume (Format) uses it, which
 	// erases it.
 	Short
+	// TooLarge: the filesystem is larger than the disk, formatted by a
+	// firmware that saw more of it (1.1.2 with lba48, before Apple's 1.1.2
+	// or a custom one without lba48, which see a disk above 128 GiB as
+	// 128 GiB). Only re-creating it at the disk's size (Format) makes it
+	// match, which erases it.
+	TooLarge
 )
 
-// Assess says what the volume needs on disk g. It only ever grows: a
-// volume larger than the disk is left alone.
+// Assess says what the volume needs on disk g.
 func (e Extent) Assess(g Geometry) Verdict {
 	if !e.Known() {
 		return Fits
 	}
 	disk := g.Bytes()
 	if e.VolumeEnd > disk {
-		return Fits
+		return TooLarge
 	}
 	if unused := disk - e.VolumeEnd; unused > disk/100 && unused >= 256<<20 {
 		return Short

@@ -300,6 +300,15 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 		ui.Info("Done: the iPod has Apple's firmware.")
 		return nil
 	}
+	// The music volume against the disk Apple's firmware shows (1.1.2 sees
+	// a disk above 128 GiB as 128 GiB): asked before anything is written.
+	ui.Info("Waiting for the iPod to restart, to check its music partition…")
+	if err := waitRestartGone(); err != nil {
+		return err
+	}
+	if err := checkVolume(ui, d.Bound, mse[:min(len(mse), 4096)], opts.Erase, "Restore"); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
 	ui.Info("Done: the iPod restarts with Apple's firmware.")
 	return nil
 }
