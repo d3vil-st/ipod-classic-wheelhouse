@@ -268,10 +268,11 @@ try {
     if (-not $SkipInstall) { Install-Environment }
     Update-Path
 
-    Step 'Checking the bluewheel submodule (embedded firmware pins)'
-    if (-not (Test-Path 'third_party\bluewheel\firmware\2.0.4\firmware.json')) {
-        & git submodule update --init third_party/bluewheel
-        if ($LASTEXITCODE -ne 0) { throw 'git submodule update failed (is bluewheel pushed?)' }
+    Step 'Checking the bluewheel and freeboot submodules (embedded firmware pins, Disk Mode patch)'
+    if (-not (Test-Path 'third_party\bluewheel\firmware\2.0.4\firmware.json') -or
+        -not (Test-Path 'third_party\freeboot\tools\flsh_patch\disk_lba48.json')) {
+        & git submodule update --init third_party/bluewheel third_party/freeboot
+        if ($LASTEXITCODE -ne 0) { throw 'git submodule update failed (are bluewheel and freeboot pushed?)' }
     }
 
     $Version = Get-Version

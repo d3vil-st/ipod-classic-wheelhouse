@@ -51,9 +51,10 @@ if [ $core_only = 0 ]; then
 	command -v swift >/dev/null || die "Swift is missing: xcode-select --install"
 fi
 
-step "Checking the bluewheel submodule (embedded pins and features)"
-if [ ! -f third_party/bluewheel/firmware/features.json ]; then
-	git submodule update --init third_party/bluewheel
+step "Checking the bluewheel and freeboot submodules (embedded pins, features, Disk Mode patch)"
+if [ ! -f third_party/bluewheel/firmware/features.json ] ||
+	[ ! -f third_party/freeboot/tools/flsh_patch/disk_lba48.json ]; then
+	git submodule update --init third_party/bluewheel third_party/freeboot
 fi
 
 if [ -n "${RECIPES:-}" ]; then

@@ -35,17 +35,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch the bluewheel submodule
+      - name: Fetch the bluewheel and freeboot submodules
         shell: bash
         env:
           TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel and d3vil-st/ipod-classic-freeboot)"
             exit 1
           fi
           git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel
+            submodule update --init third_party/bluewheel third_party/freeboot
 
       - name: Embed this run's recipes
         uses: actions/download-artifact@v4
