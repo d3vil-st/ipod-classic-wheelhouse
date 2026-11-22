@@ -4,7 +4,10 @@
 // macOS; tabs to switch), and the visitor's download is highlighted.
 (function () {
   const ua = navigator.userAgent;
-  const os = /Windows/.test(ua) ? "windows" : /Mac OS X|Macintosh/.test(ua) ? "macos" : "linux";
+  // ?os=linux|windows|macos previews the page as that system's visitor sees it.
+  const forced = new URLSearchParams(location.search).get("os");
+  const os = ["linux", "windows", "macos"].includes(forced) ? forced
+    : /Windows/.test(ua) ? "windows" : /Mac OS X|Macintosh/.test(ua) ? "macos" : "linux";
 
   // Each platform's screenshots are at img/<platform>/<page>-<scheme>.png.
   const tabs = [...document.querySelectorAll(".platforms [data-platform]")];
