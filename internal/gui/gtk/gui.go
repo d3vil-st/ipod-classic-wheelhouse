@@ -65,8 +65,9 @@ func (w *window) isVideo() bool { return w.be.video != nil && w.be.video() }
 
 // Run starts the GUI and returns the process exit code.
 // WHEELHOUSE_GUI_DEMO=1 runs it against a simulated iPod (demo.go); =auto
-// also clicks through the install, =uninstall opens the uninstall page,
-// =about the About dialog.
+// also clicks through the install, =shots does too without the demo banner,
+// saying when each page is ready to capture (the homepage's screenshots),
+// =uninstall opens the uninstall page, =about the About dialog.
 func Run() int {
 	session := &rootSession{}
 	be, demo := realBackend(session), os.Getenv("WHEELHOUSE_GUI_DEMO")
@@ -92,11 +93,13 @@ func Run() int {
 				return
 			}
 		}
-		w := newWindow(app, be, demo != "")
+		w := newWindow(app, be, demo != "", demo == "shots")
 		w.win.Present()
 		switch demo {
 		case "auto":
 			w.autoplay()
+		case "shots":
+			w.autoplayShots()
 		case "uninstall": // for previews: the uninstall page (removes nothing in demo mode)
 			w.nav.Push(w.uninstallPage())
 		case "about": // for previews: the About dialog
@@ -132,6 +135,7 @@ type window struct {
 	icon    string // app icon name (installIcon)
 	be      backend
 	demo    bool
+	shots   bool // demo for screenshots: no demo banner (WHEELHOUSE_GUI_DEMO=shots)
 	win     *ui.ApplicationWindow
 	nav     *ui.NavigationView
 	toasts  *ui.ToastOverlay
@@ -142,8 +146,8 @@ type window struct {
 	flows int
 }
 
-func newWindow(app *ui.Application, be backend, demo bool) *window {
-	w := &window{be: be, demo: demo, icon: installIcon(),
+func newWindow(app *ui.Application, be backend, demo, shots bool) *window {
+	w := &window{be: be, demo: demo, shots: shots, icon: installIcon(),
 		win: ui.NewApplicationWindow(app)}
 	w.win.SetTitle("WheelHouse")
 	w.win.SetDefaultSize(560, 640) // fits a laptop screen; longer pages scroll
@@ -232,7 +236,7 @@ func (w *window) chromeWith(content, end ui.Widgetter) *ui.ToolbarView {
 		header.PackEnd(end)
 	}
 	view.AddTopBar(header)
-	if w.demo {
+	if w.demo && !w.shots {
 		b := ui.NewBanner("Demo mode — nothing is written to an iPod")
 		b.SetUseMarkup(false)
 		b.SetRevealed(true)

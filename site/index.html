@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- WheelHouse's homepage. scripts/site-build.sh fills in @VERSION@ (the
+     release tag), @REPO@ and the rest, and adds the screenshots and the Flatpak repo. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WheelHouse: custom firmware for the iPod classic</title>
+  <meta name="description" content="Install custom firmware on an iPod classic or iPod with video in one guided app: Bluetooth audio, FLAC, USB audio and more, keeping the iPod's own menus. For Linux, Windows and macOS.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="WheelHouse">
+  <meta property="og:description" content="Custom firmware for the iPod classic, in one guided app.">
+  <meta property="og:image" content="img/linux/welcome-light.png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-platforms="@PLATFORMS@">
+  <header class="top">
+    <a class="brand" href="#"><img src="icon.svg" alt="" width="32" height="32"> WheelHouse</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#ipods">iPods</a>
+      <a href="#download">Download</a>
+      <a href="@REPO@">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <h1>Custom firmware for the iPod classic, in one guided app.</h1>
+        <p class="lede">Connect your iPod, pick the features you want, follow the steps.
+          WheelHouse installs <a href="https://github.com/d3vil-st/ipod-classic-bluewheel">bluewheel</a>:
+          add-ons for the iPod's own firmware, so it keeps its familiar menus and gains new features.</p>
+        <div class="cta">
+          <a class="button primary" id="get" href="#download">Download</a>
+          <span class="version">Version @VERSION@ · Linux, Windows, macOS · free and open source</span>
+        </div>
+      </div>
+      <figure class="hero-shot shot" data-page="welcome">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="img/linux/welcome-dark.png">
+          <img src="img/linux/welcome-light.png" alt="WheelHouse's start page, showing a connected iPod classic" width="610" height="690">
+        </picture>
+      </figure>
+    </section>
+
+    <section id="features">
+      <h2>What it adds</h2>
+      <p class="section-lede">Choose any combination in the app. Apple's firmware stays underneath, and Restore puts it back at any time.</p>
+      <ul class="features">
+        <li><h3>Bluetooth audio</h3><p>To headphones and speakers, with a status-bar icon. Needs the Bluetooth hardware mod in bluewheel's
+          <a href="https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md">wiring guide</a>.</p></li>
+        <li><h3>FLAC playback</h3><p>Lossless files play next to your AAC and MP3s.</p></li>
+        <li><h3>USB audio</h3><p>USB Mode › Audio turns the iPod into a USB sound card for your computer.</p></li>
+        <li><h3>Album Year</h3><p>The release year next to each album in the album list.</p></li>
+        <li><h3>Small touches</h3><p>Clicker settings, a 24-hour clock on the idle screen, and a resampler lock for bit-perfect 44.1 kHz.</p></li>
+        <li><h3>Big disks</h3><p>Disks above 128 GB on the 2007 model, in the firmware and in button Disk Mode.</p></li>
+      </ul>
+      <p class="note">On the iPod with video (5.5G) there are also a star rating and a simpler Now Playing screen.</p>
+    </section>
+
+    <section id="how">
+      <h2>How it works</h2>
+      <div class="platforms" role="tablist" aria-label="Screenshots from">
+        <button role="tab" data-platform="linux" aria-selected="true">Linux</button>
+        <button role="tab" data-platform="windows" aria-selected="false">Windows</button>
+        <button role="tab" data-platform="macos" aria-selected="false">macOS</button>
+      </div>
+      <div class="how">
+        <ol class="steps">
+          <li><button data-step="choose" aria-pressed="true">
+            <h3>Connect and choose</h3>
+            <p>Connect the iPod as it is. WheelHouse reads its model and shows the features it can have.</p>
+          </button></li>
+          <li><button data-step="confirm" aria-pressed="false">
+            <h3>Confirm</h3>
+            <p>When asked, put the iPod in DFU mode: hold <kbd>Menu</kbd> + <kbd>Select</kbd> for about 8 seconds until the screen goes blank.</p>
+          </button></li>
+          <li><button data-step="progress" aria-pressed="false">
+            <h3>Wait</h3>
+            <p>WheelHouse gets Apple's firmware for your model, prepares it with your own iPod (about 5 minutes the first time), patches the bootloader and flashes the custom firmware.</p>
+          </button></li>
+          <li><button data-step="done" aria-pressed="false">
+            <h3>Done</h3>
+            <p>The iPod starts with its new features. To change them later, use <em>Just update the firmware</em>: no bootloader step, and no DFU mode once the firmware is cached.</p>
+          </button></li>
+        </ol>
+        <figure class="shot step-shot" data-page="choose">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="img/linux/choose-dark.png">
+            <img src="img/linux/choose-light.png" alt="WheelHouse, at this step" loading="lazy" width="610" height="690">
+          </picture>
+        </figure>
+      </div>
+
+      <div class="assurances">
+        <div><h3>Nothing written until it's ready</h3><p>Stop before then, or let something fail, and the iPod is exactly as it was.</p></div>
+        <div><h3>Your music stays</h3><p>Only a firmware partition too small for the firmware means reformatting, and WheelHouse asks first.</p></div>
+        <div><h3>Restore any time</h3><p>Puts Apple's firmware back, even on an iPod that no longer starts (from DFU mode).</p></div>
+        <div><h3>No Apple code shipped</h3><p>Apple's firmware comes from Apple and is prepared on your computer; every result is checked against a tested hash.</p></div>
+      </div>
+    </section>
+
+    <section id="ipods">
+      <h2>Supported iPods</h2>
+      <div class="table">
+        <table>
+          <thead><tr><th>iPod</th><th>Firmware</th><th>Install</th><th>Restore</th></tr></thead>
+          <tbody>
+            <tr><td>iPod classic (2007)</td><td>1.1.2</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>iPod classic (late 2009)</td><td>2.0.4</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>iPod with video (5.5G)</td><td>1.3</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>iPod classic (2008, 120 GB) and models on 2.0.5</td><td>—</td><td class="no">No</td><td class="no">No</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="download">
+      <h2>Download</h2>
+      <p class="section-lede">Version @VERSION@. Each download is a single program: nothing else needs to be installed.</p>
+      <div class="downloads">
+        <article data-os="linux">
+          <h3>Linux</h3>
+          <a class="button primary" href="flatpak/wheelhouse.flatpakref">Install the Flatpak</a>
+          <p class="small">Opens in GNOME Software or KDE Discover, which then keeps it up to date.
+            Or from a terminal:</p>
+          <pre><code>flatpak install --user https://@PAGES@/flatpak/wheelhouse.flatpakref</code></pre>
+          <ul class="other">
+            <li><a href="@REPO@/releases/download/@VERSION@/wheelhouse_@VERSION_NUM@_amd64.snap">Snap</a> (<code>sudo snap install --dangerous</code>)</li>
+            <li><a href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-linux-x86_64.tar.gz">.tar.gz</a>: the app and the command line, for GTK 4 + libadwaita systems</li>
+          </ul>
+        </article>
+        <article data-os="windows">
+          <h3>Windows</h3>
+          <a class="button primary" href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-windows-x64.exe">Download for Windows</a>
+          <p class="small">64-bit. It asks for administrator rights to reach the iPod.</p>
+          <ul class="other">
+            <li><a href="@REPO@/releases/download/@VERSION@/wheelhouse-cli-@VERSION@-windows-x64.exe">Command line</a></li>
+          </ul>
+        </article>
+        <article data-os="macos">
+          <h3>macOS</h3>
+          <a class="button primary" href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-macos-arm64.dmg">Download for Mac</a>
+          <p class="small">Apple Silicon. It asks for your administrator password to reach the iPod.</p>
+        </article>
+      </div>
+      <p class="small center"><a href="@REPO@/releases">All releases</a> · <a href="@REPO@/releases/download/@VERSION@/SHA256SUMS">SHA256SUMS</a></p>
+      <p class="warning">Installing custom firmware always carries some risk: back up your music first.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>WheelHouse brings together <a href="https://github.com/d3vil-st/ipod-classic-freeboot">freeboot</a> (the bootloader patch)
+      and <a href="https://github.com/d3vil-st/ipod-classic-bluewheel">bluewheel</a> (the firmware add-ons), building on
+      <a href="https://www.rockbox.org/">Rockbox</a>, <a href="https://freemyipod.org/">freemyipod</a>,
+      <a href="https://github.com/freemyipod/wInd3x">wInd3x</a> and <a href="https://github.com/lgreitis/osos-lab">osos-lab</a>.</p>
+    <p>GPL-3.0-or-later · <a href="@REPO@">Source on GitHub</a> · Not affiliated with Apple. iPod is a trademark of Apple Inc.</p>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>

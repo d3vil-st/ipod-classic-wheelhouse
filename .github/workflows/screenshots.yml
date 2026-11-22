@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# TEMPORARY: the homepage's screenshots. Each platform's app runs its
+# screenshot demo (WHEELHOUSE_GUI_DEMO=shots: a simulated iPod, clicked
+# through the install) and the pages are saved as
+# <platform>/<page>-<light|dark>.png; the "site" job assembles the homepage
+# with them (scripts/site-build.sh) as an artifact to preview.
+#
+#   Linux:   the GTK app on GTK's broadway backend, captured by headless
+#            Chromium (scripts/screenshots-linux.py), light and dark.
+#   Windows: the Win32 app saves its own window (internal/gui/win32/shots.go);
+#            light only (Win32's controls have no dark style).
+#   macOS:   the SwiftUI app saves its own window (Demo.swift), light and dark.
+name: screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [site]
+
+permissions:
+  contents: read
+
+jobs:
+  recipes:
+    uses: ./.github/workflows/recipes.yml
+    secrets: inherit
+
+  linux:
+    name: Linux (GTK, broadway)
+    needs: recipes
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      # GNOME's own fonts and icons, as on a GNOME desktop.
+      - name: Install the toolchain, GTK, fonts and Chromium
+        run: >
+          dnf -y install --setopt=install_weak_deps=False
+          git golang gcc pkgconf-pkg-config gtk4-devel libadwaita-devel libusb1-devel
+          gtk4 dbus-daemon dbus-tools adwaita-sans-fonts adwaita-mono-fonts adwaita-icon-theme
+          python3-pip chromium
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch the bluewheel and freeboot submodules
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel third_party/freeboot
+
+      - name: Embed this run's recipes
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+
+      - name: Build the GTK app
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -buildvcs=false
+        run: go build -tags gtk -o wheelhouse ./cmd/wheelhouse
+
+      - name: Screenshots
+        shell: bash
+        env:
+          CHROME: /usr/bin/chromium-browser
+        run: |
+          pip install --quiet playwright
+          for scheme in light dark; do
+            python3 scripts/screenshots-linux.py --out shots/linux --scheme "$scheme" -- ./wheelhouse
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-linux
+          path: shots/
+          if-no-files-found: error
+
+  windows:
+    name: Windows (Win32)
+    needs: recipes
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the bluewheel and freeboot submodules
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel third_party/freeboot
+
+      - name: Embed this run's recipes
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install MinGW gcc, libusb and pkg-config (MSYS2 UCRT64)
+        run: >
+          C:\msys64\usr\bin\bash.exe -lc
+          "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-pkgconf"
+
+      - name: Build wheelhouse.exe
+        run: ./scripts/windows-build.ps1 -SkipInstall
+
+      - name: Screenshots
+        run: |
+          $out = "$PWD\shots\windows"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:WHEELHOUSE_GUI_DEMO = 'shots'
+          $env:WHEELHOUSE_GUI_SHOTS = $out
+          $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
+          Get-ChildItem $out
+          # The app's own log (internal/gui/win32/diag.go): the shots, or why not.
+          Get-Content "$env:LOCALAPPDATA\WheelHouse\wheelhouse.log" -Tail 40 -ErrorAction SilentlyContinue
+          if (-not (Test-Path "$out\done-light.png")) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-windows
+          path: shots/
+
+  macos:
+    name: macOS (SwiftUI)
+    needs: recipes
+    runs-on: getmac
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the bluewheel and freeboot submodules
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel third_party/freeboot
+
+      - name: Embed this run's recipes
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install libusb and pkg-config
+        run: brew install libusb pkg-config
+
+      - name: Build the core and the app
+        env:
+          GOTOOLCHAIN: local
+        run: scripts/macos-build.sh
+
+      - name: Screenshots
+        shell: bash
+        run: |
+          app=dist/macos/Wheelhouse.app/Contents/MacOS/Wheelhouse
+          for scheme in light dark; do
+            WHEELHOUSE_GUI_DEMO=shots WHEELHOUSE_GUI_SHOTS="$PWD/shots/macos" WHEELHOUSE_GUI_SCHEME=$scheme \
+              "$app" & pid=$!
+            # (no timeout(1) on macOS)
+            ( sleep 90; kill "$pid" 2>/dev/null ) & guard=$!
+            wait "$pid" || true
+            kill "$guard" 2>/dev/null || true
+          done
+          ls -l shots/macos
+          test -f shots/macos/done-dark.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-macos
+          path: shots/
+
+  site:
+    name: The homepage, with the screenshots
+    needs: [linux, windows, macos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags: the release the download links point at
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: screenshots-*
+          path: shots
+          merge-multiple: true
+
+      - name: Assemble the site
+        run: scripts/site-build.sh --shots shots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist/site/
+          include-hidden-files: true

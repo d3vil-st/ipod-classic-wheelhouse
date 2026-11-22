@@ -201,6 +201,31 @@ func (w *window) autoplay() {
 	})
 }
 
+// autoplayShots is autoplay for the homepage's screenshots
+// (WHEELHOUSE_GUI_DEMO=shots): it prints "shot <name>" on stdout when a
+// page is ready to capture (scripts/screenshots-linux.sh captures it), and
+// quits after the last. The Windows and macOS apps capture the same pages
+// under the same names.
+func (w *window) autoplayShots() {
+	at := func(seconds uint, f func()) {
+		ui.TimeoutSecondsAdd(seconds, func() bool { f(); return false })
+	}
+	shot := func(name string) { fmt.Println("shot", name) }
+	at(2, func() { shot("welcome") })
+	at(3, func() { w.nav.Push(w.detectPage()) })
+	at(9, func() { shot("choose") })
+	at(12, func() { w.nav.Push(w.confirmInstallPage("2.0.4", "full", "everything", demoInfo().FireWireGUID)) })
+	at(14, func() { shot("confirm") })
+	at(16, func() {
+		if b := findButton(w.nav.VisiblePage().Child(), "Install"); b != nil {
+			b.Activate()
+		}
+	})
+	at(28, func() { shot("progress") }) // flashing, about 70%
+	at(36, func() { shot("done") })
+	at(38, func() { w.win.Application().Quit() })
+}
+
 // findButton finds a button labelled text in a widget tree.
 func findButton(root *ui.Widget, text string) *ui.Button {
 	if root == nil {
