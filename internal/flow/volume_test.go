@@ -51,16 +51,16 @@ func fakeVolume(t *testing.T, g diskfmt.Geometry, e diskfmt.Extent) *[]string {
 
 func TestCheckVolumeShortAsksAndWarns(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, short)
-	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: defaultFS}
 	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Update", false); err != nil {
 		t.Fatal(err)
 	}
-	if len(ui.asked) != 1 || ui.asked[0].Kind != AskErase || ui.asked[0].Choices[0] != diskfmt.FAT32 ||
+	if len(ui.asked) != 1 || ui.asked[0].Kind != AskErase || ui.asked[0].Choices[0] != defaultFS ||
 		!strings.Contains(ui.asked[0].Text, "ERASES EVERYTHING") ||
 		!strings.Contains(ui.asked[0].Text, "partition table runs past") {
 		t.Fatalf("asked %+v", ui.asked)
 	}
-	if !slices.Equal(*calls, []string{"format fat32"}) {
+	if !slices.Equal(*calls, []string{"format " + string(defaultFS)}) {
 		t.Fatalf("calls %q", *calls)
 	}
 }
@@ -95,7 +95,8 @@ func TestCheckVolumeShortAllowed(t *testing.T) {
 
 func TestCheckVolumeTableOverrun(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, overrun)
-	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	// Fixing the table keeps the volume: its own filesystem is the one choice.
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: overrun.FS}
 	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Update", false); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestCheckVolumeTableOverrun(t *testing.T) {
 func TestCheckVolumeLeavesFits(t *testing.T) {
 	for name, e := range map[string]diskfmt.Extent{"fits": fits, "unknown": {}} {
 		calls := fakeVolume(t, bigDisk, e)
-		ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+		ui := &askUI{stepUI: newStepUI(), ok: true, fs: defaultFS}
 		if err := checkVolume(ui, nil, fakeMSE, Erase{Allowed: true}, "Update", false); err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +129,7 @@ func TestCheckVolumeLeavesFits(t *testing.T) {
 func TestCheckVolumeTooLarge(t *testing.T) {
 	capped := diskfmt.Geometry{Blocks: 33505216, BlockSize: 4096}
 	calls := fakeVolume(t, capped, fits)
-	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: defaultFS}
 	if err := checkVolume(ui, nil, fakeMSE, Erase{}, "Restore", false); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestCheckVolumeTooLarge(t *testing.T) {
 		!strings.Contains(ui.asked[0].Text, "can damage the music partition") {
 		t.Fatalf("asked %+v", ui.asked)
 	}
-	if !slices.Equal(*calls, []string{"format fat32"}) {
+	if !slices.Equal(*calls, []string{"format " + string(defaultFS)}) {
 		t.Fatalf("calls %q", *calls)
 	}
 	calls = fakeVolume(t, capped, fits)
@@ -155,7 +156,7 @@ func TestCheckVolumeTooLarge(t *testing.T) {
 // gets the format question (nothing to lose).
 func TestCheckVolumeAnyway(t *testing.T) {
 	calls := fakeVolume(t, bigDisk, fits)
-	ui := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	ui := &askUI{stepUI: newStepUI(), ok: true, fs: defaultFS}
 	if err := checkVolume(ui, nil, nil, Erase{}, "", true); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestCheckVolumeAnyway(t *testing.T) {
 		!strings.Contains(ui.asked[0].Text, "ERASES EVERYTHING") {
 		t.Fatalf("asked %+v", ui.asked)
 	}
-	if !slices.Equal(*calls, []string{"format fat32"}) || !strings.Contains(ui.out.String(), "matches the disk") {
+	if !slices.Equal(*calls, []string{"format " + string(defaultFS)}) || !strings.Contains(ui.out.String(), "matches the disk") {
 		t.Fatalf("calls %q\n%s", *calls, ui.out)
 	}
 
@@ -179,12 +180,12 @@ func TestCheckVolumeAnyway(t *testing.T) {
 	saved := dataProbe
 	t.Cleanup(func() { dataProbe = saved })
 	dataProbe = func(*device.Device) (diskfmt.Content, error) { return diskfmt.Content{Blank: true}, nil }
-	blank := &askUI{stepUI: newStepUI(), ok: true, fs: diskfmt.FAT32}
+	blank := &askUI{stepUI: newStepUI(), ok: true, fs: defaultFS}
 	if err := checkVolume(blank, nil, nil, Erase{}, "", true); err != nil {
 		t.Fatal(err)
 	}
 	if len(blank.asked) != 1 || blank.asked[0].Kind != AskFormat || strings.Contains(blank.asked[0].Text, "ERASES") ||
-		!slices.Equal(*calls, []string{"format fat32"}) {
+		!slices.Equal(*calls, []string{"format " + string(defaultFS)}) {
 		t.Fatalf("blank: asked %+v, calls %q", blank.asked, *calls)
 	}
 }
