@@ -35,19 +35,23 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Fetch the bluewheel submodule
+      # bluewheel builds the recipes; freeboot is needed too, because
+      # scripts/recipes.sh packs them with `go run ./tools/recipes`, which
+      # imports third_party and so embeds freeboot's Disk Mode patch
+      # definition (not freeboot's own Rockbox submodule).
+      - name: Fetch the bluewheel and freeboot submodules
         shell: bash
         env:
           TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel)"
+            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel and d3vil-st/ipod-classic-freeboot)"
             exit 1
           fi
           # Containers run as another user than the checkout's owner.
           git config --global --add safe.directory '*'
           git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel
+            submodule update --init third_party/bluewheel third_party/freeboot
           # Its tags, for the release check and build.py --version.
           git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
             -C third_party/bluewheel fetch --quiet --tags origin
