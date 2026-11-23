@@ -9,6 +9,10 @@ import (
 	"testing/fstest"
 )
 
+// optIn are the features never in full on the Classic (bluewheel build.py
+// FEATURE_OPT_IN, but for sysinfo, which every install carries: AlwaysOn).
+var optIn = []string{"rating", "simpleiap"}
+
 func TestManifestPresetsAreValid(t *testing.T) {
 	m := Features()
 	for fw, features := range m.Presets[DefaultProfile] {
@@ -16,8 +20,15 @@ func TestManifestPresetsAreValid(t *testing.T) {
 			t.Errorf("full on %s: %v", fw, err)
 		}
 		// full is everything the firmware has, but for the alternatives
-		// a group or an exclusion rules out.
-		if len(features) < len(m.Choosable(fw))-2 {
+		// a group or an exclusion rules out, and the opt-in features
+		// (bluewheel build.py FEATURE_OPT_IN) outside 1.3.
+		choosable := len(m.Choosable(fw))
+		for _, f := range m.Choosable(fw) {
+			if fw != "1.3" && slices.Contains(optIn, f.Name) {
+				choosable--
+			}
+		}
+		if len(features) < choosable-2 {
 			t.Errorf("full on %s has only %v", fw, features)
 		}
 	}
@@ -32,6 +43,13 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac+demo"},
 		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+sysinfo+usbdac"},
 		{"1.1.2", "usbdac", "sysinfo+usbdac"}, // Settings > USB Mode, bluewheel v0.5.0
+		// 2.0.5 since bluewheel v0.6.0: 2.0.4's features.
+		{"2.0.5", "full", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
+		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac+demo"},
+		// Simple iAP (bluewheel v0.6.0): opt-in, never in full.
+		{"2.0.4", "simpleiap", "simpleiap+sysinfo"},
+		{"2.0.5", "full+simpleiap", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
+		{"1.1.2", "bt+simpleiap", "bt+simpleiap+sysinfo"},
 		{"1.1.2", "clock24", "clock24+sysinfo"}, // on 1.1.2 too since bluewheel v0.4.0
 		{"2.0.4", "flac+bt+clicker", "bt+clicker+flac+sysinfo"},
 		{"2.0.4", "clicker+clicker+sysinfo", "clicker+sysinfo"},
@@ -65,6 +83,8 @@ func TestResolve(t *testing.T) {
 		{"1.3", "ble", "not available"},
 		{"1.3", "clock24", "not available"},
 		{"1.3", "usbdac", "not available"},
+		{"1.3", "simpleiap", "not available"},
+		{"2.0.5", "lba48", "not available"},
 		{"1.3", "clicker+demo", "needs one of"},
 	} {
 		if _, err := m.Resolve(c.fw, c.spec); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -105,6 +125,8 @@ func TestProfileBits(t *testing.T) {
 		{0x19d, "albumyear+bt+clicker+flac+lba48+sysinfo"},
 		// The Classics' full since bluewheel v0.5.0: usbdac is bit 15.
 		{0x813e, "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
+		// Simple iAP since bluewheel v0.6.0: bit 16.
+		{0x10100, "simpleiap+sysinfo"},
 		{0x1d01, "bt+sysinfo+debug+btlog+demo"},
 		{0x700, "sysinfo+high+debug"},
 		{0, "core"},
@@ -116,8 +138,8 @@ func TestProfileBits(t *testing.T) {
 			t.Errorf("DecodeProfile(%#x) = %q; want %q", c.mask, got, c.want)
 		}
 	}
-	for _, fw := range []string{"2.0.4", "1.1.2", "1.3"} {
-		for _, spec := range []string{"", "core", "clicker", "bt+demo", "flac+albumyear"} {
+	for _, fw := range []string{"2.0.4", "2.0.5", "1.1.2", "1.3"} {
+		for _, spec := range []string{"", "core", "clicker", "bt+demo", "flac+albumyear", "simpleiap"} {
 			name, err := m.Resolve(fw, spec)
 			if err != nil {
 				continue // not on this firmware
