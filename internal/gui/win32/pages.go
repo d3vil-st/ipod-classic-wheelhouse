@@ -503,7 +503,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 		}
 		demo = slices.Contains(variants, "demo")
 	} else {
-		for _, f := range m.Presets[bundle.DefaultProfile][fw] {
+		for _, f := range m.Preset(m.DefaultFor(fw), fw) {
 			chosen[f] = true
 		}
 	}

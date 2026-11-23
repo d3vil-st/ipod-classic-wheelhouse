@@ -23,9 +23,13 @@ Choose any combination in the app:
   **resampler lock** for bit-perfect 44.1 kHz output
 - **Disks above 128 GB** on the 2007 model, in the firmware and in button
   Disk Mode
-- **Simple iAP** (off unless you choose it): the iPod answers library and
-  Now Playing requests from any accessory or USB host, not only ones that
+- **Simple iAP**: the iPod answers library and Now Playing requests from
+  any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
+
+Unless you choose otherwise, the iPod classic gets the **default** set:
+Bluetooth audio, Clicker, the 24-hour clock and Simple iAP (and big disks on
+the 2007 model). **full** is everything.
 
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.
@@ -123,7 +127,7 @@ Every app also works as a command-line tool. The common commands:
 
 | Command | What it does |
 |---|---|
-| `wheelhouse install` | Install custom firmware (`--profile flac+bt+clicker` picks features; the default is everything) |
+| `wheelhouse install` | Install custom firmware (`--profile flac+bt+clicker` picks features, `--profile full` everything; the default is the default set) |
 | `wheelhouse update` | Replace the custom firmware only |
 | `wheelhouse restore` | Put Apple's firmware back (`--dfu` forces the DFU route) |
 | `wheelhouse partition` | Check the music partition against the disk, fix it, or erase and format it (asks first) |

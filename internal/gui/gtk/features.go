@@ -19,7 +19,8 @@ import (
 // (bluewheel's manifest): one choice per group (Bluetooth: off, audio, or
 // audio with the phone companion), a switch for each other feature, and
 // the demo module where Bluetooth is on. Every valid combination is an
-// embedded recipe; it starts on everything (the "full" preset).
+// embedded recipe; it starts on the default (Manifest.DefaultFor: the
+// "default" preset on the Classic, "full" on 1.3).
 //
 // info is the iPod read in disk mode (nil in DFU): then an update, which
 // keeps the iPod's bootloader patch and skips DFU, is offered too, and
@@ -80,7 +81,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 		}
 		demo = slices.Contains(variants, "demo")
 	} else {
-		for _, f := range m.Presets[bundle.DefaultProfile][fw] {
+		for _, f := range m.Preset(m.DefaultFor(fw), fw) {
 			chosen[f] = true
 		}
 	}

@@ -73,7 +73,7 @@ Commands:
   help       Show this message.
 
 install options:
-  --profile <name> what to install (default: full; see 'wheelhouse profiles')
+  --profile <name> what to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')
   --recipe <dir>   development override: a bluewheel --emit-recipe dir
                    instead of the embedded recipe
   --fw <version>   iPod firmware (default: read off the iPod if it is
@@ -124,7 +124,7 @@ restore on an iPod with video 5.5G (Linux, as root):
   --dry-run        check everything and show what would be written
 
 update options:
-  --profile <name> features to install (default: full; see 'wheelhouse profiles')
+  --profile <name> features to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')
   --fw <version>   iPod firmware (default: detected)
   --freebooted     the iPod has the patched bootloader, though wheelhouse didn't
                    install it on this computer (bluewheel, another computer).
@@ -134,7 +134,7 @@ update options:
   --yes            don't ask for confirmation (required without a TTY)
 
 flash-osos options:
-  --profile <name> embedded recipe to flash (default: full)
+  --profile <name> embedded recipe to flash (default: the default preset)
   --recipe <dir>   development override: a bluewheel --emit-recipe dir
   --fw <version>   iPod firmware (default: detected)
   --yes            don't ask for confirmation (required without a TTY)
@@ -195,7 +195,7 @@ func main() {
 	case "install":
 		fs := flag.NewFlagSet("install", flag.ExitOnError)
 		recipe := fs.String("recipe", "", "development override: bluewheel --emit-recipe dir")
-		profile := fs.String("profile", "", "what to install (default: full; see 'wheelhouse profiles')")
+		profile := fs.String("profile", "", "what to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')")
 		fw := fs.String("fw", "", "iPod firmware version (default: detected, else $WHEELHOUSE_FW or 2.0.4)")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
@@ -274,7 +274,7 @@ func main() {
 	case "update":
 		fs := flag.NewFlagSet("update", flag.ExitOnError)
 		recipe := fs.String("recipe", "", "development override: bluewheel --emit-recipe dir")
-		profile := fs.String("profile", "", "features to install (default: full; see 'wheelhouse profiles')")
+		profile := fs.String("profile", "", "features to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')")
 		fw := fs.String("fw", "", "iPod firmware version (default: detected)")
 		freebooted := fs.Bool("freebooted", false, "the iPod has the patched bootloader from elsewhere")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
@@ -297,7 +297,7 @@ func main() {
 	case "flash-osos":
 		fs := flag.NewFlagSet("flash-osos", flag.ExitOnError)
 		recipe := fs.String("recipe", "", "development override: bluewheel --emit-recipe dir")
-		profile := fs.String("profile", "", "what to install (default: full; see 'wheelhouse profiles')")
+		profile := fs.String("profile", "", "what to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')")
 		fw := fs.String("fw", "", "iPod firmware version (default: detected)")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")

@@ -317,7 +317,7 @@ func ProfilesJSON(fw string) []ProfileJSON {
 	out := []ProfileJSON{}
 	for _, p := range bundle.EmbeddedProfiles(fw) {
 		out = append(out, ProfileJSON{p.Firmware, p.Profile, p.Description,
-			p.Profile == bundle.DefaultProfile})
+			p.Profile == bundle.DefaultProfileFor(p.Firmware)})
 	}
 	return out
 }

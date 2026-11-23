@@ -11,11 +11,27 @@ import (
 
 // optIn are the features never in full on the Classic (bluewheel build.py
 // FEATURE_OPT_IN, but for sysinfo, which every install carries: AlwaysOn).
-var optIn = []string{"rating", "simpleiap"}
+// (simpleiap is in full since bluewheel v0.7.0.)
+var optIn = []string{"rating"}
 
 func TestManifestPresetsAreValid(t *testing.T) {
 	m := Features()
 	for fw, features := range m.Presets[DefaultProfile] {
+		if err := m.Check(fw, features, nil); err != nil {
+			t.Errorf("default on %s: %v", fw, err)
+		}
+	}
+	// default is the Classic's (bluewheel v0.7.0); 1.3's default is full.
+	for _, fw := range []string{"2.0.4", "2.0.5", "1.1.2", "1.3"} {
+		want := DefaultProfile
+		if fw == "1.3" {
+			want = FullProfile
+		}
+		if got := m.DefaultFor(fw); got != want {
+			t.Errorf("DefaultFor(%s) = %q, want %q", fw, got, want)
+		}
+	}
+	for fw, features := range m.Presets[FullProfile] {
 		if err := m.Check(fw, features, nil); err != nil {
 			t.Errorf("full on %s: %v", fw, err)
 		}
@@ -38,15 +54,21 @@ func TestResolve(t *testing.T) {
 	m := Features()
 	for _, c := range []struct{ fw, spec, want string }{
 		// Every install carries sysinfo (AlwaysOn).
-		{"2.0.4", "", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
-		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
-		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac+demo"},
-		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+sysinfo+usbdac"},
+		// Nothing named: the default preset (bluewheel v0.7.0).
+		{"2.0.4", "", "bt+clicker+clock24+simpleiap+sysinfo"},
+		{"2.0.4", "default", "bt+clicker+clock24+simpleiap+sysinfo"},
+		{"2.0.5", "", "bt+clicker+clock24+simpleiap+sysinfo"},
+		{"1.1.2", "", "bt+clicker+clock24+lba48+simpleiap+sysinfo"},
+		{"2.0.4", "default+demo", "bt+clicker+clock24+simpleiap+sysinfo+demo"},
+		{"1.3", "", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
+		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
+		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac+demo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+simpleiap+sysinfo+usbdac"},
 		{"1.1.2", "usbdac", "sysinfo+usbdac"}, // Settings > USB Mode, bluewheel v0.5.0
 		// 2.0.5 since bluewheel v0.6.0: 2.0.4's features.
-		{"2.0.5", "full", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
-		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac+demo"},
-		// Simple iAP (bluewheel v0.6.0): opt-in, never in full.
+		{"2.0.5", "full", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
+		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac+demo"},
+		// Simple iAP (bluewheel v0.6.0; in full and default since v0.7.0).
 		{"2.0.4", "simpleiap", "simpleiap+sysinfo"},
 		{"2.0.5", "full+simpleiap", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
 		{"1.1.2", "bt+simpleiap", "bt+simpleiap+sysinfo"},
@@ -84,6 +106,7 @@ func TestResolve(t *testing.T) {
 		{"1.3", "clock24", "not available"},
 		{"1.3", "usbdac", "not available"},
 		{"1.3", "simpleiap", "not available"},
+		{"1.3", "default", `no "default" preset`},
 		{"2.0.5", "lba48", "not available"},
 		{"1.3", "clicker+demo", "needs one of"},
 	} {
@@ -126,6 +149,7 @@ func TestProfileBits(t *testing.T) {
 		// The Classics' full since bluewheel v0.5.0: usbdac is bit 15.
 		{0x813e, "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
 		// Simple iAP since bluewheel v0.6.0: bit 16.
+		{0x1813e, "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
 		{0x10100, "simpleiap+sysinfo"},
 		{0x1d01, "bt+sysinfo+debug+btlog+demo"},
 		{0x700, "sysinfo+high+debug"},

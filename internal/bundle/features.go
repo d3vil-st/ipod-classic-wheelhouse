@@ -293,14 +293,28 @@ func Name(features, variants []string) string {
 	return name
 }
 
+// DefaultFor is the preset an install on fw applies when nothing is named:
+// DefaultProfile where the manifest has it for fw, else FullProfile.
+func (m *Manifest) DefaultFor(fw string) string {
+	if _, ok := m.Presets[DefaultProfile][fw]; ok {
+		return DefaultProfile
+	}
+	return FullProfile
+}
+
+// Preset lists the features of the named preset on fw (nil if none).
+func (m *Manifest) Preset(name, fw string) []string {
+	return m.Presets[name][fw]
+}
+
 // Resolve turns what a user names into the recipe for fw: features in any
 // order joined by "+", "core" for none, a preset ("full": everything this
-// firmware has), and variants ("+demo"); AlwaysOn's features are added. A
+// firmware has; "default": DefaultProfile; "" is DefaultFor), and variants ("+demo"); AlwaysOn's features are added. A
 // name that is not made of features (a recipe dir name, as in development)
 // is returned as is.
 func (m *Manifest) Resolve(fw, spec string) (string, error) {
 	if spec == "" {
-		spec = DefaultProfile
+		spec = m.DefaultFor(fw)
 	}
 	var features, variants []string
 	for _, tok := range strings.Split(spec, "+") {

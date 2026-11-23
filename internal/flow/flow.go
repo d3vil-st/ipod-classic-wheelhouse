@@ -57,7 +57,7 @@ const dfuReentryWait = 5 * time.Minute
 type Options struct {
 	RecipeDir string // development override: a bluewheel --emit-recipe dir
 	Firmware  string // optional explicit firmware; empty = device.IdentifyOF
-	Profile   string // embedded recipe profile; empty = bundle.DefaultProfile
+	Profile   string // embedded recipe profile; empty = bundle.DefaultProfileFor
 
 	// IPodGUID is the FireWire GUID of the iPod a front end has already
 	// read (its start page: SysInfoExtended) and chosen Firmware for: the
@@ -86,7 +86,7 @@ func errVideoOnly(cmd string) error {
 type FlashOSOSOptions struct {
 	RecipeDir string // development override: a bluewheel --emit-recipe dir
 	Firmware  string // empty = default supported firmware
-	Profile   string // embedded recipe profile; empty = bundle.DefaultProfile
+	Profile   string // embedded recipe profile; empty = bundle.DefaultProfileFor
 	Erase     Erase  // as in Options
 }
 
@@ -96,7 +96,7 @@ type recipeSource struct{ dir, fw, profile string }
 
 func newRecipeSource(dir, fw, profile string) recipeSource {
 	if profile == "" {
-		profile = bundle.DefaultProfile
+		profile = bundle.DefaultProfileFor(fw)
 	}
 	return recipeSource{dir: dir, fw: fw, profile: profile}
 }
@@ -454,7 +454,7 @@ func install(ui UI, opts Options, inDFU *bool) error {
 type UpdateOptions struct {
 	RecipeDir string // development override: a bluewheel --emit-recipe dir
 	Firmware  string // empty = detected
-	Profile   string // features (bundle.Manifest.Resolve); empty = bundle.DefaultProfile
+	Profile   string // features (bundle.Manifest.Resolve); empty = bundle.DefaultProfileFor
 	// Freebooted: the user says the iPod has the patched bootloader,
 	// though wheelhouse didn't install it here (KnownBootloader).
 	Freebooted bool
@@ -1328,7 +1328,7 @@ func printFeatures(out io.Writer, fw, indent string) {
 		}
 	}
 	sort.Strings(rules)
-	full := m.Presets[bundle.DefaultProfile][fw]
+	def := m.DefaultFor(fw)
 	switch {
 	case fw == device.VideoFirmware:
 		fmt.Fprintf(out, "%sThe iPod with video 5.5G, command line only: `sudo wheelhouse install --fw %s "+
@@ -1337,8 +1337,11 @@ func printFeatures(out io.Writer, fw, indent string) {
 		fmt.Fprintf(out, "%sCombine with \"+\" (%s), e.g. `wheelhouse install --profile bt+flac+clicker`.\n",
 			indent, strings.Join(rules, "; "))
 	}
-	fmt.Fprintf(out, "%s%s (the default) = %s; core = none of them.\n", indent, bundle.DefaultProfile,
-		strings.Join(full, "+"))
+	fmt.Fprintf(out, "%s%s (the default) = %s; ", indent, def, strings.Join(m.Preset(def, fw), "+"))
+	if def != bundle.FullProfile {
+		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(m.Preset(bundle.FullProfile, fw), "+"))
+	}
+	fmt.Fprintf(out, "core = none of them.\n")
 	for _, f := range m.For(fw) {
 		if slices.Contains(bundle.AlwaysOn, f.Name) {
 			fmt.Fprintf(out, "%sEvery install also carries %s: %s\n", indent, f.Name, f.Description)

@@ -33,9 +33,20 @@ func recipeFS() fs.FS {
 	return fsys
 }
 
-// DefaultProfile is what an install applies when nothing is named: the
-// "full" preset, every feature the firmware has.
-const DefaultProfile = "full"
+// DefaultProfile is what an install applies when nothing is named, where
+// the firmware has it: bluewheel's "default" preset (the Classic's, since
+// bluewheel v0.7.0: Bluetooth, Clicker, the 24-hour clock, Simple iAP, and
+// lba48 on 1.1.2). Elsewhere (1.3) it is FullProfile (DefaultProfileFor).
+const DefaultProfile = "default"
+
+// FullProfile is the "full" preset: every feature the firmware has.
+const FullProfile = "full"
+
+// DefaultProfileFor is the profile an install on fw applies when nothing
+// is named (Manifest.DefaultFor).
+func DefaultProfileFor(fw string) string {
+	return Features().DefaultFor(fw)
+}
 
 // ErrNoEmbeddedRecipe means this binary was built without a recipe for the
 // requested firmware and profile.
@@ -92,7 +103,15 @@ func EmbeddedProfiles(fw string) []ProfileInfo {
 	sort.Strings(fws)
 	var out []ProfileInfo
 	for _, f := range fws {
-		names := []string{DefaultProfile, DefaultProfile + "+demo", "core"}
+		var names []string
+		for _, n := range []string{DefaultProfileFor(f), FullProfile, "core"} {
+			if !slices.Contains(names, n) { // 1.3: the default is full
+				names = append(names, n)
+				if n != "core" {
+					names = append(names, n+"+demo")
+				}
+			}
+		}
 		for _, feat := range m.For(f) {
 			names = append(names, feat.Name)
 		}
