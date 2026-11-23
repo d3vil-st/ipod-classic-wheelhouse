@@ -82,3 +82,5 @@ modules:
           - .flatpak-builder
           - build-flatpak
           - dist
+          # bluewheel's build tree and object cache: GBs after a recipe build
+          - third_party/bluewheel/.work
