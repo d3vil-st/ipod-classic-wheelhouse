@@ -15,8 +15,13 @@
 #       build.py's flags). RECIPE_JOBS=<n> builds n at a time (default: nproc).
 #       The default set is rebuilt only when bluewheel's build version
 #       (build.py --version) differs from the staged recipes';
-#       FORCE_RECIPES=1 rebuilds anyway. RECIPES_WITHOUT_FIRMWARE=1 builds
-#       them as CI does, pinned by bluewheel's committed goldens.
+#       FORCE_RECIPES=1 rebuilds anyway. A release bluewheel builds them
+#       without the firmware, as CI does, pinned by its committed goldens
+#       (its release checked every set builds so): half the time and a
+#       sixth of the memory of building every bundle. RECIPES_WITH_FIRMWARE=1
+#       builds the bundles and computes the goldens here, as a development
+#       bluewheel (RECIPES_ALLOW_DEV_BLUEWHEEL=1) always does; it needs the
+#       inputs. RECIPES_WITHOUT_FIRMWARE=1 forces the CI mode.
 #       The bluewheel checkout must be exactly at a release tag (below).
 #       Build the recipes with bluewheel from your own Apple inputs, then
 #       import them. BLUEWHEEL=<checkout> (default third_party/bluewheel),
@@ -193,14 +198,27 @@ PY
 	fi
 	local jobs=${RECIPE_JOBS:-$(nproc)}
 	echo "building ${#targets[@]} recipes with $bw ($jobs at a time)"
-	# RECIPES_WITHOUT_FIRMWARE=1 (CI): the goldens come from bluewheel's
-	# committed firmware/goldens.json, for exactly the same build, or stay
-	# empty and the import refuses the recipe.
-	local mode="--emit-recipe --recipe-only"
-	if [ -n "${RECIPES_WITHOUT_FIRMWARE:-}" ]; then
-		mode=--without-firmware
+	# Without the firmware (a release bluewheel, by default; CI): the goldens
+	# come from bluewheel's committed firmware/goldens.json, for exactly the
+	# same build, or stay empty and the import refuses the recipe. A
+	# development bluewheel has no goldens for its version: with the firmware.
+	local mode=--without-firmware
+	if [ -z "${RECIPES_WITHOUT_FIRMWARE:-}" ] &&
+		{ [ -n "${RECIPES_WITH_FIRMWARE:-}" ] || allow_dev; }; then
+		mode="--emit-recipe --recipe-only"
+	fi
+	if [ "$mode" = --without-firmware ]; then
 		inputs=()
 	fi
+	echo "mode: $mode"
+	# Each set's scratch tree (about 1 MB) in RAM and deleted once built
+	# (bluewheel v0.7.2's toolkit/cache.py): a full build would otherwise
+	# write GBs of it to the disk. One directory per bluewheel checkout.
+	if [ -z "${BLUEWHEEL_WORK:-}" ] && [ -d "${XDG_RUNTIME_DIR:-}" ]; then
+		BLUEWHEEL_WORK="$XDG_RUNTIME_DIR/bluewheel-work/$(cd "$bw" && pwd -P | sha256sum | cut -c1-12)"
+		export BLUEWHEEL_WORK
+	fi
+	export BLUEWHEEL_CLEAN_WORK=${BLUEWHEEL_CLEAN_WORK:-1}
 	export BW=$bw WORK=$work MODE=$mode
 	export INPUTS="${inputs[*]}"
 	printf '%s\n' "${targets[@]}" | xargs -P "$jobs" -I{} bash -c '
