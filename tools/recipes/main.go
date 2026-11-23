@@ -160,7 +160,7 @@ func importAll(out string, srcs []string, allowDev bool) error {
 		if err := install(out, j.dir, id, j.lr.Files); err != nil {
 			return err
 		}
-		fmt.Printf("imported %s (%s %.16s…) from %s\n", id, outputName(j.lr), j.lr.OutputSHA256(), j.dir)
+		fmt.Printf("imported %s (%s %.16s…) from %s\n", id, outputName(j.lr), j.lr.OutputHash(), j.dir)
 	}
 	return nil
 }
@@ -288,7 +288,7 @@ func list(out string) error {
 			if err != nil {
 				status = err.Error()
 			} else {
-				status = fmt.Sprintf("ok, %s %.16s…, %s", outputName(lr), lr.OutputSHA256(), lr.Generator)
+				status = fmt.Sprintf("ok, %s %.16s…, %s", outputName(lr), lr.OutputHash(), lr.Generator)
 			}
 			lines = append(lines, fmt.Sprintf("%s/%s: %s", f.Name(), p.Name(), status))
 		}
@@ -303,7 +303,7 @@ func list(out string) error {
 	return nil
 }
 
-// outputName says what OutputSHA256 names: the Classic's bundle, the iPod
+// outputName says what OutputHash names: the Classic's bundle, the iPod
 // with video's osos image.
 func outputName(lr *bundle.LoadedRecipe) string {
 	if lr.IsPP() {

@@ -43,3 +43,21 @@ func TestStampBundle(t *testing.T) {
 		t.Fatalf("StampHash = %q, %d, %v", d, n, err)
 	}
 }
+
+// TestBundleGoldenBySchema: the embedding gate and the listing hash take the
+// bundle's golden of the recipe's schema (v2: bundle_sha512_256; v1:
+// firmware_mse_sha256), so a v2 recipe isn't refused for lacking v1's.
+func TestBundleGoldenBySchema(t *testing.T) {
+	base := LoadedRecipe{InputsOsosSHA256: "a", InputsMSESHA256: "b", PatchedOsosSHA256: "c"}
+	v2 := base
+	v2.BundleHashV2, v2.BundleSHA512256 = true, "d2"
+	v1 := base
+	v1.FirmwareMseSHA256 = "d1"
+	if !v2.FullyPinned() || v2.OutputHash() != "d2" || !v1.FullyPinned() || v1.OutputHash() != "d1" {
+		t.Fatalf("v2 %v %q, v1 %v %q", v2.FullyPinned(), v2.OutputHash(), v1.FullyPinned(), v1.OutputHash())
+	}
+	v2.BundleSHA512256, v2.FirmwareMseSHA256 = "", "d1" // v1's field doesn't pin a v2 recipe
+	if v2.FullyPinned() {
+		t.Fatal("a v2 recipe without bundle_sha512_256 counted as pinned")
+	}
+}

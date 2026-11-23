@@ -198,11 +198,20 @@ type LoadedRecipe struct {
 // IsPP reports whether lr is an iPod with video (pp502x) recipe.
 func (lr *LoadedRecipe) IsPP() bool { return lr != nil && lr.PP != nil }
 
-// OutputSHA256 is the hash naming what the recipe builds, for listings: the
-// Classic's bundle, the iPod with video's osos image.
-func (lr *LoadedRecipe) OutputSHA256() string {
+// OutputHash is the hash naming what the recipe builds, for listings: the
+// Classic's bundle (schema v2: its SHA-512/256 before the stamp; v1: the
+// stamped bundle's SHA-256), the iPod with video's osos image (SHA-256).
+func (lr *LoadedRecipe) OutputHash() string {
 	if lr.IsPP() {
 		return lr.PatchedOsosSHA256
+	}
+	return lr.bundleGolden()
+}
+
+// bundleGolden is the Classic bundle's golden in the recipe's schema.
+func (lr *LoadedRecipe) bundleGolden() string {
+	if lr.BundleHashV2 {
+		return lr.BundleSHA512256
 	}
 	return lr.FirmwareMseSHA256
 }
@@ -226,7 +235,7 @@ func (lr *LoadedRecipe) FullyPinned() bool {
 			lr.PatchedOsosSHA256 != "" && lr.PatchedRsrcSHA256 != ""
 	}
 	return lr.InputsOsosSHA256 != "" && lr.InputsMSESHA256 != "" &&
-		lr.PatchedOsosSHA256 != "" && lr.FirmwareMseSHA256 != ""
+		lr.PatchedOsosSHA256 != "" && lr.bundleGolden() != ""
 }
 
 // LoadRecipeDir reads a recipe.json plus its referenced blobs from dir and
