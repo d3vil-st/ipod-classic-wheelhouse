@@ -17,6 +17,13 @@ import (
 // project's old name: it is the wire format bluewheel --emit-recipe writes.
 const RecipeSchemaV1 = "freewheel-osos-recipe-v1"
 
+// RecipeSchemaV2 (bluewheel v0.7.2) is v1 with the bundle's golden as
+// bundle_sha512_256: the bundle's SHA-512/256 before its stamp, whose first
+// 16 hex digits are the stamp (StampBundle). One pass over the ~95 MB
+// bundle, where v1 hashed it twice with SHA-256 (StampHash, then
+// firmware_mse_sha256 over the stamped bundle).
+const RecipeSchemaV2 = "freewheel-osos-recipe-v2"
+
 // recipeFile is the JSON shape emitted by bluewheel's build.py --emit-recipe.
 // It intentionally mirrors the Recipe applier's inputs — every field is
 // either structural (offsets, sizes) or our-own bytes (payload / high
@@ -63,6 +70,7 @@ type recipeFile struct {
 	Goldens struct {
 		PatchedOsosSHA256 string `json:"patched_osos_sha256"`
 		FirmwareMseSHA256 string `json:"firmware_mse_sha256"`
+		BundleSHA512256   string `json:"bundle_sha512_256"`
 		BundleStamp       string `json:"bundle_stamp"`
 	} `json:"goldens"`
 }
@@ -163,7 +171,11 @@ type LoadedRecipe struct {
 	InputsOsosSHA256  string
 	InputsMSESHA256   string
 	PatchedOsosSHA256 string
-	FirmwareMseSHA256 string
+	FirmwareMseSHA256 string // schema v1: the stamped bundle's SHA-256
+	// BundleSHA512256 (schema v2, BundleHashV2): the bundle's SHA-512/256
+	// before its stamp, which is its first 16 hex digits (StampBundle).
+	BundleSHA512256 string
+	BundleHashV2    bool
 	// BundleStamp is the hash stamped into the bundle (CFW Info's Hash, on
 	// a --debug build): a check of the bundle built. "" for builds that
 	// stamp nothing, older recipes.
@@ -251,9 +263,9 @@ func LoadRecipeFS(fsys fs.FS, dir string) (*LoadedRecipe, error) {
 	if rf.Schema == PPRecipeSchemaV1 || rf.Schema == PPRecipeSchemaV2 {
 		return loadPPRecipe(raw, read, func() []string { return files })
 	}
-	if rf.Schema != RecipeSchemaV1 {
-		return nil, fmt.Errorf("recipe: schema %q not supported (want %q, %q or %q)",
-			rf.Schema, RecipeSchemaV1, PPRecipeSchemaV1, PPRecipeSchemaV2)
+	if rf.Schema != RecipeSchemaV1 && rf.Schema != RecipeSchemaV2 {
+		return nil, fmt.Errorf("recipe: schema %q not supported (want %q, %q, %q or %q)",
+			rf.Schema, RecipeSchemaV2, RecipeSchemaV1, PPRecipeSchemaV1, PPRecipeSchemaV2)
 	}
 
 	payload, err := read(rf.Payload.Blob)
@@ -417,6 +429,8 @@ func LoadRecipeFS(fsys fs.FS, dir string) (*LoadedRecipe, error) {
 		InputsMSESHA256:   rf.Inputs.MSESHA256,
 		PatchedOsosSHA256: rf.Goldens.PatchedOsosSHA256,
 		FirmwareMseSHA256: rf.Goldens.FirmwareMseSHA256,
+		BundleSHA512256:   rf.Goldens.BundleSHA512256,
+		BundleHashV2:      rf.Schema == RecipeSchemaV2,
 		BundleStamp:       rf.Goldens.BundleStamp,
 		Files:             files,
 	}, nil

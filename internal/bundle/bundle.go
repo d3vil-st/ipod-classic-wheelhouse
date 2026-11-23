@@ -11,6 +11,7 @@ package bundle
 
 import (
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -35,8 +36,10 @@ func BuildFromRecipeDir(recipeDir string, stockOsos, stockMSE []byte) ([]byte, e
 //     (unless the recipe pins them empty — e.g. for a development build).
 //   - PatchOSOS enforces the dead-zone-zero assert and each hook's
 //     stock-before snippet.
-//   - the final MSE sha256 must match recipe.goldens.firmware_mse_sha256
-//     (again, if pinned); mismatch fails closed.
+//   - the bundle must match its golden (again, if pinned): schema v2's
+//     bundle_sha512_256, the SHA-512/256 before its stamp; v1's
+//     firmware_mse_sha256, the stamped bundle's SHA-256. A mismatch fails
+//     closed.
 func BuildBundle(lr *LoadedRecipe, stockOsos, stockMSE []byte) ([]byte, error) {
 	return BuildBundleDonor(lr, stockOsos, stockMSE, nil)
 }
@@ -103,6 +106,26 @@ func BuildBundleDonor(lr *LoadedRecipe, stockOsos, stockMSE []byte, donor DonorB
 		}
 	}
 
+	if lr.BundleHashV2 {
+		// Schema v2: one SHA-512/256 pass names the bundle (its stamp) and
+		// checks it against the golden; the stamped bundle follows from it.
+		var full string
+		if lr.MSE.StampHash {
+			_, _, h, err := StampBundle(mse)
+			if err != nil {
+				return nil, fmt.Errorf("StampBundle: %w", err)
+			}
+			full = h
+		} else {
+			sum := sha512.Sum512_256(mse)
+			full = hex.EncodeToString(sum[:])
+		}
+		if want := lr.BundleSHA512256; want != "" && full != want {
+			return nil, fmt.Errorf("bundle MSE sha512/256 = %s (before its stamp); recipe pins %s",
+				full, want)
+		}
+		return mse, nil
+	}
 	if lr.MSE.StampHash {
 		if _, _, err := StampHash(mse); err != nil {
 			return nil, fmt.Errorf("StampHash: %w", err)
