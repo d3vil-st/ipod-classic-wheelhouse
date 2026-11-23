@@ -210,7 +210,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	case err != nil:
 		info = device.DeviceInfo{}
 		ui.Info("Going by recovery mode: " + model.Model + ".")
-	case info.UpdaterFamilyID > 0 && info.UpdaterFamilyID != model.UpdaterFamilyID:
+	case info.UpdaterFamilyID > 0 && !model.HasFamily(info.UpdaterFamilyID):
 		return fmt.Errorf("restore: in disk mode the iPod reports UpdaterFamilyID %d, but its "+
 			"recovery mode (05ac:%04x) says %d (%s); nothing was written", info.UpdaterFamilyID,
 			pid, model.UpdaterFamilyID, model.Model)

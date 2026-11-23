@@ -108,7 +108,7 @@ restore options:
                    flashed as from disk mode and the iPod rewrites its boot
                    flash on the next start. Nothing is formatted, unless
                    the firmware doesn't fit the firmware partition (below).
-                   iPod classic 2007 (1.1.2) and late 2009 (2.0.4) only;
+                   iPod classic 2007 (1.1.2) and late 2009 (2.0.4, 2.0.5) only;
                    On Windows, DFU and the recovery mode go through
                    Apple's driver (installed with iTunes), else WinUSB.
   --yes            don't ask for confirmation (required without a TTY)

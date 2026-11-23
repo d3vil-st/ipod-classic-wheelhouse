@@ -87,6 +87,8 @@ recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden
 	$(need_bluewheel)
 	WHEELHOUSE_TEST_STOCK_OSOS_204=$(BW_INPUTS)/2.0.4/osos.bin \
 	WHEELHOUSE_TEST_STOCK_MSE_204=$(BW_INPUTS)/2.0.4/Firmware-35.9.0.4 \
+	WHEELHOUSE_TEST_STOCK_OSOS_205=$(BW_INPUTS)/2.0.5/osos.bin \
+	WHEELHOUSE_TEST_STOCK_MSE_205=$(BW_INPUTS)/2.0.5/Firmware-38.9.0.5 \
 	WHEELHOUSE_TEST_STOCK_OSOS_112=$(BW_INPUTS)/1.1.2/osos.bin \
 	WHEELHOUSE_TEST_STOCK_MSE_112=$(BW_INPUTS)/1.1.2/Firmware-24.9.1.2 \
 	WHEELHOUSE_TEST_STOCK_OSOS_13=$(BW_INPUTS)/1.3/osos_image.bin \

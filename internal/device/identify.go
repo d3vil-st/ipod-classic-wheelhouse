@@ -95,6 +95,9 @@ type Family struct {
 	Platform        Platform
 }
 
+// Model2009With205 is the late-2009 iPod classic that shipped with 2.0.5.
+const Model2009With205 = "iPod classic (late 2009, 2.0.5)"
+
 // FamilyFirmware maps UpdaterFamilyID to the hardware and the firmware it
 // ships with (bluewheel/flash.py FAMILY_FIRMWARE). A Classic cannot boot
 // the other firmware, so this is the check that stops a bundle for the
@@ -114,6 +117,10 @@ var FamilyFirmware = map[int]Family{
 	// wheelhouse doesn't support 2.0.1, so it is recognised and refused.
 	33: {"iPod classic (2008)", "2.0.1", PlatformClassic},
 	35: {"iPod classic (late 2009)", "2.0.4", PlatformClassic},
+	// The later late-2009 hardware that ships with 2.0.5 (bluewheel's
+	// ClassicC): the family Apple's iPod_38.2.0.5.ipsw manifest names. It
+	// may report 35 instead (below, Identify).
+	38: {Model2009With205, "2.0.5", PlatformClassic},
 	13: {"iPod with video (5th generation, 2005)", "1.3", PlatformPP502x},
 	20: {"iPod with video (5th generation, 2005, revised)", "1.3", PlatformPP502x},
 	25: {"iPod with video (5.5th generation, late 2006)", "1.3", PlatformPP502x},
@@ -258,12 +265,13 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 	}
 	if fam, ok := FamilyFirmware[info.UpdaterFamilyID]; ok {
 		info.Model, info.Firmware = fam.Model, fam.Firmware
-		// Family 35 is also the later late-2009 hardware that ships with
-		// 2.0.5 (bluewheel's ClassicC; its recovery mode is 05ac:1250),
-		// which 2.0.4 doesn't support: only the firmware it reports tells
-		// them apart (Apple never offered 2.0.5 to the 2.0.4 models).
+		// The later late-2009 hardware that ships with 2.0.5 (bluewheel's
+		// ClassicC; its recovery mode is 05ac:1250) can report family 35
+		// too, which 2.0.4 doesn't boot on: then only the firmware it
+		// reports tells them apart (Apple never offered 2.0.5 to the 2.0.4
+		// models).
 		if info.UpdaterFamilyID == 35 && info.VisibleBuildID == "2.0.5" {
-			info.Model, info.Firmware = "iPod classic (late 2009, 2.0.5)", "2.0.5"
+			info.Model, info.Firmware = Model2009With205, "2.0.5"
 		}
 	}
 	return info

@@ -46,7 +46,8 @@ func TestWTFModels(t *testing.T) {
 			t.Errorf("%04x: recovery image %s is for another product ID", pid, m.Recovery.Entry)
 		}
 	}
-	if WTFModels[USBProductWTF6G].Firmware != "1.1.2" || WTFModels[USBProductWTF2009].Firmware != "2.0.4" {
+	if WTFModels[USBProductWTF6G].Firmware != "1.1.2" || WTFModels[USBProductWTF2009].Firmware != "2.0.4" ||
+		WTFModels[USBProductWTF205].Firmware != "2.0.5" {
 		t.Fatal("WTF product IDs mapped to the wrong firmware")
 	}
 	if k := ipodPIDs[USBProductWTFNano3]; k.kind != KindNano3G || k.mode != ModeWTF {

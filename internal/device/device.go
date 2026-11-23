@@ -367,7 +367,7 @@ func (d *Device) Haxdfu() error {
 // SupportedFirmwares lists the iPod firmware versions wheelhouse has
 // recipes and pins for. The first entry is the default IdentifyOF
 // assumes until an on-device probe exists.
-var SupportedFirmwares = []string{"2.0.4", "1.1.2"}
+var SupportedFirmwares = []string{"2.0.4", "2.0.5", "1.1.2"}
 
 // ResolveFirmware validates a requested firmware version against
 // SupportedFirmwares. An empty request yields the default. Unknown

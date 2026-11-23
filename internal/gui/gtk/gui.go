@@ -807,6 +807,7 @@ func (w *window) firmwareChooser() ui.Widgetter {
 	chosen := ""
 	names := map[string]string{
 		"2.0.4": "iPod classic, late 2009 (the thin 160 GB model)",
+		"2.0.5": "iPod classic, late 2009, a later one that came with 2.0.5",
 		"1.1.2": "iPod classic, 2007 (80/160 GB); not the 2008 120 GB model",
 	}
 	profiles := ui.NewBox(ui.OrientationVertical, 0)

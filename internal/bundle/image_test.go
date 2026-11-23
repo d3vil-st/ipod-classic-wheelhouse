@@ -252,3 +252,35 @@ func sha256Hex(b []byte) string {
 
 // Unused-import guard until someone drops %x formatting.
 var _ = fmt.Sprintf
+
+// TestPlaceHighTrailer: the stock body may end a short trailer past the
+// relocator's copy (12 bytes on 2.0.4, 0x24 on 2.0.5), below 0x40 as
+// bluewheel's place_high bounds it; a longer one means the tail is wrong.
+func TestPlaceHighTrailer(t *testing.T) {
+	const loadOffset, source, length = 0x800, 0x1000, 0x4000
+	dest := RuntimeBaseClassic + source
+	tail := RelocatorTail{Offset: 0x900, Words: [3]uint32{source, dest, length}}
+	bssEnd := dest + length + 0x100
+	high := bytes.Repeat([]byte{0x5a}, 0x40)
+	symbols := map[string]uint32{"__high_start": bssEnd, "__high_end": bssEnd + uint32(len(high))}
+	for _, c := range []struct {
+		trailer int
+		ok      bool
+	}{{12, true}, {0x24, true}, {0x3f, true}, {0x40, false}} {
+		osos := make([]byte, loadOffset+source+length+c.trailer)
+		for i, w := range tail.Words {
+			binary.LittleEndian.PutUint32(osos[int(tail.Offset)+4*i:], w)
+		}
+		img := NewImage(osos, loadOffset)
+		_, err := PlaceHigh(img, high, symbols, tail, bssEnd)
+		if (err == nil) != c.ok {
+			t.Errorf("trailer %#x: %v", c.trailer, err)
+		}
+		if c.ok && err == nil {
+			got := binary.LittleEndian.Uint32(img.Data[int(tail.Offset)+8:])
+			if want := bssEnd + uint32(len(high)) - dest; got != want {
+				t.Errorf("trailer %#x: copy length %#x, want %#x", c.trailer, got, want)
+			}
+		}
+	}
+}

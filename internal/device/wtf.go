@@ -42,6 +42,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -109,6 +110,17 @@ var (
 		Bytes:        1157715,
 		SHA256:       "03d532ad7cf6378702c5b3b5e44342b60776f4501c4b0b8223f19ee22ae8dddf",
 	}
+	// 2.0.5.128.3, from the bundle iPod_38.2.0.5.ipsw ships in
+	// (041-8552.20121203).
+	RecoveryFirmware205 = RecoveryImage{
+		Bundle:       "x12500000_Recovery.ipsw",
+		URL:          "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/041-8552.20121203.Bile3/x12500000_Recovery.ipsw",
+		BundleBytes:  1155770,
+		BundleSHA256: "b17986af9085a18f7ada3c453fe9ef6fb049b047ddff5796720f5ce87e19150b",
+		Entry:        "Firmware/dfu/FIRMWARE.x1250.RELEASE.dfu",
+		Bytes:        1157731,
+		SHA256:       "0964cce8897e9631aa993e086295d657b1863038c45ccf55c87519af3b57cf5d",
+	}
 )
 
 // WTFModel is what the WTF loader's product ID says about the iPod.
@@ -119,25 +131,35 @@ type WTFModel struct {
 	Recovery        *RecoveryImage // nil = no restore from DFU
 	// Unsupported says why there is no restore from DFU for it.
 	Unsupported string
+	// OtherFamilyIDs are the other UpdaterFamilyIDs the iPod may report in
+	// disk mode.
+	OtherFamilyIDs []int
+}
+
+// HasFamily reports whether id is a family the iPod may report.
+func (m WTFModel) HasFamily(id int) bool {
+	return id == m.UpdaterFamilyID || slices.Contains(m.OtherFamilyIDs, id)
 }
 
 // WTFModels maps the WTF loader's product ID to the iPod. The family and
-// the firmware are FamilyFirmware's; the 2008 and 2.0.5 models are refused:
+// the firmware are FamilyFirmware's; the 2008 model is refused:
 //
 //   - 05ac:1245 (2008, 120 GB): Apple's own recovery firmware for it is
 //     2.0.0.128.2 (x12450000_Recovery.ipsw, 1,155,741 B, sha256 f5d6d111…68db)
 //     and iTunes restores it with 2.0.1 (iPod_33.2.0.1.ipsw), which wheelhouse
 //     has no pins for (FamilyFirmware maps family 33 to 2.0.1, refused
 //     everywhere).
-//   - 05ac:1250: shipped with 2.0.5 (x12500000_Recovery.ipsw), unsupported
-//     (in disk mode: family 35 reporting 2.0.5, refused the same way).
+//
+// 05ac:1250 shipped with 2.0.5 (x12500000_Recovery.ipsw); in disk mode it
+// reports family 38, or 35 with firmware 2.0.5 (FamilyFirmware, Identify),
+// so either matches it (Families).
 var WTFModels = map[uint16]WTFModel{
 	USBProductWTF6G:   {Model: FamilyFirmware[24].Model, UpdaterFamilyID: 24, Firmware: "1.1.2", Recovery: &RecoveryFirmware6G},
 	USBProductWTF2009: {Model: FamilyFirmware[35].Model, UpdaterFamilyID: 35, Firmware: "2.0.4", Recovery: &RecoveryFirmware2009},
 	USBProductWTF2008: {Model: FamilyFirmware[33].Model, UpdaterFamilyID: 33,
 		Unsupported: "Apple restores this model with firmware 2.0.1, which wheelhouse doesn't carry"},
-	USBProductWTF205: {Model: "iPod classic (2.0.5)", UpdaterFamilyID: 35,
-		Unsupported: "it shipped with firmware 2.0.5, which wheelhouse doesn't support"},
+	USBProductWTF205: {Model: Model2009With205, UpdaterFamilyID: 38, Firmware: "2.0.5",
+		Recovery: &RecoveryFirmware205, OtherFamilyIDs: []int{35}},
 }
 
 // ErrNano3G is the refusal when the WTF loader names an iPod nano 3G (it

@@ -219,13 +219,15 @@ func PlaceHigh(img *Image, high []byte, symbols map[string]uint32, tail Relocato
 		return 0, fmt.Errorf("relocator literals differ from firmware.json")
 	}
 	// The second copy reads the body straight from its own buffer at `source`
-	// into `dest`; dest-base must equal source. The stock file ends within
-	// 16 bytes of the end of that copy (a short trailer the copy skips).
+	// into `dest`; dest-base must equal source. The stock file ends a short
+	// trailer past the end of that copy, which the copy skips: a few bytes
+	// of Apple's, then the decrypt's padding of the body (12 bytes on 2.0.4,
+	// 0x24 on 2.0.5; bluewheel toolkit/image.py bounds it below 0x40).
 	if dest-img.RuntimeBase != source {
 		return 0, fmt.Errorf("relocator tail does not end at the stock body end")
 	}
 	trailer := len(img.Original) - img.Offset(dest+length)
-	if trailer < 0 || trailer >= 16 {
+	if trailer < 0 || trailer >= 0x40 {
 		return 0, fmt.Errorf("relocator tail does not end at the stock body end")
 	}
 

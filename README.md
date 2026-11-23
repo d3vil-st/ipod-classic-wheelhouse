@@ -23,6 +23,9 @@ Choose any combination in the app:
   **resampler lock** for bit-perfect 44.1 kHz output
 - **Disks above 128 GB** on the 2007 model, in the firmware and in button
   Disk Mode
+- **Simple iAP** (off unless you choose it): the iPod answers library and
+  Now Playing requests from any accessory or USB host, not only ones that
+  complete Apple's identification handshake
 
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.
@@ -33,7 +36,8 @@ simpler **Now Playing** screen.
 |---|---|---|---|
 | iPod classic (2007) | 1.1.2 | yes | yes |
 | iPod classic (late 2009) | 2.0.4 | yes | yes |
-| iPod classic (2008, 120 GB) and models on 2.0.5 | — | no | no |
+| iPod classic (late 2009, later units that came with 2.0.5) | 2.0.5 | yes | yes |
+| iPod classic (2008, 120 GB) | — | no | no |
 | iPod with video (5.5G) | 1.3 | yes | yes |
 
 ## Download

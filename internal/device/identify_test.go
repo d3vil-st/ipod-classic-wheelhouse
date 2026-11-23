@@ -149,7 +149,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 func TestResolveDetected(t *testing.T) {
 	classicB := DeviceInfo{UpdaterFamilyID: 35, Model: "ClassicB", Firmware: "2.0.4"}
 	classic6G := DeviceInfo{UpdaterFamilyID: 24, Model: "6G", Firmware: "1.1.2"}
-	future := DeviceInfo{UpdaterFamilyID: 36, Model: "future", Firmware: "2.0.5"}
+	future := DeviceInfo{UpdaterFamilyID: 36, Model: "future", Firmware: "3.0"}
 	unknown := DeviceInfo{UpdaterFamilyID: 99}
 	cases := []struct {
 		name      string
@@ -183,9 +183,10 @@ func TestResolveDetected(t *testing.T) {
 	}
 }
 
-// TestUnsupportedClassics: the 2008 model (family 33, firmware 2.0.1) and
-// the late-2009 hardware that ships with 2.0.5 (family 35 reporting 2.0.5)
-// are recognised and refused, never given 1.1.2's or 2.0.4's images.
+// TestUnsupportedClassics: the 2008 model (family 33, firmware 2.0.1) is
+// recognised and refused, never given another firmware's images; the
+// late-2009 hardware that ships with 2.0.5 (family 38, or 35 reporting
+// 2.0.5) gets 2.0.5 only.
 func TestUnsupportedClassics(t *testing.T) {
 	plist := func(family, visible string) []byte {
 		return []byte(`<plist version="1.0"><dict>
@@ -198,13 +199,21 @@ func TestUnsupportedClassics(t *testing.T) {
 	}{
 		{"33", "2.0.1", "2.0.1", "iPod classic (2008)"},
 		{"35", "2.0.5", "2.0.5", "iPod classic (late 2009, 2.0.5)"},
+		{"38", "2.0.5", "2.0.5", "iPod classic (late 2009, 2.0.5)"},
 	} {
 		info := ParseSysInfo(plist(c.family, c.visible))
 		if info.Firmware != c.firmware || info.Model != c.model || info.Platform() != PlatformClassic {
 			t.Fatalf("family %s running %s: %+v", c.family, c.visible, info)
 		}
-		for _, requested := range []string{"", "2.0.4", "1.1.2"} {
-			if fw, err := ResolveDetected(requested, info); err == nil {
+		for _, requested := range []string{"", "2.0.4", "2.0.5", "1.1.2"} {
+			fw, err := ResolveDetected(requested, info)
+			if c.firmware == "2.0.5" && (requested == "" || requested == "2.0.5") {
+				if err != nil || fw != "2.0.5" {
+					t.Fatalf("family %s running %s, --fw %q: %q, %v", c.family, c.visible, requested, fw, err)
+				}
+				continue
+			}
+			if err == nil {
 				t.Fatalf("family %s running %s, --fw %q: resolved to %q", c.family, c.visible, requested, fw)
 			}
 		}
