@@ -221,6 +221,19 @@ PY
 	export BLUEWHEEL_CLEAN_WORK=${BLUEWHEEL_CLEAN_WORK:-1}
 	export BW=$bw WORK=$work MODE=$mode
 	export INPUTS="${inputs[*]}"
+	if grep -q -- '"--sets"' "$bw/build.py"; then
+		# bluewheel's batch builder (v0.7.2): long-lived workers, each
+		# loading the toolkit, the inputs and the caches once, not per set.
+		printf '%s\n' "${targets[@]}" >"$work/sets.txt"
+		# shellcheck disable=SC2086
+		if ! python3 "$bw/build.py" --sets "$work/sets.txt" --jobs "$jobs" $mode \
+			--out "$work/build" "${inputs[@]}"; then
+			echo "FAILED: bluewheel's batch build" >&2
+			exit 1
+		fi
+		import "${replace[@]}" "$work/build"
+		return
+	fi
 	printf '%s\n' "${targets[@]}" | xargs -P "$jobs" -I{} bash -c '
 		target=$1 fw=${1%%/*} spec=${1#*/}
 		# features[+variant...]: variants are build.py flags (demo, debug,
