@@ -54,12 +54,12 @@ func TestResolve(t *testing.T) {
 	m := Features()
 	for _, c := range []struct{ fw, spec, want string }{
 		// Every install carries sysinfo (AlwaysOn).
-		// Nothing named: the default preset (bluewheel v0.7.0).
-		{"2.0.4", "", "bt+clicker+clock24+simpleiap+sysinfo"},
-		{"2.0.4", "default", "bt+clicker+clock24+simpleiap+sysinfo"},
-		{"2.0.5", "", "bt+clicker+clock24+simpleiap+sysinfo"},
-		{"1.1.2", "", "bt+clicker+clock24+lba48+simpleiap+sysinfo"},
-		{"2.0.4", "default+demo", "bt+clicker+clock24+simpleiap+sysinfo+demo"},
+		// Nothing named: the default preset (bluewheel v0.7.0; without simpleiap since v0.7.1).
+		{"2.0.4", "", "bt+clicker+clock24+sysinfo"},
+		{"2.0.4", "default", "bt+clicker+clock24+sysinfo"},
+		{"2.0.5", "", "bt+clicker+clock24+sysinfo"},
+		{"1.1.2", "", "bt+clicker+clock24+lba48+sysinfo"},
+		{"2.0.4", "default+demo", "bt+clicker+clock24+sysinfo+demo"},
 		{"1.3", "", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
 		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
 		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac+demo"},

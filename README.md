@@ -28,8 +28,8 @@ Choose any combination in the app:
   complete Apple's identification handshake
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
-Bluetooth audio, Clicker, the 24-hour clock and Simple iAP (and big disks on
-the 2007 model). **full** is everything.
+Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
+model). **full** is everything, Simple iAP included.
 
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.

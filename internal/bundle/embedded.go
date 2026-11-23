@@ -35,7 +35,7 @@ func recipeFS() fs.FS {
 
 // DefaultProfile is what an install applies when nothing is named, where
 // the firmware has it: bluewheel's "default" preset (the Classic's, since
-// bluewheel v0.7.0: Bluetooth, Clicker, the 24-hour clock, Simple iAP, and
+// bluewheel v0.7.0: Bluetooth, Clicker, the 24-hour clock, and
 // lba48 on 1.1.2). Elsewhere (1.3) it is FullProfile (DefaultProfileFor).
 const DefaultProfile = "default"
 
