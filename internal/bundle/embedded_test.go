@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 )
@@ -170,9 +172,90 @@ func TestLoadEmbeddedFailsClosed(t *testing.T) {
 // osos and rsrc images). Build and ApplyPP hash-gate the inputs and both
 // goldens, so passing means the binary would produce the recipe's tested
 // bundle (or osos and rsrc).
+// sharedInputs reads each stock file once for every subtest of
+// TestEmbeddedRecipesApply (Build and ApplyPP copy what they change, so the
+// bytes are shared read-only; checkUnchanged proves it), instead of ~105 MB
+// per recipe.
+type sharedInputs struct {
+	mu     sync.Mutex
+	files  map[string][]byte
+	sums   map[string][32]byte
+	stocks map[string]*Stock
+}
+
+func (s *sharedInputs) read(t *testing.T, path string) []byte {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if data, ok := s.files[path]; ok {
+		return data
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.files[path], s.sums[path] = data, sha256.Sum256(data)
+	return data
+}
+
+// stock is the firmware's Stock, hashed once for every recipe on it.
+func (s *sharedInputs) stock(t *testing.T, ososPath, msePath string) *Stock {
+	t.Helper()
+	osos, mse := s.read(t, ososPath), s.read(t, msePath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := ososPath + "\x00" + msePath
+	if st, ok := s.stocks[key]; ok {
+		return st
+	}
+	st := NewStock(osos, mse)
+	s.stocks[key] = st
+	return st
+}
+
+func (s *sharedInputs) checkUnchanged(t *testing.T) {
+	for path, data := range s.files {
+		if sha256.Sum256(data) != s.sums[path] {
+			t.Errorf("%s: a recipe's build changed the shared stock bytes", path)
+		}
+	}
+}
+
+// auditSample is WHEELHOUSE_AUDIT_SAMPLE: audit that many recipes per
+// firmware, spread evenly over the sorted list (development); 0, unset: all
+// of them (a release).
+func auditSample(ids []RecipeID) []RecipeID {
+	n, _ := strconv.Atoi(os.Getenv("WHEELHOUSE_AUDIT_SAMPLE"))
+	if n <= 0 {
+		return ids
+	}
+	byFw := map[string][]RecipeID{}
+	var order []string
+	for _, id := range ids {
+		if byFw[id.Firmware] == nil {
+			order = append(order, id.Firmware)
+		}
+		byFw[id.Firmware] = append(byFw[id.Firmware], id)
+	}
+	var out []RecipeID
+	for _, fw := range order {
+		list := byFw[fw]
+		if n >= len(list) {
+			out = append(out, list...)
+			continue
+		}
+		for i := 0; i < n; i++ {
+			out = append(out, list[i*len(list)/n])
+		}
+	}
+	return out
+}
+
 func TestEmbeddedRecipesApply(t *testing.T) {
 	ran := 0
-	for _, id := range EmbeddedRecipes() {
+	inputs := &sharedInputs{files: map[string][]byte{}, sums: map[string][32]byte{}, stocks: map[string]*Stock{}}
+	t.Cleanup(func() { inputs.checkUnchanged(t) }) // after every parallel subtest
+	for _, id := range auditSample(EmbeddedRecipes()) {
 		suffix := strings.ReplaceAll(id.Firmware, ".", "")
 		ososPath := os.Getenv("WHEELHOUSE_TEST_STOCK_OSOS_" + suffix)
 		msePath := os.Getenv("WHEELHOUSE_TEST_STOCK_MSE_" + suffix)
@@ -181,11 +264,8 @@ func TestEmbeddedRecipesApply(t *testing.T) {
 			continue
 		}
 		t.Run(id.String(), func(t *testing.T) {
-			t.Parallel() // 160 feature sets: one per core
-			osos, err := os.ReadFile(ososPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			t.Parallel() // one per core
+			osos := inputs.read(t, ososPath)
 			lr, err := LoadEmbedded(id.Firmware, id.Profile)
 			if err != nil {
 				t.Fatal(err)
@@ -194,7 +274,7 @@ func TestEmbeddedRecipesApply(t *testing.T) {
 				if rsrcPath == "" {
 					t.Skipf("%s: set WHEELHOUSE_TEST_STOCK_RSRC_%s", id, suffix)
 				}
-				if _, err := ApplyPP(lr, osos, mustRead(t, rsrcPath)); err != nil {
+				if _, err := ApplyPP(lr, osos, inputs.read(t, rsrcPath)); err != nil {
 					t.Fatalf("ApplyPP: %v", err)
 				}
 				return
@@ -202,10 +282,7 @@ func TestEmbeddedRecipesApply(t *testing.T) {
 			if msePath == "" {
 				t.Skipf("%s: set WHEELHOUSE_TEST_STOCK_MSE_%s", id, suffix)
 			}
-			mse, err := os.ReadFile(msePath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			stock := inputs.stock(t, ososPath, msePath)
 			var donor DonorBytes
 			if dfw, _, _ := lr.Donor(); dfw != "" {
 				p := os.Getenv("WHEELHOUSE_TEST_STOCK_OSOS_" + strings.ReplaceAll(dfw, ".", ""))
@@ -213,13 +290,9 @@ func TestEmbeddedRecipesApply(t *testing.T) {
 					t.Skipf("%s needs donor %s: set WHEELHOUSE_TEST_STOCK_OSOS_%s", id, dfw,
 						strings.ReplaceAll(dfw, ".", ""))
 				}
-				d, err := os.ReadFile(p)
-				if err != nil {
-					t.Fatal(err)
-				}
-				donor = donorFrom(t, lr, d)
+				donor = donorFrom(t, lr, inputs.read(t, p))
 			}
-			if _, err := Build(id.Firmware, id.Profile, osos, mse, donor); err != nil {
+			if _, err := BuildStock(id.Firmware, id.Profile, stock, donor); err != nil {
 				t.Fatalf("Build: %v", err)
 			}
 		})

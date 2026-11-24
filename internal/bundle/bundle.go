@@ -47,18 +47,39 @@ func BuildBundle(lr *LoadedRecipe, stockOsos, stockMSE []byte) ([]byte, error) {
 // BuildBundleDonor is BuildBundle for a recipe that needs donor pieces
 // of another firmware (lr.DonorSlices); BuildBundle passes none.
 func BuildBundleDonor(lr *LoadedRecipe, stockOsos, stockMSE []byte, donor DonorBytes) ([]byte, error) {
+	return BuildBundleStock(lr, NewStock(stockOsos, stockMSE), donor)
+}
+
+// Stock is Apple's osos and MSE with their sha256, hashed once (NewStock):
+// building many recipes on the same firmware (the recipes audit) checks
+// each recipe's input pins against these instead of hashing ~105 MB again.
+// The bytes are only read.
+type Stock struct {
+	Osos, MSE       []byte
+	ososSHA, mseSHA string
+}
+
+// NewStock hashes Apple's osos and MSE once.
+func NewStock(osos, mse []byte) *Stock {
+	a, b := sha256.Sum256(osos), sha256.Sum256(mse)
+	return &Stock{Osos: osos, MSE: mse, ososSHA: hex.EncodeToString(a[:]), mseSHA: hex.EncodeToString(b[:])}
+}
+
+// BuildBundleStock is BuildBundleDonor on inputs hashed once (NewStock).
+func BuildBundleStock(lr *LoadedRecipe, stock *Stock, donor DonorBytes) ([]byte, error) {
 	if lr == nil {
 		return nil, fmt.Errorf("BuildBundle: nil recipe")
 	}
 	if lr.IsPP() {
 		return nil, fmt.Errorf("BuildBundle %s/%s: %w", lr.Firmware, lr.Profile, ErrPPRecipe)
 	}
+	stockOsos, stockMSE := stock.Osos, stock.MSE
 
-	if err := checkSHA("stock osos", stockOsos, lr.InputsOsosSHA256); err != nil {
-		return nil, err
+	if want := lr.InputsOsosSHA256; want != "" && stock.ososSHA != want {
+		return nil, fmt.Errorf("stock osos sha256 = %s; recipe pins %s", stock.ososSHA, want)
 	}
-	if err := checkSHA("stock MSE", stockMSE, lr.InputsMSESHA256); err != nil {
-		return nil, err
+	if want := lr.InputsMSESHA256; want != "" && stock.mseSHA != want {
+		return nil, fmt.Errorf("stock MSE sha256 = %s; recipe pins %s", stock.mseSHA, want)
 	}
 
 	patchedOsos, err := PatchOSOSDonor(stockOsos, lr.Recipe, donor)

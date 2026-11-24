@@ -205,15 +205,23 @@ func Assemble(stock, osos []byte) ([]byte, error) {
 		return nil, fmt.Errorf("mse: rsrc start %#x past stock size %d",
 			rsrcStart, len(stock))
 	}
-	out := make([]byte, int(rsrcStart), int(rsrcStart)+8*mseAlign)
+	// One allocation of the bundle's exact size (a ~95 MB buffer grown by
+	// append was copied several times over), each component at its aligned
+	// offset, the gaps zero.
+	total := int(rsrcStart)
+	for _, data := range components {
+		total += len(data)
+		total += padToAlign(total)
+	}
+	out := make([]byte, total)
 	copy(out, stock[:int(rsrcStart)])
+	at := int(rsrcStart)
 	for i := range entries {
 		data := components[i]
-		entries[i].setOffLen(uint32(len(out)), uint32(len(data)-mseAlign))
-		out = append(out, data...)
-		if pad := padToAlign(len(out)); pad != 0 {
-			out = append(out, make([]byte, pad)...)
-		}
+		entries[i].setOffLen(uint32(at), uint32(len(data)-mseAlign))
+		copy(out[at:], data)
+		at += len(data)
+		at += padToAlign(at)
 	}
 
 	// Rewrite the 16 directory slots: live entries first, then six

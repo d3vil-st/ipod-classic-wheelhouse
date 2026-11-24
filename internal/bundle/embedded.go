@@ -224,3 +224,12 @@ func Build(of, profile string, osos, mse []byte, donor DonorBytes) ([]byte, erro
 	}
 	return BuildBundleDonor(lr, osos, mse, donor)
 }
+
+// BuildStock is Build on Apple's inputs hashed once (NewStock).
+func BuildStock(of, profile string, stock *Stock, donor DonorBytes) ([]byte, error) {
+	lr, err := LoadEmbedded(of, profile)
+	if err != nil {
+		return nil, err
+	}
+	return BuildBundleStock(lr, stock, donor)
+}

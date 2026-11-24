@@ -83,7 +83,7 @@ recipes-fetch:    ## Import a recipe artifact: RECIPES=<dir|.tar.gz|https URL> [
 recipes-local:    ## Build + import recipes with bluewheel at a release tag: [BLUEWHEEL=dir] [BLUEWHEEL_INPUTS=dir] [RECIPE_TARGETS="2.0.4/bt+flac ..."; default: every feature set] [RECIPE_JOBS=n] [RECIPES_ALLOW_DEV_BLUEWHEEL=1: a development bluewheel, local use only].
 	scripts/recipes.sh local $(RECIPE_TARGETS)
 
-recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden from the stock inputs. BLUEWHEEL_DEV=<dir>. (The scan of every blob for Apple's bytes, TestEmbeddedRecipesHaveNoStockBytes, is off: the payloads are compiled from bluewheel's own sources, and its tests/test_resources.py, run by every bluewheel release, proves no stock byte is emitted literally into the generated resources; run the scan by hand with the same variables.)
+recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden from the stock inputs. BLUEWHEEL_DEV=<dir> [AUDIT_SAMPLE=n: n recipes per firmware, for development]. (The scan of every blob for Apple's bytes, TestEmbeddedRecipesHaveNoStockBytes, is off: the payloads are compiled from bluewheel's own sources, and its tests/test_resources.py, run by every bluewheel release, proves no stock byte is emitted literally into the generated resources; run the scan by hand with the same variables.)
 	$(need_bluewheel)
 	WHEELHOUSE_TEST_STOCK_OSOS_204=$(BW_INPUTS)/2.0.4/osos.bin \
 	WHEELHOUSE_TEST_STOCK_MSE_204=$(BW_INPUTS)/2.0.4/Firmware-35.9.0.4 \
@@ -93,6 +93,8 @@ recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden
 	WHEELHOUSE_TEST_STOCK_MSE_112=$(BW_INPUTS)/1.1.2/Firmware-24.9.1.2 \
 	WHEELHOUSE_TEST_STOCK_OSOS_13=$(BW_INPUTS)/1.3/osos_image.bin \
 	WHEELHOUSE_TEST_STOCK_RSRC_13=$(BW_INPUTS)/1.3/rsrc_image.bin \
+	WHEELHOUSE_AUDIT_SAMPLE=$(AUDIT_SAMPLE) \
+	GOMEMLIMIT=3GiB \
 	go test -count=1 -timeout 0 ./internal/bundle -run 'TestEmbeddedRecipesApply$$' -v
 
 video-golden-test: ## iPod with video 5.5G (1.3): bluewheel's 1.3 recipes against Apple's IPSW, applier and planner end to end (no device). RECIPES_13=<bluewheel build.py --fw 1.3 --emit-recipe output> BLUEWHEEL_DEV=<dir> WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>.

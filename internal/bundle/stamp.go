@@ -7,6 +7,7 @@
 package bundle
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
@@ -57,21 +58,13 @@ func stampWith(mse []byte, digest string) (int, error) {
 			"(%d B) must be the same length", len(marker), len(digest))
 	}
 	replaced := 0
-	for i := 0; i+len(marker) <= len(mse); {
-		match := true
-		for j := 0; j < len(marker); j++ {
-			if mse[i+j] != marker[j] {
-				match = false
-				break
-			}
+	for at := 0; ; {
+		i := bytes.Index(mse[at:], marker) // vectorised; a byte loop took ~0.5 s on a bundle
+		if i < 0 {
+			return replaced, nil
 		}
-		if match {
-			copy(mse[i:i+len(marker)], digest)
-			replaced++
-			i += len(marker)
-		} else {
-			i++
-		}
+		copy(mse[at+i:], digest)
+		replaced++
+		at += i + len(marker)
 	}
-	return replaced, nil
 }
