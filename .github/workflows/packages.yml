@@ -69,6 +69,18 @@ jobs:
         with:
           name: installer
           path: assets/payloads
+      # The hosted runner's disk is nearly full once the GNOME SDK and the
+      # build are on it: ostree keeps 3 % of the disk free (~2.5 GB) and
+      # refused the export of the app's ~11 MB. The local repository the
+      # action exports to (repo/) is made here, an archive repository with
+      # no such floor.
+      - name: The local Flatpak repository, without ostree's free-space floor
+        shell: bash
+        run: |
+          mkdir -p repo/objects repo/tmp/cache repo/extensions repo/state repo/refs/heads repo/refs/mirrors \
+            repo/refs/remotes
+          printf '[core]\nrepo_version=1\nmode=archive-z2\nmin-free-space-percent=0\n' > repo/config
+          df -h "$GITHUB_WORKSPACE" || true
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: wheelhouse.flatpak
