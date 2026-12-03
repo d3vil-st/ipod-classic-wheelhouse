@@ -1,13 +1,13 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- WheelHouse's homepage. scripts/site-build.sh fills in @VERSION@ (the
-     release tag), @REPO@ and the rest, and adds the screenshots and the Flatpak repo. -->
+     release tag), @REPO@ and the rest, and adds the screenshots. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WheelHouse: custom firmware for the iPod classic</title>
-  <meta name="description" content="Install custom firmware on an iPod classic or iPod with video in one guided app: Bluetooth audio, FLAC, USB audio and more, keeping the iPod's own menus. For Linux, Windows and macOS.">
+  <meta name="description" content="Install custom firmware on an iPod classic or iPod with video in one guided app: Bluetooth audio, FLAC, Opus and Vorbis, USB audio and more, keeping the iPod's own menus. For Linux, Windows and macOS.">
   <meta name="color-scheme" content="light dark">
   <meta property="og:title" content="WheelHouse">
   <meta property="og:description" content="Custom firmware for the iPod classic, in one guided app.">
@@ -53,13 +53,17 @@
       <ul class="features">
         <li><h3>Bluetooth audio</h3><p>To headphones and speakers, with a status-bar icon. Needs the Bluetooth hardware mod in bluewheel's
           <a href="https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md">wiring guide</a>.</p></li>
-        <li><h3>FLAC playback</h3><p>Lossless files play next to your AAC and MP3s.</p></li>
+        <li><h3>FLAC, Opus and Vorbis</h3><p>FLAC, Ogg Opus and Ogg Vorbis play next to your AAC and MP3s, seeking included,
+          decoded on the iPod's audio processor. FLAC only on the iPod with video.</p></li>
         <li><h3>USB audio</h3><p>USB Mode › Audio turns the iPod into a USB sound card for your computer.</p></li>
         <li><h3>Album Year</h3><p>The release year next to each album in the album list.</p></li>
         <li><h3>Small touches</h3><p>Clicker settings, a 24-hour clock on the idle screen, and a resampler lock for bit-perfect 44.1 kHz.</p></li>
         <li><h3>Big disks</h3><p>Disks above 128 GB on the 2007 model, in the firmware and in button Disk Mode.</p></li>
+        <li><h3>Simple iAP</h3><p>The iPod answers library and Now Playing requests from any accessory or USB host, such as a car
+          stereo or a computer, not only ones that complete Apple's identification handshake.</p></li>
       </ul>
-      <p class="note">On the iPod with video (5.5G) there are also a star rating and a simpler Now Playing screen.</p>
+      <p class="note">Unless you choose otherwise, the iPod classic gets Bluetooth audio, Clicker and the 24-hour clock (and big
+        disks on the 2007 model). On the iPod with video (5.5G) there are also a star rating and a simpler Now Playing screen.</p>
     </section>
 
     <section id="how">
@@ -112,8 +116,9 @@
           <tbody>
             <tr><td>iPod classic (2007)</td><td>1.1.2</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>iPod classic (late 2009)</td><td>2.0.4</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><td>iPod classic (late 2009, later units that came with 2.0.5)</td><td>2.0.5</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>iPod with video (5.5G)</td><td>1.3</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-            <tr><td>iPod classic (2008, 120 GB) and models on 2.0.5</td><td>—</td><td class="no">No</td><td class="no">No</td></tr>
+            <tr><td>iPod classic (2008, 120 GB)</td><td>—</td><td class="no">No</td><td class="no">No</td></tr>
           </tbody>
         </table>
       </div>
@@ -125,10 +130,9 @@
       <div class="downloads">
         <article data-os="linux">
           <h3>Linux</h3>
-          <a class="button primary" href="flatpak/wheelhouse.flatpakref">Install the Flatpak</a>
-          <p class="small">Opens in GNOME Software or KDE Discover, which then keeps it up to date.
-            Or from a terminal:</p>
-          <pre><code>flatpak install --user https://@PAGES@/flatpak/wheelhouse.flatpakref</code></pre>
+          <a class="button primary" href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-x86_64.flatpak">Download the Flatpak</a>
+          <p class="small">Opens in GNOME Software or KDE Discover. Or from a terminal:</p>
+          <pre><code>flatpak install --user wheelhouse-@VERSION@-x86_64.flatpak</code></pre>
           <ul class="other">
             <li><a href="@REPO@/releases/download/@VERSION@/wheelhouse_@VERSION_NUM@_amd64.snap">Snap</a> (<code>sudo snap install --dangerous</code>)</li>
             <li><a href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-linux-x86_64.tar.gz">.tar.gz</a>: the app and the command line, for GTK 4 + libadwaita systems</li>
