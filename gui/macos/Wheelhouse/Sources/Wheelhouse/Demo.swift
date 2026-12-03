@@ -114,47 +114,92 @@ enum Demo {
     // MARK: screenshots
 
     /// The screenshot demo: the same pages, at the same times, as the GTK
-    /// app's autoplayShots.
+    /// app's autoplayShots, one after another (independent timers let the
+    /// quit overtake the last shot when the app was busy).
     @MainActor static func autoplayShots(_ model: AppModel) {
         let env = ProcessInfo.processInfo.environment
         let dir = URL(fileURLWithPath: env["WHEELHOUSE_GUI_SHOTS"] ?? ".")
         let scheme = env["WHEELHOUSE_GUI_SCHEME"] == "dark" ? "dark" : "light"
         NSApp.appearance = NSAppearance(named: scheme == "dark" ? .darkAqua : .aqua)
         let plan = Plan(firmware: "2.0.4", profile: "full", summary: "everything", update: false, freebooted: false)
+        // The GTK app's window size, in front.
+        func arrange() {
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { return }
+            window.setContentSize(NSSize(width: 560, height: 640))
+            window.center()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         let script: [(Double, () -> Void)] = [
-            (2, { shot("welcome", dir, scheme) }),
-            (3, { model.page = .choose }),
-            (9, { shot("choose", dir, scheme) }),
-            (12, { model.page = .confirm(plan) }),
-            (14, { shot("confirm", dir, scheme) }),
-            (16, { model.install(plan) }),
-            (28, { shot("progress", dir, scheme) }), // flashing
-            (36, { shot("done", dir, scheme) }),
-            (38, { NSApp.terminate(nil) }),
+            (1, { arrange() }),
+            (4, { shot("welcome", dir, scheme) }),
+            (5, { model.page = .choose }),
+            (11, { shot("choose", dir, scheme) }),
+            (14, { model.page = .confirm(plan) }),
+            (16, { shot("confirm", dir, scheme) }),
+            (18, { model.install(plan) }),
+            (30, { shot("progress", dir, scheme) }), // flashing
+            (38, { shot("done", dir, scheme) }),
+            (40, { NSApp.terminate(nil) }),
         ]
-        for (at, f) in script {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(at * 1e9))
+        Task { @MainActor in
+            let start = Date()
+            for (at, f) in script {
+                let wait = at - Date().timeIntervalSince(start)
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
                 f()
             }
         }
     }
 
-    /// Saves the app's window, title bar included, as a PNG.
+    /// Saves the app's window, title bar included, as a PNG: as the window
+    /// server composes it, at the screen's scale (AppKit's own drawing of
+    /// the window leaves the start page blank: its grouped form), or else
+    /// as AppKit draws it, at twice its size.
     @MainActor static func shot(_ name: String, _ dir: URL, _ scheme: String) {
         let url = dir.appendingPathComponent("\(name)-\(scheme).png")
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
-              let frame = window.contentView?.superview ?? window.contentView,
-              let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else {
+              let frame = window.contentView?.superview ?? window.contentView else {
             say("shot \(name): no window")
             return
         }
-        frame.cacheDisplay(in: frame.bounds, to: rep)
+        frame.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        save(windowServer(window) ?? cached(frame), url, name)
+    }
+
+    /// The view drawn by AppKit into a bitmap at twice its size.
+    @MainActor static func cached(_ view: NSView) -> NSBitmapImageRep? {
+        let bounds = view.bounds
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2),
+                                         pixelsHigh: Int(bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = bounds.size
+        view.cacheDisplay(in: bounds, to: rep)
+        return rep
+    }
+
+    /// The window as the window server composes it (CGWindowListCreateImage,
+    /// looked up at run time: newer SDKs hide it). An app's own window needs
+    /// no screen recording permission.
+    @MainActor static func windowServer(_ window: NSWindow) -> NSBitmapImageRep? {
+        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(sym, to: Create.self)
+        // kCGWindowListOptionIncludingWindow; kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
+        guard let image = create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+        else { return nil }
+        return NSBitmapImageRep(cgImage: image)
+    }
+
+    static func save(_ rep: NSBitmapImageRep?, _ url: URL, _ name: String) {
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            guard let rep else { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard let png = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try png.write(to: url)
-            say("shot \(name) \(url.path)")
+            say("shot \(name) \(url.path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
         } catch {
             say("shot \(name): \(error)")
         }

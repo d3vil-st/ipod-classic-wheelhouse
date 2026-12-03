@@ -6,6 +6,8 @@ package gtk
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -202,15 +204,42 @@ func (w *window) autoplay() {
 }
 
 // autoplayShots is autoplay for the homepage's screenshots
-// (WHEELHOUSE_GUI_DEMO=shots): it prints "shot <name>" on stdout when a
-// page is ready to capture (scripts/screenshots-linux.sh captures it), and
-// quits after the last. The Windows and macOS apps capture the same pages
-// under the same names.
+// (WHEELHOUSE_GUI_DEMO=shots): at each page it saves the window, at twice
+// its size, as <WHEELHOUSE_GUI_SHOTS>/<name>-<WHEELHOUSE_GUI_SCHEME>.png
+// (scripts/screenshots-linux.py runs it), and quits after the last. The
+// Windows and macOS apps save the same pages under the same names.
 func (w *window) autoplayShots() {
 	at := func(seconds uint, f func()) {
 		ui.TimeoutSecondsAdd(seconds, func() bool { f(); return false })
 	}
-	shot := func(name string) { fmt.Println("shot", name) }
+	dir, scheme := os.Getenv("WHEELHOUSE_GUI_SHOTS"), os.Getenv("WHEELHOUSE_GUI_SCHEME")
+	if dir == "" {
+		dir = "."
+	}
+	if scheme != "dark" {
+		scheme = "light"
+	}
+	// A page that keeps redrawing (the progress) has no finished frame
+	// between a redraw request and the next frame: tries again for a second.
+	shot := func(name string) {
+		path := filepath.Join(dir, name+"-"+scheme+".png")
+		tries := 0
+		ui.TimeoutAdd(20, func() bool {
+			err := os.MkdirAll(dir, 0o755)
+			if err == nil {
+				err = w.win.SavePNG(path, 2)
+			}
+			if tries++; err != nil && tries < 50 {
+				return true
+			}
+			if err != nil {
+				fmt.Println("shot", name+":", err)
+			} else {
+				fmt.Println("shot", name, path)
+			}
+			return false
+		})
+	}
 	at(2, func() { shot("welcome") })
 	at(3, func() { w.nav.Push(w.detectPage()) })
 	at(9, func() { shot("choose") })

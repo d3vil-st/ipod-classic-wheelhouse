@@ -94,9 +94,13 @@ h2 { font-size: clamp(28px, 4vw, 36px); margin-bottom: 12px; }
 .button:hover { text-decoration: none; filter: brightness(1.05); }
 .button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 
-/* Screenshots: the window PNGs carry their own shadow. */
+/* Screenshots: the window PNGs (Linux's at twice their size) get their
+   shadow here. */
 .shot { margin: 0; }
-.shot img { display: block; width: 100%; height: auto; }
+.shot img {
+  display: block; width: 100%; height: auto;
+  filter: drop-shadow(0 10px 24px rgb(0 0 0 / 0.22)) drop-shadow(0 1px 3px rgb(0 0 0 / 0.2));
+}
 .shot.missing { display: none; }
 
 /* Features */

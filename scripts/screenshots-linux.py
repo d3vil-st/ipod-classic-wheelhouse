@@ -3,8 +3,8 @@
 #
 # The homepage's Linux screenshots: runs the GTK app in its screenshot demo
 # (WHEELHOUSE_GUI_DEMO=shots: a simulated iPod, clicked through, no demo
-# banner) on GTK's broadway backend, and captures the window from a
-# headless Chromium each time the app prints "shot <name>":
+# banner) on GTK's broadway backend, where no screen is needed; the app
+# saves its own window at each page:
 #
 #   scripts/screenshots-linux.py --out site/img/linux --scheme dark -- ./wheelhouse
 #   scripts/screenshots-linux.py --out ... --scheme ... --flatpak build-flatpak/build
@@ -12,11 +12,10 @@
 # (--flatpak runs a local Flatpak build, scripts/flatpak-build.sh's, without
 # installing it.)
 #
-# Writes <out>/<name>-<scheme>.png: the window with its shadow, on a
-# transparent background. The app runs on a private session bus (so a
-# WheelHouse already open on the desktop isn't the one activated). Needs
-# gtk4-broadwayd and Python's playwright; CHROME=<path> uses that browser
-# instead of Playwright's own Chromium.
+# Writes <out>/<name>-<scheme>.png: the window at twice its size, its
+# corners rounded, without its shadow (the homepage draws one). The app
+# runs on a private session bus (so a WheelHouse already open on the
+# desktop isn't the one activated). Needs gtk4-broadwayd.
 import argparse
 import os
 import shutil
@@ -26,9 +25,7 @@ import sys
 import tempfile
 import time
 
-from playwright.sync_api import sync_playwright
-
-DISPLAY = 7  # broadway display :7: http://127.0.0.1:8087/, socket broadway8.socket
+DISPLAY = 7  # broadway display :7, socket broadway8.socket
 
 # The private session bus: no service activation. A portal started on it
 # would be a second document portal, which unmounts the desktop's own
@@ -59,7 +56,8 @@ def main():
         ap.error("give the app's command or --flatpak")
     # timeout(1) and CI cancel with SIGTERM: stop the app and broadwayd too.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("screenshots-linux: terminated"))
-    os.makedirs(a.out, exist_ok=True)
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
 
     broadwayd = shutil.which("gtk4-broadwayd") or shutil.which("broadwayd")
     if not broadwayd:
@@ -80,45 +78,39 @@ def main():
         procs.append(subprocess.Popen([broadwayd, f":{DISPLAY}"], start_new_session=True,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         time.sleep(1)
+        # A configuration of its own: no animations (with no browser on
+        # broadway's display they never advance, and a progress bar stays
+        # empty), and nothing of the desktop's WheelHouse.
+        config = tempfile.TemporaryDirectory()
+        os.makedirs(os.path.join(config.name, "gtk-4.0"))
+        with open(os.path.join(config.name, "gtk-4.0", "settings.ini"), "w") as f:
+            f.write("[Settings]\ngtk-enable-animations=0\n")
         appenv = {"GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": f":{DISPLAY}",
-                  "WHEELHOUSE_GUI_DEMO": "shots", "ADW_DEBUG_COLOR_SCHEME": f"prefer-{a.scheme}"}
+                  "XDG_CONFIG_HOME": config.name,
+                  "WHEELHOUSE_GUI_DEMO": "shots", "WHEELHOUSE_GUI_SHOTS": out,
+                  "WHEELHOUSE_GUI_SCHEME": a.scheme, "ADW_DEBUG_COLOR_SCHEME": f"prefer-{a.scheme}"}
         command = a.command
         if a.flatpak:  # the sandbox doesn't inherit the environment
             command = ["flatpak", "build", "--socket=session-bus",
-                       f"--filesystem=xdg-run/broadway{DISPLAY + 1}.socket",
+                       f"--filesystem=xdg-run/broadway{DISPLAY + 1}.socket", f"--filesystem={out}",
+                       f"--filesystem={config.name}",
                        *[f"--env={k}={v}" for k, v in appenv.items()], a.flatpak, "wheelhouse"]
         bus = tempfile.NamedTemporaryFile("w", suffix=".conf")
         bus.write(BUS_CONFIG)
         bus.flush()
-        app = subprocess.Popen(["dbus-run-session", f"--config-file={bus.name}", "--", *command], env=dict(os.environ, **appenv),
-                               start_new_session=True,
-                               stdout=subprocess.PIPE, text=True, bufsize=1)
+        app = subprocess.Popen(["dbus-run-session", f"--config-file={bus.name}", "--", *command],
+                               env=dict(os.environ, **appenv), start_new_session=True)
         procs.append(app)
-
-        with sync_playwright() as pw:
-            chrome = os.environ.get("CHROME")
-            browser = pw.chromium.launch(executable_path=chrome) if chrome else pw.chromium.launch()
-            page = browser.new_page(viewport={"width": 1200, "height": 1000}, device_scale_factor=2)
-            page.goto(f"http://127.0.0.1:{8080 + DISPLAY}/")
-            end = time.time() + a.timeout
-            shots = 0
-            for line in app.stdout:
-                if time.time() > end:
-                    sys.exit("screenshots-linux: timed out")
-                line = line.strip()
-                if not line.startswith("shot "):
-                    continue
-                name = line.split(" ", 1)[1]
-                # The window's surface: the first top-level div (its size
-                # includes the shadow).
-                window = page.locator("body > div").first
-                path = os.path.join(a.out, f"{name}-{a.scheme}.png")
-                window.screenshot(path=path, omit_background=True)
-                print(path)
-                shots += 1
-            browser.close()
-        if shots == 0:
-            sys.exit("screenshots-linux: the app printed no shots (is it a GTK build with WHEELHOUSE_GUI_DEMO=shots?)")
+        try:
+            app.wait(a.timeout)
+        except subprocess.TimeoutExpired:
+            sys.exit("screenshots-linux: timed out")
+        shots = sorted(f for f in os.listdir(out) if f.endswith(f"-{a.scheme}.png"))
+        if not shots:
+            sys.exit("screenshots-linux: no shots (is it a GTK build with WHEELHOUSE_GUI_DEMO=shots?)")
+        for f in shots:
+            print(os.path.join(out, f))
+        config.cleanup()
     finally:
         stop()
 

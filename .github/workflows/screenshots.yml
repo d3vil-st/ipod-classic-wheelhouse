@@ -1,87 +1,42 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# TEMPORARY: the homepage's screenshots. Each platform's app runs its
-# screenshot demo (WHEELHOUSE_GUI_DEMO=shots: a simulated iPod, clicked
-# through the install) and the pages are saved as
-# <platform>/<page>-<light|dark>.png; the "site" job assembles the homepage
-# with them (scripts/site-build.sh) as an artifact to preview.
+# TEMPORARY: the homepage's Windows and macOS screenshots, by hand only
+# (Actions minutes are scarce: run it once the pages are right locally):
+# push a tag shots-<n> (both), shots-windows-<n> or shots-macos-<n> on the
+# commit to take them from (a workflow that is only on this branch can't be
+# started by workflow_dispatch). Delete the tag afterwards.
+# Each app runs its screenshot demo (WHEELHOUSE_GUI_DEMO=shots: a
+# simulated iPod, clicked through the install) and saves its window at
+# each page as <platform>/<page>-<light|dark>.png:
 #
-#   Linux:   the GTK app on GTK's broadway backend, captured by headless
-#            Chromium (scripts/screenshots-linux.py), light and dark.
-#   Windows: the Win32 app saves its own window (internal/gui/win32/shots.go);
-#            light only (Win32's controls have no dark style).
-#   macOS:   the SwiftUI app saves its own window (Demo.swift), light and dark.
+#   Windows: the Win32 app (internal/gui/win32/shots.go); light only
+#            (Win32's controls have no dark style). GitHub's runner.
+#   macOS:   the SwiftUI app (Demo.swift), light and dark, as the window
+#            server composes it, at the screen's scale. The self-hosted Mac.
+#
+# The demos show what the embedded recipes hold: the latest successful
+# packages run's, not built again (Actions keeps them a day: after that,
+# run packages first). The Linux screenshots and the homepage are made
+# locally, with the recipes a local build has:
+#
+#   scripts/gtk-build.sh -o dist/wheelhouse-gtk ./cmd/wheelhouse
+#   scripts/screenshots-linux.py --out shots/linux --scheme light -- dist/wheelhouse-gtk  (and dark)
+#   gh run download <this run's id> -D shots   (shots/windows, shots/macos)
+#   scripts/site-build.sh --shots shots --serve
 name: screenshots
 
 on:
-  workflow_dispatch:
   push:
-    branches: [site]
+    tags: ["shots-*"]
 
 permissions:
   contents: read
+  actions: read # the latest packages run's recipes
 
 jobs:
-  recipes:
-    uses: ./.github/workflows/recipes.yml
-    secrets: inherit
-
-  linux:
-    name: Linux (GTK, broadway)
-    needs: recipes
-    runs-on: ubuntu-latest
-    container: registry.fedoraproject.org/fedora:45
-    steps:
-      # GNOME's own fonts and icons, as on a GNOME desktop.
-      - name: Install the toolchain, GTK, fonts and Chromium
-        run: >
-          dnf -y install --setopt=install_weak_deps=False
-          git golang gcc pkgconf-pkg-config gtk4-devel libadwaita-devel libusb1-devel
-          gtk4 dbus-daemon dbus-tools adwaita-sans-fonts adwaita-mono-fonts adwaita-icon-theme
-          python3-pip chromium
-
-      - uses: actions/checkout@v4
-
-      - name: Fetch the bluewheel and freeboot submodules
-        shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel third_party/freeboot
-
-      - name: Embed this run's recipes
-        uses: actions/download-artifact@v4
-        with:
-          name: recipes
-          path: assets/payloads/recipes
-
-      - name: Build the GTK app
-        env:
-          GOTOOLCHAIN: local
-          GOFLAGS: -buildvcs=false
-        run: go build -tags gtk -o wheelhouse ./cmd/wheelhouse
-
-      - name: Screenshots
-        shell: bash
-        env:
-          CHROME: /usr/bin/chromium-browser
-        run: |
-          pip install --quiet playwright
-          for scheme in light dark; do
-            python3 scripts/screenshots-linux.py --out shots/linux --scheme "$scheme" -- ./wheelhouse
-          done
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots-linux
-          path: shots/
-          if-no-files-found: error
-
   windows:
     name: Windows (Win32)
-    needs: recipes
+    if: ${{ !contains(github.ref_name, 'macos') }}
     runs-on: windows-latest
     defaults:
       run:
@@ -89,6 +44,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The version: the newest release's, which the homepage offers (the
+      # Windows start page shows it; scripts/version.sh would take the
+      # shots-* tag).
+      - name: The version
+        shell: bash
+        run: |
+          git fetch --quiet --depth=1 origin 'refs/tags/v*:refs/tags/v*'
+          v=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+          echo "version $v"
+          echo "WHEELHOUSE_VERSION=$v" >> "$GITHUB_ENV"
+
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
         env:
@@ -97,11 +63,25 @@ jobs:
           git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
             submodule update --init third_party/bluewheel third_party/freeboot
 
-      - name: Embed this run's recipes
+      - name: Find the latest recipes
+        id: recipes
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          run=$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/packages.yml/runs?status=success&per_page=1" |
+            grep -o '"id": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+          echo "packages run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Embed them
         uses: actions/download-artifact@v4
         with:
           name: recipes
           path: assets/payloads/recipes
+          run-id: ${{ steps.recipes.outputs.run }}
+          github-token: ${{ github.token }}
 
       - uses: actions/setup-go@v5
         with:
@@ -132,15 +112,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots-windows
-          path: shots/
+          name: windows
+          path: shots/windows/
 
   macos:
     name: macOS (SwiftUI)
-    needs: recipes
+    if: ${{ !contains(github.ref_name, 'windows') }}
     runs-on: getmac
     steps:
       - uses: actions/checkout@v4
+
+      # The version: the newest release's, which the homepage offers (the
+      # Windows start page shows it; scripts/version.sh would take the
+      # shots-* tag).
+      - name: The version
+        shell: bash
+        run: |
+          git fetch --quiet --depth=1 origin 'refs/tags/v*:refs/tags/v*'
+          v=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+          echo "version $v"
+          echo "WHEELHOUSE_VERSION=$v" >> "$GITHUB_ENV"
 
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
@@ -150,11 +141,25 @@ jobs:
           git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
             submodule update --init third_party/bluewheel third_party/freeboot
 
-      - name: Embed this run's recipes
+      - name: Find the latest recipes
+        id: recipes
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          run=$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/packages.yml/runs?status=success&per_page=1" |
+            grep -o '"id": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+          echo "packages run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Embed them
         uses: actions/download-artifact@v4
         with:
           name: recipes
           path: assets/payloads/recipes
+          run-id: ${{ steps.recipes.outputs.run }}
+          github-token: ${{ github.token }}
 
       - uses: actions/setup-go@v5
         with:
@@ -182,35 +187,10 @@ jobs:
             kill "$guard" 2>/dev/null || true
           done
           ls -l shots/macos
-          test -f shots/macos/done-dark.png
+          test -f shots/macos/done-light.png && test -f shots/macos/done-dark.png
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots-macos
-          path: shots/
-
-  site:
-    name: The homepage, with the screenshots
-    needs: [linux, windows, macos]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the tags: the release the download links point at
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: screenshots-*
-          path: shots
-          merge-multiple: true
-
-      - name: Assemble the site
-        run: scripts/site-build.sh --shots shots
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: site
-          path: dist/site/
-          include-hidden-files: true
+          name: macos
+          path: shots/macos/

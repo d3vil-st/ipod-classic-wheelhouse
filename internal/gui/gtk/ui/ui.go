@@ -39,12 +39,46 @@ static void connectBool(gpointer o, const char *s, guintptr h) {
 }
 static void idleAdd(guintptr h) { g_idle_add(tSource, (gpointer)h); }
 static void timeoutSecondsAdd(guint s, guintptr h) { g_timeout_add_seconds(s, tSource, (gpointer)h); }
+static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
 
 static gboolean isButton(gpointer p) { return GTK_IS_BUTTON(p); }
+
+// savePNG: see (*Window).SavePNG. NULL, or why not (g_free it).
+static char *savePNG(GtkWidget *w, const char *path, double scale) {
+	int width = gtk_widget_get_width(w), height = gtk_widget_get_height(w);
+	if (width <= 0 || height <= 0)
+		return g_strdup("the window isn't shown");
+	GdkPaintable *paintable = gtk_widget_paintable_new(w);
+	GtkSnapshot *snapshot = gtk_snapshot_new();
+	gtk_snapshot_scale(snapshot, scale, scale);
+	gdk_paintable_snapshot(paintable, snapshot, width, height);
+	GskRenderNode *node = gtk_snapshot_free_to_node(snapshot);
+	g_object_unref(paintable);
+	if (!node)
+		return g_strdup("the window has drawn nothing yet");
+	GskRenderer *renderer = gsk_cairo_renderer_new();
+	GError *error = NULL;
+	char *why = NULL;
+	if (gsk_renderer_realize_for_display(renderer, gtk_widget_get_display(w), &error)) {
+		graphene_rect_t all = GRAPHENE_RECT_INIT(0, 0, width * scale, height * scale);
+		GdkTexture *texture = gsk_renderer_render_texture(renderer, node, &all);
+		if (!gdk_texture_save_to_png(texture, path))
+			why = g_strdup_printf("can't write %s", path);
+		g_object_unref(texture);
+		gsk_renderer_unrealize(renderer);
+	} else {
+		why = g_strdup(error->message);
+		g_error_free(error);
+	}
+	g_object_unref(renderer);
+	gsk_render_node_unref(node);
+	return why;
+}
 */
 import "C"
 
 import (
+	"errors"
 	"runtime/cgo"
 	"unsafe"
 )
@@ -103,6 +137,11 @@ func IdleAdd(f func()) {
 // TimeoutSecondsAdd runs f every s seconds while it returns true.
 func TimeoutSecondsAdd(s uint, f func() bool) {
 	C.timeoutSecondsAdd(C.guint(s), C.guintptr(cgo.NewHandle(f)))
+}
+
+// TimeoutAdd runs f every ms milliseconds while it returns true.
+func TimeoutAdd(ms uint, f func() bool) {
+	C.timeoutAdd(C.guint(ms), C.guintptr(cgo.NewHandle(f)))
 }
 
 // MarkupEscapeText makes text safe where markup is expected.
@@ -434,6 +473,18 @@ func (w *Window) SetDefaultSize(x, y int) {
 	C.gtk_window_set_default_size(w.win(), C.int(x), C.int(y))
 }
 func (w *Window) Present() { C.gtk_window_present(w.win()) }
+
+// SavePNG saves the window as it was last drawn, at scale times its size:
+// its corners rounded, without its shadow (the homepage's screenshots).
+func (w *Window) SavePNG(path string, scale float64) error {
+	var why *C.char
+	cstr(path, func(s *C.char) { why = C.savePNG(w.w(), s, C.double(scale)) })
+	if why == nil {
+		return nil
+	}
+	defer C.g_free(C.gpointer(why))
+	return errors.New(C.GoString(why))
+}
 
 // ConnectCloseRequest: f returns true to keep the window open.
 func (w *Window) ConnectCloseRequest(f func() bool) {
