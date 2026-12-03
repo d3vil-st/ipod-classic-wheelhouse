@@ -60,20 +60,20 @@ func TestResolve(t *testing.T) {
 		{"2.0.5", "", "bt+clicker+clock24+sysinfo"},
 		{"1.1.2", "", "bt+clicker+clock24+lba48+sysinfo"},
 		{"2.0.4", "default+demo", "bt+clicker+clock24+sysinfo+demo"},
-		{"1.3", "", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
-		{"2.0.4", "full", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
-		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac+demo"},
-		{"1.1.2", "full", "albumyear+ble+clicker+clock24+flac+lba48+simpleiap+sysinfo+usbdac"},
+		{"1.3", "", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
+		{"2.0.4", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
+		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+demo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac"},
 		{"1.1.2", "usbdac", "sysinfo+usbdac"}, // Settings > USB Mode, bluewheel v0.5.0
 		// 2.0.5 since bluewheel v0.6.0: 2.0.4's features.
-		{"2.0.5", "full", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
-		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac+demo"},
+		{"2.0.5", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
+		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+demo"},
 		// Simple iAP (bluewheel v0.6.0; in full and default since v0.7.0).
 		{"2.0.4", "simpleiap", "simpleiap+sysinfo"},
-		{"2.0.5", "full+simpleiap", "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
+		{"2.0.5", "full+simpleiap", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
 		{"1.1.2", "bt+simpleiap", "bt+simpleiap+sysinfo"},
 		{"1.1.2", "clock24", "clock24+sysinfo"}, // on 1.1.2 too since bluewheel v0.4.0
-		{"2.0.4", "flac+bt+clicker", "bt+clicker+flac+sysinfo"},
+		{"2.0.4", "formats+bt+clicker", "bt+clicker+formats+sysinfo"},
 		{"2.0.4", "clicker+clicker+sysinfo", "clicker+sysinfo"},
 		{"2.0.4", "core", "sysinfo"},
 		{"2.0.4", "bt+demo", "bt+sysinfo+demo"},
@@ -81,10 +81,10 @@ func TestResolve(t *testing.T) {
 		// The 5.5G's 1.3 (bluewheel's 1.3 port): Album Year, Bluetooth,
 		// Clicker, FLAC, the simpler Now Playing, the rating, sysinfo; full =
 		// all of them (bluewheel v0.4.0).
-		{"1.3", "", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
-		{"1.3", "full", "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
+		{"1.3", "", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
+		{"1.3", "full", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
 		{"1.3", "nowplaying", "nowplaying+sysinfo"},
-		{"1.3", "flac", "flac+sysinfo"},
+		{"1.3", "formats", "formats+sysinfo"},
 		{"1.3", "rating+clicker", "clicker+rating+sysinfo"},
 		{"1.3", "clicker", "clicker+sysinfo"},
 		{"1.3", "bt", "bt+sysinfo"},
@@ -99,7 +99,7 @@ func TestResolve(t *testing.T) {
 	for _, c := range []struct{ fw, spec, want string }{
 		{"2.0.4", "bt+ble", "one of"},
 		{"2.0.4", "bt+resampler", "comes with"},
-		{"2.0.4", "flac+demo", "needs one of"},
+		{"2.0.4", "formats+demo", "needs one of"},
 		{"1.1.2", "rating", "not available"},
 		{"2.0.4", "lba48", "not available"},
 		{"1.3", "ble", "not available"},
@@ -114,8 +114,8 @@ func TestResolve(t *testing.T) {
 			t.Errorf("Resolve(%s, %q) error = %v; want %q", c.fw, c.spec, err, c.want)
 		}
 	}
-	features, variants := m.Split("bt+flac+demo")
-	if !slices.Equal(features, []string{"bt", "flac"}) || !slices.Equal(variants, []string{"demo"}) {
+	features, variants := m.Split("bt+formats+demo")
+	if !slices.Equal(features, []string{"bt", "formats"}) || !slices.Equal(variants, []string{"demo"}) {
 		t.Errorf("Split = %v %v", features, variants)
 	}
 }
@@ -143,13 +143,13 @@ func TestProfileBits(t *testing.T) {
 		{0x110, "clicker+sysinfo"},
 		{0x111, "bt+clicker+sysinfo"},
 		// 1.3's full since bluewheel v0.4.0: nowplaying is bit 14, rating 13.
-		{0x611d, "albumyear+bt+clicker+flac+nowplaying+rating+sysinfo"},
-		{0x113e, "albumyear+ble+clicker+clock24+flac+sysinfo+demo"},
-		{0x19d, "albumyear+bt+clicker+flac+lba48+sysinfo"},
+		{0x611d, "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
+		{0x113e, "albumyear+ble+clicker+clock24+formats+sysinfo+demo"},
+		{0x19d, "albumyear+bt+clicker+formats+lba48+sysinfo"},
 		// The Classics' full since bluewheel v0.5.0: usbdac is bit 15.
-		{0x813e, "albumyear+ble+clicker+clock24+flac+sysinfo+usbdac"},
+		{0x813e, "albumyear+ble+clicker+clock24+formats+sysinfo+usbdac"},
 		// Simple iAP since bluewheel v0.6.0: bit 16.
-		{0x1813e, "albumyear+ble+clicker+clock24+flac+simpleiap+sysinfo+usbdac"},
+		{0x1813e, "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
 		{0x10100, "simpleiap+sysinfo"},
 		{0x1d01, "bt+sysinfo+debug+btlog+demo"},
 		{0x700, "sysinfo+high+debug"},
@@ -163,7 +163,7 @@ func TestProfileBits(t *testing.T) {
 		}
 	}
 	for _, fw := range []string{"2.0.4", "2.0.5", "1.1.2", "1.3"} {
-		for _, spec := range []string{"", "core", "clicker", "bt+demo", "flac+albumyear", "simpleiap"} {
+		for _, spec := range []string{"", "core", "clicker", "bt+demo", "formats+albumyear", "simpleiap"} {
 			name, err := m.Resolve(fw, spec)
 			if err != nil {
 				continue // not on this firmware
@@ -178,7 +178,7 @@ func TestProfileBits(t *testing.T) {
 		t.Error("a name part with no bit has a mask")
 	}
 	// The bits are bluewheel's contract (append-only): these never change.
-	for name, bit := range map[string]int{"bt": 0, "ble": 1, "flac": 2, "albumyear": 3,
+	for name, bit := range map[string]int{"bt": 0, "ble": 1, "formats": 2, "albumyear": 3,
 		"clicker": 4, "clock24": 5, "resampler": 6, "lba48": 7, "sysinfo": 8} {
 		if f, ok := m.Feature(name); !ok || f.Bit != bit {
 			t.Errorf("%s: bit %d, want %d", name, f.Bit, bit)

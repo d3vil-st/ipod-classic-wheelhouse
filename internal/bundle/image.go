@@ -341,7 +341,7 @@ func ApplyHooks(img *Image, hooks []Hook, symbols map[string]uint32) error {
 
 // Recipe bundles everything PatchOSOS needs. Payload + Symbols + Hooks are
 // always present; High / RelocatorTail / StockBSSEnd are set for profiles
-// that carry a .high section (full, bt, flac on 2.0.4).
+// that carry a .high section (full, bt, formats on 2.0.4).
 type Recipe struct {
 	LoadOffset    uint32
 	Payload       []byte

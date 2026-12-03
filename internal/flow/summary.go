@@ -116,7 +116,7 @@ func status(info device.DeviceInfo) (title, note string, warning bool) {
 
 // someFeatures names the first three of fw's features people choose from,
 // one per group (Bluetooth audio, not also its phone companion variant):
-// "Bluetooth audio, FLAC playback, Album Year and more".
+// "Bluetooth audio, Additional formats, Album Year and more".
 func someFeatures(fw string) string {
 	m := bundle.Features()
 	group := map[string]string{}
@@ -153,7 +153,7 @@ func someFeatures(fw string) string {
 
 // RunningFeatures names the features of a build the iPod reports
 // (BluewheelProfile) by their titles, not the always-on ones: "Bluetooth
-// audio, FLAC playback, Album Year".
+// audio, Additional formats, Album Year".
 func RunningFeatures(profile string) string {
 	if profile == "unknown" {
 		return "Its features can't be read"

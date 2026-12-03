@@ -80,7 +80,7 @@ recipes-fetch:    ## Import a recipe artifact: RECIPES=<dir|.tar.gz|https URL> [
 	@test -n "$(RECIPES)" || { echo "usage: make recipes-fetch RECIPES=<dir|.tar.gz|https URL>"; exit 2; }
 	scripts/recipes.sh fetch "$(RECIPES)"
 
-recipes-local:    ## Build + import recipes with bluewheel at a release tag: [BLUEWHEEL=dir] [BLUEWHEEL_INPUTS=dir] [RECIPE_TARGETS="2.0.4/bt+flac ..."; default: every feature set] [RECIPE_JOBS=n] [RECIPES_ALLOW_DEV_BLUEWHEEL=1: a development bluewheel, local use only].
+recipes-local:    ## Build + import recipes with bluewheel at a release tag: [BLUEWHEEL=dir] [BLUEWHEEL_INPUTS=dir] [RECIPE_TARGETS="2.0.4/bt+formats ..."; default: every feature set] [RECIPE_JOBS=n] [RECIPES_ALLOW_DEV_BLUEWHEEL=1: a development bluewheel, local use only].
 	scripts/recipes.sh local $(RECIPE_TARGETS)
 
 recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden from the stock inputs. BLUEWHEEL_DEV=<dir> [AUDIT_SAMPLE=n: n recipes per firmware, for development]. (The scan of every blob for Apple's bytes, TestEmbeddedRecipesHaveNoStockBytes, is off: the payloads are compiled from bluewheel's own sources, and its tests/test_resources.py, run by every bluewheel release, proves no stock byte is emitted literally into the generated resources; run the scan by hand with the same variables.)

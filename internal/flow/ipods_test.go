@@ -32,9 +32,9 @@ func TestBootloaderRecord(t *testing.T) {
 		t.Fatal("known before any install")
 	}
 	recordPatched(ui, anIPod, "install", "2.0.4", "")
-	recordPatched(ui, anIPod, "install", "2.0.4", "bt+flac")
+	recordPatched(ui, anIPod, "install", "2.0.4", "bt+formats")
 	b, ok := KnownBootloader(anIPod)
-	if !ok || b.How != "install" || b.Profile != "bt+flac" || b.Since.IsZero() {
+	if !ok || b.How != "install" || b.Profile != "bt+formats" || b.Since.IsZero() {
 		t.Fatalf("record = %+v, %v", b, ok)
 	}
 	other := anIPod

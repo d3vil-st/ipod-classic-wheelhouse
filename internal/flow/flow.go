@@ -1334,7 +1334,7 @@ func printFeatures(out io.Writer, fw, indent string) {
 		fmt.Fprintf(out, "%sThe iPod with video 5.5G, command line only: `sudo wheelhouse install --fw %s "+
 			"--dry-run`.\n", indent, fw)
 	case len(rules) > 0:
-		fmt.Fprintf(out, "%sCombine with \"+\" (%s), e.g. `wheelhouse install --profile bt+flac+clicker`.\n",
+		fmt.Fprintf(out, "%sCombine with \"+\" (%s), e.g. `wheelhouse install --profile bt+formats+clicker`.\n",
 			indent, strings.Join(rules, "; "))
 	}
 	fmt.Fprintf(out, "%s%s (the default) = %s; ", indent, def, strings.Join(m.Preset(def, fw), "+"))

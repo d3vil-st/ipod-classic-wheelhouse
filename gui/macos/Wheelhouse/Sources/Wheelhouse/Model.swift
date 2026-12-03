@@ -246,7 +246,7 @@ struct Selection: Equatable {
         Selection(chosen: Set(m.presets["full"]?[fw] ?? []), alwaysOn: alwaysOn)
     }
 
-    /// What the iPod runs now, from the name it reports ("bt+flac+sysinfo+demo").
+    /// What the iPod runs now, from the name it reports ("bt+formats+sysinfo+demo").
     static func running(_ profile: String, alwaysOn: [String]) -> Selection {
         let parts = profile.split(separator: "+").map(String.init)
         return Selection(chosen: Set(parts.filter { $0 != "demo" && $0 != "core" }),

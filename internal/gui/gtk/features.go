@@ -288,7 +288,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 	return box
 }
 
-// summary names a selection for people: "Bluetooth audio, FLAC playback".
+// summary names a selection for people: "Bluetooth audio, Additional formats".
 func summary(m *bundle.Manifest, names, variants []string) string {
 	var parts []string
 	for _, f := range m.Features {

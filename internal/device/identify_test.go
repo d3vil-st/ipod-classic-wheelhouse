@@ -111,9 +111,9 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 	for _, c := range []struct{ value, profile, version, commit string }{
 		{"v0.2.0+272", "clicker+sysinfo", "v0.2.0", ""},
 		{"v0.2.0+256", "sysinfo", "v0.2.0", ""},
-		{"v0.2.0+318", "albumyear+ble+clicker+clock24+flac+sysinfo", "v0.2.0", ""},
+		{"v0.2.0+318", "albumyear+ble+clicker+clock24+formats+sysinfo", "v0.2.0", ""},
 		{"v0.1.2+272+dev-1b4e264", "clicker+sysinfo", "v0.1.2+dev-1b4e264", "1b4e264"},
-		{"v0.1.2+4414+dev-1b4e264-dirty", "albumyear+ble+clicker+clock24+flac+sysinfo+demo",
+		{"v0.1.2+4414+dev-1b4e264-dirty", "albumyear+ble+clicker+clock24+formats+sysinfo+demo",
 			"v0.1.2+dev-1b4e264-dirty", "1b4e264-dirty"},
 		{"v0.2.0+1048848", "clicker+sysinfo+bit20", "v0.2.0", ""}, // 0x110 | 1<<20
 		{"v0.2.0", "unknown", "v0.2.0", ""},                       // no mask

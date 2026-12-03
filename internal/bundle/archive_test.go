@@ -15,14 +15,14 @@ import (
 func TestArchiveRoundTrip(t *testing.T) {
 	shared := bytes.Repeat([]byte("payload code shared by every combination "), 4000)
 	tree := fstest.MapFS{
-		"README.md":                   {Data: []byte("not packed")},
-		"2.0.4/bt/recipe.json":        {Data: []byte(`{"profile":"bt"}`)},
-		"2.0.4/bt/payload.bin":        {Data: append(append([]byte{}, shared...), 1)},
-		"2.0.4/bt+flac/recipe.json":   {Data: []byte(`{"profile":"bt+flac"}`)},
-		"2.0.4/bt+flac/payload.bin":   {Data: append(append([]byte{}, shared...), 2)},
-		"1.1.2/clicker/recipe.json":   {Data: []byte(`{}`)},
-		"1.1.2/clicker/payload.bin":   {Data: []byte{3}},
-		"1.1.2/clicker/stray/ignored": {Data: []byte{4}},
+		"README.md":                    {Data: []byte("not packed")},
+		"2.0.4/bt/recipe.json":         {Data: []byte(`{"profile":"bt"}`)},
+		"2.0.4/bt/payload.bin":         {Data: append(append([]byte{}, shared...), 1)},
+		"2.0.4/bt+formats/recipe.json": {Data: []byte(`{"profile":"bt+formats"}`)},
+		"2.0.4/bt+formats/payload.bin": {Data: append(append([]byte{}, shared...), 2)},
+		"1.1.2/clicker/recipe.json":    {Data: []byte(`{}`)},
+		"1.1.2/clicker/payload.bin":    {Data: []byte{3}},
+		"1.1.2/clicker/stray/ignored":  {Data: []byte{4}},
 	}
 	var a, b bytes.Buffer
 	if err := Pack(&a, tree); err != nil {

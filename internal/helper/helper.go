@@ -20,7 +20,7 @@
 //	{"cmd":"detect"}                             wait for disk mode, read the model
 //	{"cmd":"install","fw":"2.0.4","profile":"full","guid":"000A27..."}
 //	{"cmd":"restore","fw":""}
-//	{"cmd":"update","fw":"2.0.4","profile":"bt+flac","freebooted":false}
+//	{"cmd":"update","fw":"2.0.4","profile":"bt+formats","freebooted":false}
 //	{"cmd":"abort"}  stops the running request where it writes nothing to
 //	                 the iPod (flow.Abort); taken at once, answered only
 //	                 by an info event when refused

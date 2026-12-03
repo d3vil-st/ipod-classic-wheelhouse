@@ -16,7 +16,8 @@ Choose any combination in the app:
 - **Bluetooth audio** to headphones and speakers (needs the Bluetooth
   hardware mod described in bluewheel's
   [wiring guide](https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md))
-- **FLAC** playback
+- **FLAC, Ogg Opus and Ogg Vorbis** playback (decoded on the iPod's audio DSP; FLAC only on
+  the iPod with video)
 - **USB Mode › Audio**: the iPod becomes a USB sound card for your computer
 - **Album Year** in the album list
 - **Clicker** settings, a **24-hour clock** on the idle screen, and a
@@ -127,7 +128,7 @@ Every app also works as a command-line tool. The common commands:
 
 | Command | What it does |
 |---|---|
-| `wheelhouse install` | Install custom firmware (`--profile flac+bt+clicker` picks features, `--profile full` everything; the default is the default set) |
+| `wheelhouse install` | Install custom firmware (`--profile formats+bt+clicker` picks features, `--profile full` everything; the default is the default set) |
 | `wheelhouse update` | Replace the custom firmware only |
 | `wheelhouse restore` | Put Apple's firmware back (`--dfu` forces the DFU route) |
 | `wheelhouse partition` | Check the music partition against the disk, fix it, or erase and format it (asks first) |

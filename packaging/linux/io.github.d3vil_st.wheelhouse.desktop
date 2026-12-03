@@ -7,5 +7,5 @@ Exec=wheelhouse
 Icon=io.github.d3vil_st.wheelhouse
 Terminal=false
 Categories=Utility;
-Keywords=iPod;classic;firmware;Bluetooth;FLAC;
+Keywords=iPod;classic;firmware;Bluetooth;FLAC;Opus;Vorbis;
 StartupNotify=true

@@ -29,7 +29,7 @@ func TestSummarize(t *testing.T) {
 		t.Skip("no embedded 2.0.4 recipes in this build")
 	}
 	check("Apple's firmware", stock, "iPod classic (late 2009)", "Apple's firmware 2.0.4",
-		"Ready for custom firmware", "Add Bluetooth audio, FLAC playback, Album Year and more")
+		"Ready for custom firmware", "Add Bluetooth audio, Additional formats, Album Year and more")
 
 	s := Summarize(stock)
 	if !slices.Equal(s.Details, []string{"8K1234", "160 GB", "Mac", "—", "—", "64 MB", "—"}) ||
@@ -53,7 +53,7 @@ func TestSummarize(t *testing.T) {
 	video := device.DeviceInfo{UpdaterFamilyID: 25, Model: device.FamilyFirmware[25].Model, Firmware: "1.3",
 		VisibleBuildID: "1.3"}
 	check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
-		"Ready for custom firmware", "Add Bluetooth audio, FLAC playback, Album Year and more")
+		"Ready for custom firmware", "Add Bluetooth audio, Additional formats, Album Year and more")
 	if lr, err := bundle.LoadEmbedded("1.3", "full"); err == nil && bundle.IsRelease(lr.Version) {
 		running := video
 		running.BluewheelProfile, running.BluewheelVersion = lr.Profile, lr.Version

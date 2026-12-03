@@ -12,7 +12,7 @@
     <p>
       WheelHouse takes a stock iPod Classic to custom firmware in a few guided
       steps: it reads the iPod's model, lets you choose what to install
-      (Bluetooth audio, FLAC playback, Album Year, the click-wheel clicker and
+      (Bluetooth audio, FLAC, Opus and Vorbis playback, Album Year, the click-wheel clicker and
       more), and flashes it over USB.
     </p>
     <p>
