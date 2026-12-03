@@ -86,8 +86,9 @@ func Pack(w io.Writer, src fs.FS) error {
 	return err
 }
 
-// maxArchiveBytes bounds what Unpack inflates (the recipes are a few MB).
-const maxArchiveBytes = 256 << 20
+// maxArchiveBytes bounds what Unpack inflates and the window it takes (the tar of every recipe is ~300 MB:
+// each one with the additional formats carries the DSP's programs, which the long window stores once).
+const maxArchiveBytes = 512 << 20
 
 // Unpack reads an archive written by Pack into memory.
 func Unpack(archive []byte) (fs.FS, error) {
@@ -102,7 +103,8 @@ func Unpack(archive []byte) (fs.FS, error) {
 		return nil, fmt.Errorf("recipe archive: %w", err)
 	}
 	out := fstest.MapFS{}
-	tr := tar.NewReader(bytes.NewReader(tarball))
+	rd := bytes.NewReader(tarball)
+	tr := tar.NewReader(rd)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -114,11 +116,12 @@ func Unpack(archive []byte) (fs.FS, error) {
 		if hdr.Typeflag != tar.TypeReg || !fs.ValidPath(hdr.Name) || strings.Count(hdr.Name, "/") != 2 {
 			return nil, fmt.Errorf("recipe archive: unexpected entry %q", hdr.Name)
 		}
-		data, err := io.ReadAll(tr)
-		if err != nil {
-			return nil, fmt.Errorf("recipe archive: %w", err)
+		// the file's bytes where they lie in the tar (no second copy of it): Next leaves the reader at them
+		at := len(tarball) - rd.Len()
+		if hdr.Size < 0 || int64(at)+hdr.Size > int64(len(tarball)) {
+			return nil, fmt.Errorf("recipe archive: entry %q runs past the end", hdr.Name)
 		}
-		out[hdr.Name] = &fstest.MapFile{Data: data, Mode: 0o444}
+		out[hdr.Name] = &fstest.MapFile{Data: tarball[at : at+int(hdr.Size) : at+int(hdr.Size)], Mode: 0o444}
 	}
 }
 
