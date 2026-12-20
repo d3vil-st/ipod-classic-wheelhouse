@@ -41,7 +41,7 @@ static void idleAdd(guintptr h) { g_idle_add(tSource, (gpointer)h); }
 static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
 
 extern gboolean goKey(guintptr, guint, gboolean);
-extern gboolean goScroll(guintptr, double, double);
+extern gboolean goScroll(guintptr, double, double, gboolean);
 static gboolean tKeyPressed(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
 	return goKey((guintptr)d, keyval, TRUE);
 }
@@ -55,13 +55,63 @@ static void addKeyController(GtkWidget *w, guintptr h) {
 	gtk_widget_add_controller(w, c);
 }
 static gboolean tScroll(GtkEventControllerScroll *c, double dx, double dy, gpointer d) {
-	return goScroll((guintptr)d, dx, dy);
+	return goScroll((guintptr)d, dx, dy,
+	                gtk_event_controller_scroll_get_unit(c) == GDK_SCROLL_UNIT_SURFACE);
 }
 static void addScrollController(GtkWidget *w, guintptr h) {
 	GtkEventController *c = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
 	g_signal_connect_data(c, "scroll", G_CALLBACK(tScroll), (gpointer)h, NULL, 0);
 	gtk_widget_add_controller(w, c);
 }
+extern void goDraw(guintptr, cairo_t *, int, int);
+static void tDraw(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer d) { goDraw((guintptr)d, cr, w, h); }
+static void setDrawFunc(GtkWidget *a, guintptr h) {
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), tDraw, (gpointer)h, NULL);
+}
+extern void goDrag(guintptr, int, double, double);
+static void tDragBegin(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 0, x, y); }
+static void tDragUpdate(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 1, x, y); }
+static void tDragEnd(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 2, x, y); }
+static void addDrag(GtkWidget *w, guintptr h) {
+	GtkGesture *g = gtk_gesture_drag_new();
+	g_signal_connect_data(g, "drag-begin", G_CALLBACK(tDragBegin), (gpointer)h, NULL, 0);
+	g_signal_connect_data(g, "drag-update", G_CALLBACK(tDragUpdate), (gpointer)h, NULL, 0);
+	g_signal_connect_data(g, "drag-end", G_CALLBACK(tDragEnd), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(g));
+}
+// RGBA bytes into a cairo RGB24 surface (blue, green, red, unused in memory).
+static void imageSetRGBA(cairo_surface_t *s, const guchar *pix, int w, int h, int stride) {
+	cairo_surface_flush(s);
+	guchar *data = cairo_image_surface_get_data(s);
+	int ds = cairo_image_surface_get_stride(s);
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			const guchar *p = pix + y * stride + 4 * x;
+			guchar *q = data + y * ds + 4 * x;
+			q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = 255;
+		}
+	cairo_surface_mark_dirty(s);
+}
+static void paintImage(cairo_t *cr, cairo_surface_t *s, double x, double y, double w, double h) {
+	int iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+	cairo_save(cr);
+	cairo_rectangle(cr, x, y, w, h);
+	cairo_clip(cr);
+	cairo_translate(cr, x, y);
+	cairo_scale(cr, w / iw, h / ih);
+	cairo_set_source_surface(cr, s, 0, 0);
+	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
+	cairo_paint(cr);
+	cairo_restore(cr);
+}
+static void showTextCentred(cairo_t *cr, const char *t, double x, double y) {
+	cairo_text_extents_t e;
+	cairo_text_extents(cr, t, &e);
+	cairo_move_to(cr, x - e.width / 2 - e.x_bearing, y - e.height / 2 - e.y_bearing);
+	cairo_show_text(cr, t);
+}
+static gboolean styleDark(void) { return adw_style_manager_get_dark(adw_style_manager_get_default()); }
+
 static void pictureSetRGBA(GtkPicture *p, int w, int h, const guchar *data, gsize len, gsize stride) {
 	GBytes *b = g_bytes_new(data, len);
 	GdkTexture *t = gdk_memory_texture_new(w, h, GDK_MEMORY_R8G8B8A8, b, stride);
@@ -142,8 +192,8 @@ func goKey(h C.guintptr, keyval C.guint, down C.gboolean) C.gboolean {
 }
 
 //export goScroll
-func goScroll(h C.guintptr, dx, dy C.double) C.gboolean {
-	return gbool(cgo.Handle(h).Value().(func(float64, float64) bool)(float64(dx), float64(dy)))
+func goScroll(h C.guintptr, dx, dy C.double, surface C.gboolean) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func(float64, float64, bool) bool)(float64(dx), float64(dy), surface != 0))
 }
 
 // OnKey runs f for each key pressed (down) and released on the widget (and,
@@ -152,9 +202,10 @@ func (w *Widget) OnKey(f func(keyval uint, down bool) bool) {
 	C.addKeyController(w.w(), C.guintptr(cgo.NewHandle(f)))
 }
 
-// OnScroll runs f for each vertical scroll over the widget (dy > 0: down);
-// f returns true when it took it.
-func (w *Widget) OnScroll(f func(dx, dy float64) bool) {
+// OnScroll runs f for each vertical scroll over the widget (dy > 0: down):
+// in a mouse wheel's notches, or with surface true in pixels (a touchpad's
+// smooth scrolling); f returns true when it took it.
+func (w *Widget) OnScroll(f func(dx, dy float64, surface bool) bool) {
 	C.addScrollController(w.w(), C.guintptr(cgo.NewHandle(f)))
 }
 
@@ -643,4 +694,138 @@ func (p *Picture) SetRGBA(width, height, stride int, pix []byte) {
 	}
 	C.pictureSetRGBA(p.pic(), C.int(width), C.int(height), (*C.guchar)(unsafe.Pointer(&pix[0])),
 		C.gsize(len(pix)), C.gsize(stride))
+}
+
+// --- drawing ----------------------------------------------------------------
+
+// DrawingArea is a widget its draw function paints (gtk_drawing_area).
+type DrawingArea struct{ Widget }
+
+func NewDrawingArea() *DrawingArea { return &DrawingArea{widget(C.gtk_drawing_area_new())} }
+
+//export goDraw
+func goDraw(h C.guintptr, cr *C.cairo_t, w, ht C.int) {
+	cgo.Handle(h).Value().(func(*Cairo, int, int))(&Cairo{cr}, int(w), int(ht))
+}
+
+// SetDrawFunc sets what paints the area, given its size.
+func (a *DrawingArea) SetDrawFunc(f func(cr *Cairo, width, height int)) {
+	C.setDrawFunc(a.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// QueueDraw asks for the widget to be painted again.
+func (w *Widget) QueueDraw() { C.gtk_widget_queue_draw(w.w()) }
+
+// ScaleFactor is the display's device pixels for each of the widget's.
+func (w *Widget) ScaleFactor() int { return int(C.gtk_widget_get_scale_factor(w.w())) }
+
+//export goDrag
+func goDrag(h C.guintptr, phase C.int, x, y C.double) {
+	cgo.Handle(h).Value().(func(int, float64, float64))(int(phase), float64(x), float64(y))
+}
+
+// Drag phases (OnDrag).
+const (
+	DragBegin  = 0 // x, y: where it starts
+	DragUpdate = 1 // x, y: the offset from there
+	DragEnd    = 2 // x, y: the last offset
+)
+
+// OnDrag runs f as the primary button presses, drags and lets go on the
+// widget (a click is a drag that does not move).
+func (w *Widget) OnDrag(f func(phase int, x, y float64)) {
+	C.addDrag(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// Dark reports whether the application's style is dark now.
+func Dark() bool { return C.styleDark() != 0 }
+
+// Cairo is a cairo context, valid inside a draw function.
+type Cairo struct{ cr *C.cairo_t }
+
+func (c *Cairo) Save()                  { C.cairo_save(c.cr) }
+func (c *Cairo) Restore()               { C.cairo_restore(c.cr) }
+func (c *Cairo) NewPath()               { C.cairo_new_path(c.cr) }
+func (c *Cairo) ClosePath()             { C.cairo_close_path(c.cr) }
+func (c *Cairo) MoveTo(x, y float64)    { C.cairo_move_to(c.cr, C.double(x), C.double(y)) }
+func (c *Cairo) LineTo(x, y float64)    { C.cairo_line_to(c.cr, C.double(x), C.double(y)) }
+func (c *Cairo) Fill()                  { C.cairo_fill(c.cr) }
+func (c *Cairo) FillPreserve()          { C.cairo_fill_preserve(c.cr) }
+func (c *Cairo) Stroke()                { C.cairo_stroke(c.cr) }
+func (c *Cairo) SetLineWidth(w float64) { C.cairo_set_line_width(c.cr, C.double(w)) }
+func (c *Cairo) SetSourceRGB(r, g, b float64) {
+	C.cairo_set_source_rgb(c.cr, C.double(r), C.double(g), C.double(b))
+}
+func (c *Cairo) SetSourceRGBA(r, g, b, a float64) {
+	C.cairo_set_source_rgba(c.cr, C.double(r), C.double(g), C.double(b), C.double(a))
+}
+
+// Arc adds a circle's arc centred at (x, y), angles in radians clockwise.
+func (c *Cairo) Arc(x, y, r, from, to float64) {
+	C.cairo_arc(c.cr, C.double(x), C.double(y), C.double(r), C.double(from), C.double(to))
+}
+
+// RoundedRect adds a rectangle with corners of radius r.
+func (c *Cairo) RoundedRect(x, y, w, h, r float64) {
+	const half = 3.141592653589793 / 2
+	c.NewPath()
+	c.Arc(x+w-r, y+r, r, -half, 0)
+	c.Arc(x+w-r, y+h-r, r, 0, half)
+	c.Arc(x+r, y+h-r, r, half, 2*half)
+	c.Arc(x+r, y+r, r, 2*half, 3*half)
+	c.ClosePath()
+}
+
+// SetLinearGradient sets a vertical gradient from y0 (r0, g0, b0) to y1.
+func (c *Cairo) SetLinearGradient(y0, y1 float64, r0, g0, b0, r1, g1, b1 float64) {
+	p := C.cairo_pattern_create_linear(0, C.double(y0), 0, C.double(y1))
+	C.cairo_pattern_add_color_stop_rgb(p, 0, C.double(r0), C.double(g0), C.double(b0))
+	C.cairo_pattern_add_color_stop_rgb(p, 1, C.double(r1), C.double(g1), C.double(b1))
+	C.cairo_set_source(c.cr, p)
+	C.cairo_pattern_destroy(p)
+}
+
+// TextCentred shows text in a bold sans font of size px centred at (x, y).
+func (c *Cairo) TextCentred(text string, x, y, px float64) {
+	family := C.CString("Sans")
+	defer C.free(unsafe.Pointer(family))
+	C.cairo_select_font_face(c.cr, family, C.CAIRO_FONT_SLANT_NORMAL, C.CAIRO_FONT_WEIGHT_BOLD)
+	C.cairo_set_font_size(c.cr, C.double(px))
+	cstr(text, func(t *C.char) { C.showTextCentred(c.cr, t, C.double(x), C.double(y)) })
+}
+
+// PaintPixels paints img into the rectangle, each of its pixels a block
+// (nearest-neighbour scaling: no smoothing).
+func (c *Cairo) PaintPixels(img *Pixels, x, y, w, h float64) {
+	if img != nil && img.s != nil {
+		C.paintImage(c.cr, img.s, C.double(x), C.double(y), C.double(w), C.double(h))
+	}
+}
+
+// Pixels is a picture kept for painting (a cairo image surface).
+type Pixels struct {
+	s    *C.cairo_surface_t
+	W, H int
+}
+
+// NewPixels is a black w x h picture.
+func NewPixels(w, h int) *Pixels {
+	return &Pixels{s: C.cairo_image_surface_create(C.CAIRO_FORMAT_RGB24, C.int(w), C.int(h)), W: w, H: h}
+}
+
+// SetRGBA copies red, green, blue, alpha bytes (rows stride apart, the
+// image's size) into the image.
+func (i *Pixels) SetRGBA(pix []byte, stride int) {
+	if len(pix) < stride*(i.H-1)+4*i.W {
+		return
+	}
+	C.imageSetRGBA(i.s, (*C.guchar)(unsafe.Pointer(&pix[0])), C.int(i.W), C.int(i.H), C.int(stride))
+}
+
+// Destroy frees the image.
+func (i *Pixels) Destroy() {
+	if i != nil && i.s != nil {
+		C.cairo_surface_destroy(i.s)
+		i.s = nil
+	}
 }
