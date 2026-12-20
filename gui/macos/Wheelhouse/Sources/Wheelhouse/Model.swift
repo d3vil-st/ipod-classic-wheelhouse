@@ -241,6 +241,11 @@ struct Selection: Equatable {
     var chosen: Set<String>
     var demo = false
     var alwaysOn: [String] = [] // carried by every install, not offered
+    /// The features offered, where they are fewer than the manifest's (a
+    /// firmware installed as plugins); nil: the manifest's.
+    var offered: Set<String>? = nil
+    /// Whether this build has the demo variant for the firmware.
+    var demoBuilt = true
 
     static func preset(_ m: Manifest, _ fw: String, alwaysOn: [String]) -> Selection {
         Selection(chosen: Set(m.presets["full"]?[fw] ?? []), alwaysOn: alwaysOn)
@@ -260,12 +265,12 @@ struct Selection: Equatable {
     /// The chosen features (not the always-on ones).
     func names(_ m: Manifest, _ fw: String) -> [String] {
         m.features.filter { $0.firmwares.contains(fw) && chosen.contains($0.name) && excluded($0.name, m) == nil
-            && !alwaysOn.contains($0.name) }
+            && !alwaysOn.contains($0.name) && (offered?.contains($0.name) ?? true) }
             .map(\.name)
     }
 
     func demoAllowed(_ m: Manifest) -> Bool {
-        (m.variants["demo"]?.needsAny ?? []).contains(where: chosen.contains)
+        demoBuilt && (m.variants["demo"]?.needsAny ?? []).contains(where: chosen.contains)
     }
 
     /// The recipe name (bundle.Name).

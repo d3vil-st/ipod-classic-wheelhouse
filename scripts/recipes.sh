@@ -8,9 +8,10 @@
 #       RECIPES_SHA256=<hex> checks an archive or download before unpacking.
 #
 #   scripts/recipes.sh local [fw/features[+variant...] ...]
-#       (default: every feature set with sysinfo, which wheelhouse always
-#       installs, on every firmware bluewheel lists (the Classic's and the
-#       iPod with video's 1.3), with the +demo variants --
+#       (default: the plugins' bases of the Classic's firmwares, each
+#       recipe with every plugin, and every feature set with sysinfo, which
+#       wheelhouse always installs, of a firmware with no base (the iPod with
+#       video's 1.3), with the +demo variants --
 #       build.py --list-sets; variants: demo, debug, btlog, high,
 #       build.py's flags). RECIPE_JOBS=<n> builds n at a time (default: nproc).
 #       The default set is rebuilt only when bluewheel's build version
@@ -160,15 +161,18 @@ local_build() {
 		# always installs it (the iPod then names its build, for the
 		# post-install check and the next run's update check). A firmware
 		# without it (1.3 before bluewheel's 1.3 sysinfo): all of its sets.
-		# The plugins' bases (<fw>/base, 1.1.2/base+lba48) go in as they are:
-		# their sysinfo is a plugin. The waveform seek bar comes as a plugin
-		# only: its feature sets (half of every firmware's) stay out.
+		# A firmware with the plugins' base (<fw>/base, 1.1.2/base+lba48:
+		# the Classic's) gets its bases alone: their recipes list every
+		# plugin, and wheelhouse installs every combination of features as
+		# plugins of a base. Another (the iPod with video's 1.3) its feature
+		# sets.
 		mapfile -t targets < <(python3 "$bw/build.py" --list-sets | awk -F/ '
-			{ line[NR] = $0; fw[NR] = $1; if ($0 ~ /(\/|\+)sysinfo(\+|$)/) has[$1] = 1 }
+			{ line[NR] = $0; fw[NR] = $1
+			  if ($0 ~ /(\/|\+)sysinfo(\+|$)/) has[$1] = 1
+			  if ($0 ~ /\/base(\+|$)/) base[$1] = 1 }
 			END { for (i = 1; i <= NR; i++)
-				if (line[i] ~ /\/base(\+|$)/ ||
-				    (line[i] !~ /(\/|\+)waveform(\+|$)/ &&
-				     (!has[fw[i]] || line[i] ~ /(\/|\+)sysinfo(\+|$)/))) print line[i] }')
+				if (base[fw[i]] ? line[i] ~ /\/base(\+|$)/ :
+				    (!has[fw[i]] || line[i] ~ /(\/|\+)sysinfo(\+|$)/)) print line[i] }')
 		replace=(-replace)
 	fi
 	# BLUEWHEEL_INPUTS: a directory of inputs, or of per-firmware input

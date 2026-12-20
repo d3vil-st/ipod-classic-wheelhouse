@@ -144,6 +144,13 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 		t.Errorf("base: %v %q idle %q %q", info.BluewheelPlugins, info.BluewheelProfile,
 			info.BluewheelIdle, info.BluewheelVersion)
 	}
+	// base+demo: the demo bit is the base's, built in.
+	demo := ParseSysInfo(sysInfo("<key>Bluewheel</key>\n\t<string>v0.9.0+" +
+		strconv.Itoa(1<<18|1<<8|1<<0|1<<12) + "</string>\n\t<key>BluewheelInstalled</key>\n\t<string>" +
+		strconv.Itoa(1<<18|1<<8|1<<0) + "</string>"))
+	if demo.BluewheelProfile != "base+demo+bt" {
+		t.Errorf("base+demo: %q", demo.BluewheelProfile)
+	}
 	if info := ParseSysInfo(key("v0.2.0+272")); info.BluewheelPlugins || info.BluewheelIdle != "" {
 		t.Errorf("a feature set reads as a base: %+v", info)
 	}

@@ -128,7 +128,7 @@ func someFeatures(fw string) string {
 	var titles []string
 	n := 0
 	named := map[string]bool{} // groups
-	for _, f := range m.Choosable(fw) {
+	for _, f := range bundle.InstallFeatures(fw) {
 		if g := group[f.Name]; g != "" {
 			if named[g] {
 				continue // another choice of a group already named

@@ -1306,41 +1306,30 @@ func Profiles(out io.Writer, fw string) error {
 	return nil
 }
 
-// DeveloperPlugins are the plugins a base install offers on the command
-// line only: the debug pages, and the screen over USB, whose other end is
+// DeveloperPlugins are the plugins of a base the command line offers, not
+// the GUIs: the debug pages, and the screen over USB, whose other end is
 // bluewheel's remote.py.
 var DeveloperPlugins = []string{"debug", "remote"}
 
-// printPlugins lists what a base install on fw can put on the iPod, where
-// this build embeds the base (`wheelhouse profiles`).
+// printPlugins says how a firmware this build installs as plugins
+// (bundle.UsesPlugins) takes the features (`wheelhouse profiles`).
 func printPlugins(out io.Writer, fw, indent string) {
-	lr, err := bundle.LoadEmbedded(fw, bundle.BaseProfile)
-	if err != nil {
+	p := bundle.EmbeddedPlugins(fw, bundle.BaseProfile)
+	if p == nil {
 		return
 	}
-	fmt.Fprintf(out, "%sAs plugins (a preview: bluewheel %s), each a file the base firmware loads:\n",
-		indent, lr.Version)
-	var examples []string
-	for _, p := range lr.Plugins.Choosable() {
-		note := ""
-		switch {
-		case slices.Contains(DeveloperPlugins, p.Name):
-			note = " (for developers)"
-		case p.InsteadOf != "":
-			note = " (instead of " + p.InsteadOf + ")"
-		}
-		fmt.Fprintf(out, "%s  %-10s %s%s\n", indent, p.Name, p.Title, note)
-		if len(examples) < 2 && note == "" {
-			examples = append(examples, p.Name)
+	var dev []string
+	for _, name := range DeveloperPlugins {
+		if f, ok := p.Plugin(name); ok {
+			dev = append(dev, name+" ("+f.Title+")")
 		}
 	}
-	addons := ""
-	if bundle.Embedded(fw, bundle.BaseProfile+"+lba48") {
-		addons = " (+lba48: disks above 128 GiB, built into the base)"
+	fmt.Fprintf(out, "%sOn %s the features are plugins of one base firmware, each a file it loads; "+
+		"Settings > Plugins switches them on the iPod.", indent, fw)
+	if len(dev) > 0 {
+		fmt.Fprintf(out, " For developers also %s.", strings.Join(dev, ", "))
 	}
-	fmt.Fprintf(out, "%sInstall with `wheelhouse install --profile base+%s`%s; base+default and base+full "+
-		"take a preset's features as plugins. Settings > Plugins switches them on the iPod.\n",
-		indent, strings.Join(examples, "+"), addons)
+	fmt.Fprintln(out)
 }
 
 // printFeatures lists fw's features and the rules for combining them
@@ -1349,13 +1338,15 @@ func printFeatures(out io.Writer, fw, indent string) {
 	m := bundle.Features()
 	// A rule or variant naming none of fw's features (Bluetooth's on the
 	// iPod with video) does not apply there.
+	features := bundle.InstallFeatures(fw)
+	variants := bundle.InstallVariants(fw)
 	applies := func(names ...string) bool {
-		return slices.ContainsFunc(m.For(fw), func(f bundle.Feature) bool { return slices.Contains(names, f.Name) })
+		return slices.ContainsFunc(features, func(f bundle.Feature) bool { return slices.Contains(names, f.Name) })
 	}
-	for _, f := range m.Choosable(fw) {
+	for _, f := range features {
 		fmt.Fprintf(out, "%s%-10s %s\n%s%-10s %s\n", indent, f.Name, f.Title, indent, "", f.Description)
 	}
-	for v, spec := range m.Variants {
+	for v, spec := range variants {
 		if applies(spec.NeedsAny...) {
 			fmt.Fprintf(out, "%s%-10s %s\n", indent, "+"+v, spec.Description)
 		}
@@ -1371,7 +1362,7 @@ func printFeatures(out io.Writer, fw, indent string) {
 			rules = append(rules, f+" comes with "+strings.Join(others, "/"))
 		}
 	}
-	for v, spec := range m.Variants {
+	for v, spec := range variants {
 		if applies(spec.NeedsAny...) {
 			rules = append(rules, "+"+v+" needs "+strings.Join(spec.NeedsAny, "/"))
 		}

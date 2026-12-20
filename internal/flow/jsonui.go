@@ -334,17 +334,25 @@ type FeaturesJSON struct {
 	// AlwaysOn: features every install carries (where the firmware has
 	// them), not offered as a choice; a front end adds them to the name.
 	AlwaysOn []string `json:"always_on"`
-	// PluginOnly: features installed only as plugins (a base install,
-	// --profile base+<plugins>), never in a feature set: not offered as one.
-	PluginOnly []string `json:"plugin_only"`
+	// Plugins: per firmware this build installs as the plugins' base, the
+	// features a front end offers (bundle.InstallFeatures): any
+	// combination of them installs, named as a feature set is
+	// ("bt+clicker+sysinfo"), no demo variant. A firmware not listed
+	// installs the feature sets in Embedded.
+	Plugins map[string][]string `json:"plugins"`
 }
 
 // Features returns FeaturesJSON for this build.
 func Features() FeaturesJSON {
 	out := FeaturesJSON{Manifest: bundle.Features(), Embedded: map[string][]string{},
-		AlwaysOn: bundle.AlwaysOn, PluginOnly: bundle.PluginOnly}
+		AlwaysOn: bundle.AlwaysOn, Plugins: map[string][]string{}}
 	for _, id := range bundle.EmbeddedRecipes() {
 		out.Embedded[id.Firmware] = append(out.Embedded[id.Firmware], id.Profile)
+		if id.Profile == bundle.BaseProfile {
+			for _, f := range bundle.InstallFeatures(id.Firmware) {
+				out.Plugins[id.Firmware] = append(out.Plugins[id.Firmware], f.Name)
+			}
+		}
 	}
 	return out
 }

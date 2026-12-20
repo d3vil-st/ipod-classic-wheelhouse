@@ -32,7 +32,7 @@ func TestManifestPresetsAreValid(t *testing.T) {
 		}
 	}
 	for fw := range m.Presets[FullProfile] {
-		features := m.Preset(FullProfile, fw) // as a feature set: no PluginOnly feature
+		features := m.Preset(FullProfile, fw) // the preset as Resolve takes it
 		if err := m.Check(fw, features, nil); err != nil {
 			t.Errorf("full on %s: %v", fw, err)
 		}
@@ -62,16 +62,16 @@ func TestResolve(t *testing.T) {
 		{"1.1.2", "", "bt+clicker+clock24+lba48+sysinfo"},
 		{"2.0.4", "default+demo", "bt+clicker+clock24+sysinfo+demo"},
 		{"1.3", "", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
-		{"2.0.4", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
-		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+demo"},
-		{"1.1.2", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac"},
+		{"2.0.4", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform"},
+		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform+demo"},
+		{"1.1.2", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac+waveform"},
 		{"1.1.2", "usbdac", "sysinfo+usbdac"}, // Settings > USB Mode, bluewheel v0.5.0
 		// 2.0.5 since bluewheel v0.6.0: 2.0.4's features.
-		{"2.0.5", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
-		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+demo"},
+		{"2.0.5", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform"},
+		{"2.0.5", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform+demo"},
 		// Simple iAP (bluewheel v0.6.0; in full and default since v0.7.0).
 		{"2.0.4", "simpleiap", "simpleiap+sysinfo"},
-		{"2.0.5", "full+simpleiap", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac"},
+		{"2.0.5", "full+simpleiap", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform"},
 		{"1.1.2", "bt+simpleiap", "bt+simpleiap+sysinfo"},
 		{"1.1.2", "clock24", "clock24+sysinfo"}, // on 1.1.2 too since bluewheel v0.4.0
 		{"2.0.4", "formats+bt+clicker", "bt+clicker+formats+sysinfo"},

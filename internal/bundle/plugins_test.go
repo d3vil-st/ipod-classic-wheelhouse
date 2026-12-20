@@ -226,7 +226,16 @@ func TestResolveBase(t *testing.T) {
 		{"2.0.4", "base+full", "base", "albumyear+ble+clicker+clock24+formats+simpleiap+usbdac+waveform", ""},
 		{"2.0.4", "base+lba48", "", "", "not available on firmware 2.0.4"},
 		{"2.0.4", "base++bt", "", "", "empty part"},
-		{"2.0.4", "bt+clicker", "", "", "not a base install"},
+		// The Classic's feature-set names install as plugins.
+		{"2.0.4", "bt+clicker+sysinfo", "base", "bt+clicker", ""},
+		{"1.1.2", "bt+clicker+clock24+lba48+sysinfo", "base+lba48", "bt+clicker+clock24", ""},
+		{"2.0.4", "", "base", "bt+clicker+clock24", ""},
+		{"2.0.4", "core", "base", "", ""},
+		{"2.0.4", "bt+resampler", "base", "bt", ""},
+		{"2.0.4", "resampler", "base", "resampler", ""}, // Select refuses it
+		{"2.0.4", "bt+demo", "base+demo", "bt", ""},
+		{"1.1.2", "base+demo+lba48+ble", "base+lba48+demo", "ble", ""},
+		{"2.0.4", "clicker+demo", "", "", "demo needs one of"},
 	} {
 		recipe, chosen, err := ResolveBase(c.fw, c.spec)
 		if c.err != "" {
@@ -255,23 +264,5 @@ func TestInstallName(t *testing.T) {
 	}
 	if err := lr.SelectSpec("base+bt"); err == nil {
 		t.Error("base+bt took the base+lba48 recipe")
-	}
-}
-
-// TestWaveformPluginOnly: the waveform seek bar's feature sets are not
-// embedded, so a feature-set install neither offers nor takes it.
-func TestWaveformPluginOnly(t *testing.T) {
-	m := Features()
-	if _, err := m.Resolve("2.0.4", "waveform+clicker"); err == nil || !strings.Contains(err.Error(), "plugin only") {
-		t.Errorf("Resolve(waveform+clicker) = %v", err)
-	}
-	if slices.Contains(m.Preset(FullProfile, "1.1.2"), "waveform") ||
-		!slices.Contains(m.PluginPreset(FullProfile, "1.1.2"), "waveform") {
-		t.Error("full's waveform")
-	}
-	for _, f := range m.Choosable("2.0.4") {
-		if f.Name == "waveform" {
-			t.Error("Choosable offers waveform")
-		}
 	}
 }

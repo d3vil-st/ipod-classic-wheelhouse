@@ -322,37 +322,47 @@ func SelectionName(recipe string, chosen []string) string {
 var baseAddons = []string{"lba48"}
 
 // IsBaseSpec reports whether a profile names a base install: "base", or
-// "base+" and its addons and plugins ("base+lba48+bt+clicker"), where a
-// preset name ("base+default", "base+full") stands for its features.
+// "base+" and its addons and plugins ("base+lba48+bt+clicker").
 func IsBaseSpec(profile string) bool {
 	return profile == BaseProfile || strings.HasPrefix(profile, BaseProfile+"+")
 }
 
-// ResolveBase splits a base install's profile for fw into the recipe it
-// takes ("base", "base+lba48") and the plugins chosen (unchecked: Select
-// checks them against the recipe). A preset's features become plugins,
-// but for an addon (the recipe's) and sysinfo and resampler, which a base
-// has in other ways (sysinfo is a system plugin; Bluetooth's plugins carry
-// the resampler lock).
+// ResolveBase splits a profile for fw into the base recipe it takes
+// ("base", "base+lba48") and the plugins chosen (unchecked: Select checks
+// them against the recipe). It takes a base install's profile
+// ("base+lba48+bt+clicker") and a feature set's as the Classic's builds
+// before the plugins were named ("bt+clicker+lba48+sysinfo", "core",
+// "default", "full"; "" is the default preset): a preset stands for its
+// features; an addon (lba48) picks its recipe; sysinfo, a system plugin,
+// goes with every base install; the resampler lock comes with Bluetooth's
+// plugins (alone it is no plugin, which Select says). A variant (demo)
+// picks the base built so, after the addons: "base+lba48+demo".
 func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
-	if !IsBaseSpec(spec) {
-		return "", nil, fmt.Errorf("%q is not a base install", spec)
-	}
-	var addons []string
 	m := Features()
-	for _, part := range strings.Split(spec, "+")[1:] {
-		parts := []string{part}
-		preset := false
+	parts := strings.Split(spec, "+")
+	switch {
+	case spec == "":
+		parts = []string{m.DefaultFor(fw)}
+	case IsBaseSpec(spec):
+		parts = parts[1:]
+	}
+	var addons, variants []string
+	for _, part := range parts {
+		names := []string{part}
 		if _, ok := m.Presets[part]; ok {
-			if parts = m.PluginPreset(part, fw); parts == nil {
+			if names = m.Preset(part, fw); names == nil {
 				return "", nil, fmt.Errorf("no %s preset on firmware %s", part, fw)
 			}
-			preset = true
 		}
-		for _, p := range parts {
+		for _, p := range names {
 			switch {
 			case p == "":
 				return "", nil, fmt.Errorf("profile %q has an empty part", spec)
+			case p == "core" || p == "sysinfo":
+			case m.Variants[p].NeedsAny != nil:
+				if !slices.Contains(variants, p) {
+					variants = append(variants, p)
+				}
 			case slices.Contains(baseAddons, p):
 				if f, ok := m.Feature(p); ok && !slices.Contains(f.Firmwares, fw) {
 					return "", nil, fmt.Errorf("%s is not available on firmware %s", p, fw)
@@ -360,18 +370,30 @@ func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
 				if !slices.Contains(addons, p) {
 					addons = append(addons, p)
 				}
-			case preset && (p == "sysinfo" || p == "resampler"):
 			case !slices.Contains(chosen, p):
 				chosen = append(chosen, p)
 			}
 		}
 	}
+	// The resampler lock is Bluetooth's plugins' (bluewheel builds' excludes).
+	if i := slices.Index(chosen, "resampler"); i >= 0 &&
+		slices.ContainsFunc(m.Excludes["resampler"], func(f string) bool { return slices.Contains(chosen, f) }) {
+		chosen = slices.Delete(chosen, i, i+1)
+	}
+	for _, v := range variants {
+		if needs := m.Variants[v].NeedsAny; !slices.ContainsFunc(needs, func(f string) bool {
+			return slices.Contains(chosen, f)
+		}) {
+			return "", nil, fmt.Errorf("%s needs one of %s", v, strings.Join(needs, ", "))
+		}
+	}
 	sort.Strings(addons)
-	return strings.Join(append([]string{BaseProfile}, addons...), "+"), chosen, nil
+	sort.Strings(variants)
+	return strings.Join(append(append([]string{BaseProfile}, addons...), variants...), "+"), chosen, nil
 }
 
 // SelectSpec sets what a base recipe's install puts onto the iPod from a
-// base profile (ResolveBase), which must name this recipe.
+// profile (ResolveBase), which must name this recipe.
 func (lr *LoadedRecipe) SelectSpec(spec string) error {
 	if lr.Plugins == nil {
 		return fmt.Errorf("recipe %s/%s has no plugins", lr.Firmware, lr.Profile)
@@ -433,10 +455,13 @@ func (m *Manifest) DecodeBase(loaded, installed uint64) (name, idle string) {
 		}
 		return strings.Split(m.DecodeProfile(mask), "+")
 	}
-	var addons, chosen []string
+	var addons, variants, chosen []string
 	for _, n := range names(loaded &^ installed) {
-		if slices.Contains(baseAddons, n) {
+		switch {
+		case slices.Contains(baseAddons, n):
 			addons = append(addons, n)
+		case m.Variants[n].NeedsAny != nil: // the base built so (base+demo)
+			variants = append(variants, n)
 		}
 	}
 	for _, n := range names(installed) {
@@ -445,8 +470,9 @@ func (m *Manifest) DecodeBase(loaded, installed uint64) (name, idle string) {
 		}
 	}
 	sort.Strings(addons)
+	sort.Strings(variants)
 	sort.Strings(chosen)
-	name = strings.Join(append(append([]string{BaseProfile}, addons...), chosen...), "+")
+	name = strings.Join(append(append(append([]string{BaseProfile}, addons...), variants...), chosen...), "+")
 	var off []string
 	for _, n := range names(installed &^ loaded) {
 		if n != "core" {

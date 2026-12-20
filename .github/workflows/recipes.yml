@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The recipes every release embeds: bluewheel's build.py --without-firmware
-# for every feature set wheelhouse installs (scripts/recipes.sh,
+# for every recipe wheelhouse installs: the Classic's plugins' bases and
+# the iPod with video's feature sets (scripts/recipes.sh,
 # RECIPES_WITHOUT_FIRMWARE=1). Their goldens come from bluewheel's committed
 # firmware/goldens.json, recorded by its release.py at the release, for the
 # same version and byte-identical output; Fedora 45, as where they were

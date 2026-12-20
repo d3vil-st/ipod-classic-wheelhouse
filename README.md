@@ -20,8 +20,11 @@ Choose any combination in the app:
   the iPod with video)
 - **USB Mode › Audio**: the iPod becomes a USB sound card for your computer
 - **Album Year** in the album list
+- **Waveform seek bar**: Now Playing's position bar shows the track's
+  waveform (iPod classic)
 - **Clicker** settings, a **24-hour clock** on the idle screen, and a
-  **resampler lock** for bit-perfect 44.1 kHz output
+  **resampler lock** for bit-perfect 44.1 kHz output (on the iPod classic
+  it comes with Bluetooth audio)
 - **Disks above 128 GB** on the 2007 model, in the firmware and in button
   Disk Mode
 - **Simple iAP**: the iPod answers library and Now Playing requests from
@@ -31,6 +34,11 @@ Choose any combination in the app:
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
 model). **full** is everything, Simple iAP included.
+
+On the iPod classic each feature is a plugin: one base firmware, and a file
+for each feature you chose, which it loads at start. **Settings › Plugins**
+on the iPod switches them on and off; a change takes effect when the iPod
+restarts.
 
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.
