@@ -17,3 +17,5 @@ void wh_text_centred(GtkSnapshot *s, GtkWidget *w, const char *text, double cx, 
                      const GdkRGBA *c);
 void wh_texture(GtkSnapshot *s, GdkTexture *t, double x, double y, double w, double h, gboolean nearest);
 GdkTexture *wh_texture_new_rgba(int w, int h, const guchar *pix, gsize len, gsize stride);
+void wh_text_block(GtkSnapshot *s, GtkWidget *w, const char *text, double cx, double cy, double width, double px,
+                   gboolean heading, const GdkRGBA *c);

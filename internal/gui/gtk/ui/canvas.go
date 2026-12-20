@@ -143,3 +143,15 @@ func (s *Snapshot) Texture(t *Texture, x, y, w, h float64, nearest bool) {
 
 // QueueDraw on a canvas asks for it to be drawn again.
 func (c *Canvas) QueueDraw() { c.Widget.QueueDraw() }
+
+// TextBlock shows text px pixels high wrapped to width, each line centred,
+// the block centred at (cx, cy); its first line bold with heading.
+func (s *Snapshot) TextBlock(on *Canvas, text string, cx, cy, width, px float64, heading bool, c RGBA) {
+	t := C.CString(text)
+	defer C.free(unsafe.Pointer(t))
+	h := C.gboolean(0)
+	if heading {
+		h = 1
+	}
+	C.wh_text_block(s.s, on.w(), t, C.double(cx), C.double(cy), C.double(width), C.double(px), h, c.gdk())
+}

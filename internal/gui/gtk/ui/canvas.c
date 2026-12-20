@@ -12,6 +12,7 @@
 #include "canvas.h"
 
 #include <math.h>
+#include <string.h>
 
 typedef struct {
 	GtkWidget parent;
@@ -131,4 +132,37 @@ GdkTexture *wh_texture_new_rgba(int w, int h, const guchar *pix, gsize len, gsiz
 	GdkTexture *t = gdk_memory_texture_new(w, h, GDK_MEMORY_R8G8B8A8, b, stride);
 	g_bytes_unref(b);
 	return t;
+}
+
+// Text of px pixels wrapped to `width`, each line centred, the block centred
+// at (cx, cy); a bold first line when `heading`.
+void wh_text_block(GtkSnapshot *s, GtkWidget *w, const char *text, double cx, double cy, double width, double px,
+                   gboolean heading, const GdkRGBA *c) {
+	PangoLayout *l = gtk_widget_create_pango_layout(w, NULL);
+	if (heading) {
+		const char *nl = strchr(text, '\n');
+		char *first = g_markup_escape_text(text, nl ? (gssize)(nl - text) : -1);
+		char *rest = nl ? g_markup_escape_text(nl, -1) : g_strdup("");
+		char *markup = g_strdup_printf("<b>%s</b>%s", first, rest);
+		pango_layout_set_markup(l, markup, -1);
+		g_free(markup);
+		g_free(rest);
+		g_free(first);
+	} else {
+		pango_layout_set_text(l, text, -1);
+	}
+	PangoFontDescription *f = pango_font_description_from_string("Sans");
+	pango_font_description_set_absolute_size(f, px * PANGO_SCALE);
+	pango_layout_set_font_description(l, f);
+	pango_font_description_free(f);
+	pango_layout_set_width(l, (int)(width * PANGO_SCALE));
+	pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
+	pango_layout_set_alignment(l, PANGO_ALIGN_CENTER);
+	int lw, lh;
+	pango_layout_get_pixel_size(l, &lw, &lh);
+	gtk_snapshot_save(s);
+	gtk_snapshot_translate(s, &GRAPHENE_POINT_INIT(cx - width / 2, cy - lh / 2.0));
+	gtk_snapshot_append_layout(s, l, c);
+	gtk_snapshot_restore(s);
+	g_object_unref(l);
 }

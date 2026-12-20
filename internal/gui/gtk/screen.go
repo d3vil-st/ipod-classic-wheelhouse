@@ -6,9 +6,9 @@ package gtk
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -68,6 +68,9 @@ type ipodView struct {
 	blocks  int
 	layout  remote.Layout
 	pressed string // "select", a ring button, or "" (drawn pressed)
+	// message is said on the screen while there is no picture: why there is
+	// none ("No iPod connected", "No screen over USB", …).
+	message string
 }
 
 // openScreen opens the screen window (one at a time).
@@ -89,12 +92,13 @@ func (w *window) openScreen() {
 		int(math.Ceil((remote.BodyHeight+4)*320/remote.ScreenWidth))+extra)
 	w.screen = win
 
-	view := &ipodView{}
+	view := &ipodView{message: "Looking for the iPod…"}
 	view.area = ui.NewCanvas(view.draw)
 	view.area.SetHExpand(true)
 	view.area.SetVExpand(true)
 	view.area.SetSizeRequest(200, 330)
-	status := label("Looking for the iPod…", "dim-label", "caption")
+	status := label("", "dim-label", "caption")
+	status.SetVisible(false)
 	status.SetHAlign(ui.AlignCenter)
 	status.SetXAlign(0.5)
 	hint := label("Click or drag the wheel, or the mouse wheel or touchpad · arrows and Enter: the buttons",
@@ -230,25 +234,51 @@ func (w *window) openScreen() {
 		return false
 	})
 
+	// alive is when the iPod last answered (UnixNano); the window's watchdog
+	// below says so when it stops, even if a USB call never returns.
+	var alive atomic.Int64
 	show := func(img *image.RGBA) {
+		alive.Store(time.Now().UnixNano())
 		ui.IdleAdd(func() {
 			if w.screen != win {
 				return
 			}
-			view.frame = img
+			view.frame, view.message = img, ""
 			view.texture.Unref()
 			view.texture = nil // made for its size when drawn
 			view.area.QueueDraw()
 		})
 	}
-	say := func(text string, needsAccess bool) {
+	// say puts a state on the iPod's screen (its picture gone: an old one
+	// would look frozen) and, under the iPod, its details.
+	say := func(screen, caption string, needsAccess bool) {
 		ui.IdleAdd(func() {
-			if w.screen == win {
-				status.SetText(text)
-				access.SetVisible(needsAccess)
+			if w.screen != win {
+				return
+			}
+			status.SetText(caption)
+			status.SetVisible(caption != "")
+			access.SetVisible(needsAccess)
+			if screen != "" {
+				view.frame, view.message = nil, screen
+				view.texture.Unref()
+				view.texture = nil
+				view.area.QueueDraw()
 			}
 		})
 	}
+	ui.TimeoutAdd(1000, func() bool {
+		if w.screen != win {
+			return false
+		}
+		if view.frame != nil && time.Since(time.Unix(0, alive.Load())) > 3*time.Second {
+			view.frame, view.message = nil, "The iPod is not answering\nIs it still connected?"
+			view.texture.Unref()
+			view.texture = nil
+			view.area.QueueDraw()
+		}
+		return true
+	})
 	open := func() (remoteDevice, error) {
 		if w.demo {
 			return remote.NewDemo(), nil
@@ -319,6 +349,9 @@ func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
 		s.Texture(v.texture, sx, sy, sw, sh, exact)
 	} else {
 		s.FillRounded(sx, sy, sw, sh, 0, ui.RGBA{.10, .10, .11, 1})
+		if v.message != "" {
+			s.TextBlock(v.area, v.message, sx+sw/2, sy+sh/2, sw*0.84, sh/16, true, ui.RGBA{.85, .86, .88, 1})
+		}
 	}
 
 	// The click wheel: its ring, the pressed quarter darker, the labels.
@@ -372,7 +405,7 @@ func blocks(img *image.RGBA, k int) *image.RGBA {
 
 // runScreen is the screen window's goroutine, until stop closes.
 func runScreen(open func() (remoteDevice, error), events <-chan screenEvent, stop <-chan struct{},
-	show func(*image.RGBA), say func(string, bool)) {
+	show func(*image.RGBA), say func(string, string, bool)) {
 	stopped := func(d time.Duration) bool {
 		select {
 		case <-stop:
@@ -399,7 +432,7 @@ func runScreen(open func() (remoteDevice, error), events <-chan screenEvent, sto
 		if err == nil {
 			return // the window closed
 		}
-		say(fmt.Sprintf("The iPod stopped answering (%v). Looking for it again…", err), false)
+		say("The iPod stopped answering\nLooking for it again…", err.Error(), false)
 		if stopped(time.Second) {
 			return
 		}
@@ -409,12 +442,12 @@ func runScreen(open func() (remoteDevice, error), events <-chan screenEvent, sto
 // serveScreen shows the iPod's pictures and sends it the window's buttons
 // and wheel until stop closes (nil) or the iPod fails (its error).
 func serveScreen(c *remote.Client, events <-chan screenEvent, stop <-chan struct{},
-	show func(*image.RGBA), say func(string, bool)) error {
+	show func(*image.RGBA), say func(string, string, bool)) error {
 	s, err := remote.NewScreen(c)
 	if err != nil {
 		return err
 	}
-	say("Connected. The iPod shows its menus once the computer has ejected its disk.", false)
+	say("Connected", "The iPod shows its menus once the computer has ejected its disk.", false)
 	down := map[string]bool{}
 	defer func() { // no button stays held on the iPod
 		for button := range down {
@@ -474,15 +507,18 @@ func serveScreen(c *remote.Client, events <-chan screenEvent, stop <-chan struct
 	}
 }
 
-// screenAdvice says why the iPod's screen can't be opened and what to do,
-// and whether it is USB access (the access steps help).
-func screenAdvice(err error) (string, bool) {
+// screenAdvice says why the iPod's screen can't be opened: what the drawn
+// screen says, the details under the iPod, and whether it is USB access
+// (the access steps help).
+func screenAdvice(err error) (screen, caption string, needsAccess bool) {
 	switch {
 	case errors.Is(err, device.ErrNoRemoteInterface):
-		return "This iPod has no screen interface. It needs the Screen over USB plugin, and on the " +
-			"iPod Settings › USB Mode › Screen; then take the cable out and put it in again.", false
+		// Settings > USB Mode on Disk (or Audio), the plugin not there, or
+		// the bootloader's Disk Mode, which has no plugins at all.
+		return "No screen over USB\nOn the iPod: Settings › USB Mode › Screen, then connect it again. " +
+			"(The bootloader's Disk Mode has none.)", "", false
 	case currentAccess() != accessDirect:
-		return "WheelHouse can't open the iPod's USB device as this user (" + err.Error() + ").", true
+		return "No USB access\nWheelHouse can't open the iPod as this user.", err.Error(), true
 	}
-	return "Connect the iPod (" + err.Error() + ").", false
+	return "No iPod connected\nConnect it with its cable.", "", false
 }
