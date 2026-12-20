@@ -18,8 +18,10 @@ package ui
 
 /*
 #cgo pkg-config: gtk4 libadwaita-1
+#cgo LDFLAGS: -lm
 #include <stdlib.h>
 #include <adwaita.h>
+#include <math.h>
 
 extern void goSignal(gpointer, gpointer, guintptr);
 extern gboolean goSignalBool(gpointer, guintptr);
@@ -92,17 +94,49 @@ static void imageSetRGBA(cairo_surface_t *s, const guchar *pix, int w, int h, in
 		}
 	cairo_surface_mark_dirty(s);
 }
+// The picture into the rectangle, "sharp bilinear" (as emulators scale): blown
+// up by the nearest whole factor at or above the rectangle's size in device
+// pixels, each pixel a block, then smoothed down to the rectangle. At a whole
+// multiple that is the blocks alone; at any other size every pixel stays the
+// same width, where nearest-neighbour alone draws some one device pixel wide
+// and some two (jagged text at a display's fractional scale).
 static void paintImage(cairo_t *cr, cairo_surface_t *s, double x, double y, double w, double h) {
 	int iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+	double dw = w, dh = h;
+	cairo_user_to_device_distance(cr, &dw, &dh);
+	dw = fabs(dw);
+	int k = (int)ceil(dw / iw - 0.01);
+	if (k < 1)
+		k = 1;
+	cairo_surface_t *src = s;
+	if (k > 1) {
+		src = cairo_image_surface_create(CAIRO_FORMAT_RGB24, iw * k, ih * k);
+		cairo_t *big = cairo_create(src);
+		cairo_scale(big, k, k);
+		cairo_set_source_surface(big, s, 0, 0);
+		cairo_pattern_set_filter(cairo_get_source(big), CAIRO_FILTER_NEAREST);
+		cairo_paint(big);
+		cairo_destroy(big);
+	}
+	int exact = fabs(dw - (double)iw * k) < 0.5;
 	cairo_save(cr);
 	cairo_rectangle(cr, x, y, w, h);
 	cairo_clip(cr);
 	cairo_translate(cr, x, y);
-	cairo_scale(cr, w / iw, h / ih);
-	cairo_set_source_surface(cr, s, 0, 0);
-	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
+	cairo_scale(cr, w / (iw * k), h / (ih * k));
+	cairo_set_source_surface(cr, src, 0, 0);
+	cairo_pattern_set_filter(cairo_get_source(cr), exact ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
 	cairo_paint(cr);
 	cairo_restore(cr);
+	if (src != s)
+		cairo_surface_destroy(src);
+}
+// The device pixels for each unit cairo draws in (the display's scale, which
+// may be fractional).
+static double deviceScale(cairo_t *cr) {
+	double dx = 1, dy = 0;
+	cairo_user_to_device_distance(cr, &dx, &dy);
+	return hypot(dx, dy);
 }
 static void showTextCentred(cairo_t *cr, const char *t, double x, double y) {
 	cairo_text_extents_t e;
@@ -743,6 +777,10 @@ func Dark() bool { return C.styleDark() != 0 }
 // Cairo is a cairo context, valid inside a draw function.
 type Cairo struct{ cr *C.cairo_t }
 
+// DeviceScale is the device pixels for each unit drawn: the display's scale
+// as cairo renders it, fractional where the display's is.
+func (c *Cairo) DeviceScale() float64 { return float64(C.deviceScale(c.cr)) }
+
 func (c *Cairo) Save()                  { C.cairo_save(c.cr) }
 func (c *Cairo) Restore()               { C.cairo_restore(c.cr) }
 func (c *Cairo) NewPath()               { C.cairo_new_path(c.cr) }
@@ -794,8 +832,9 @@ func (c *Cairo) TextCentred(text string, x, y, px float64) {
 	cstr(text, func(t *C.char) { C.showTextCentred(c.cr, t, C.double(x), C.double(y)) })
 }
 
-// PaintPixels paints img into the rectangle, each of its pixels a block
-// (nearest-neighbour scaling: no smoothing).
+// PaintPixels paints img into the rectangle, its pixels sharp: blocks of
+// whole device pixels, smoothed only to fit a size between two whole
+// multiples (paintImage).
 func (c *Cairo) PaintPixels(img *Pixels, x, y, w, h float64) {
 	if img != nil && img.s != nil {
 		C.paintImage(c.cr, img.s, C.double(x), C.double(y), C.double(w), C.double(h))

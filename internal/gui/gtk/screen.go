@@ -282,13 +282,16 @@ var (
 )
 
 // draw paints the iPod centred in the area, its screen sharp: a whole
-// number of device pixels for each of the screen's where it fits.
+// number of device pixels for each of the screen's where it fits, and
+// sharp-bilinear between (ui.Cairo.PaintPixels).
 func (v *ipodView) draw(cr *ui.Cairo, width, height int) {
 	columns := 320
 	if v.picture != nil {
 		columns = v.picture.W
 	}
-	l := remote.Fit(float64(width), float64(height), float64(v.area.ScaleFactor()), columns, 1.0)
+	// The scale cairo renders at, which is the display's even when it is
+	// fractional (150 %), where the widget's scale factor rounds it up.
+	l := remote.Fit(float64(width), float64(height), cr.DeviceScale(), columns, 1.0)
 	v.layout = l
 	c := silverShell
 	if ui.Dark() {
