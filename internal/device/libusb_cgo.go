@@ -466,6 +466,32 @@ func (d *USBDevice) BulkEndpoints(iface int) (inEP, outEP uint8, err error) {
 	return inEP, outEP, nil
 }
 
+// FindInterface returns the number of the active configuration's
+// interface of this class, subclass and protocol (any of its alternate
+// settings), or -1 when it has none.
+func (d *USBDevice) FindInterface(class, subclass, protocol uint8) (int, error) {
+	if d == nil || d.handle == nil {
+		return -1, errors.New("USB: device closed")
+	}
+	dev := C.libusb_get_device(d.handle)
+	var cfg *C.struct_libusb_config_descriptor
+	if rc := C.libusb_get_active_config_descriptor(dev, &cfg); rc != 0 {
+		return -1, libusbErr("libusb_get_active_config_descriptor", rc)
+	}
+	defer C.libusb_free_config_descriptor(cfg)
+	ifaces := (*[1 << 10]C.struct_libusb_interface)(unsafe.Pointer(cfg._interface))[:cfg.bNumInterfaces:cfg.bNumInterfaces]
+	for i := range ifaces {
+		settings := (*[1 << 10]C.struct_libusb_interface_descriptor)(unsafe.Pointer(ifaces[i].altsetting))[:ifaces[i].num_altsetting:ifaces[i].num_altsetting]
+		for _, set := range settings {
+			if uint8(set.bInterfaceClass) == class && uint8(set.bInterfaceSubClass) == subclass &&
+				uint8(set.bInterfaceProtocol) == protocol {
+				return int(set.bInterfaceNumber), nil
+			}
+		}
+	}
+	return -1, nil
+}
+
 // libusbErr turns a libusb negative rc into a Go error with the human name.
 func libusbErr(op string, rc C.int) error {
 	cname := C.libusb_error_name(rc)

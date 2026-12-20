@@ -54,6 +54,9 @@ Commands:
   sync-clock Set the iPod's clock to this computer's local time (disk mode;
              iPod classic), and print what it read before and after. Install
              and update do the same once the new firmware runs.
+  remote     The iPod's screen and buttons over USB (the Screen over USB
+             plugin, Settings > USB Mode on Screen): info, shot out.png,
+             key <button>..., wheel <steps>... ("wheelhouse remote help").
   profiles   List the features this build can install, and how to combine them.
   features   --json: the feature manifest and embedded recipes, for front ends.
   setup-usb  Optional, Linux: always let your user reach the iPod, so
@@ -361,6 +364,11 @@ func main() {
 		mustBeOnlyInstance() // it takes over the iPod's USB connection
 		if err := flow.SyncClockCLI(os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "sync-clock:", err)
+			os.Exit(1)
+		}
+	case "remote":
+		if err := runRemote(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "remote:", err)
 			os.Exit(1)
 		}
 	case "status":
