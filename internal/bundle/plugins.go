@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package bundle
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// PluginsSchemaV1 is the schema of a base recipe's `plugins` entry
+// (bluewheel build.py plugins_manifest).
+const PluginsSchemaV1 = "bluewheel-plugins-v1"
+
+// BaseProfile is the profile of the plugins' base: one firmware per iPod
+// firmware that loads the features from files (plugins) on its rsrc volume.
+// Its recipes are "base" and "base+<addon>" ("base+lba48" on 1.1.2).
+const BaseProfile = "base"
+
+// pluginsFile is the JSON shape of a base recipe's `plugins`.
+type pluginsFile struct {
+	Schema    string `json:"schema"`
+	Directory string `json:"directory"`
+	Suffix    string `json:"suffix"`
+	Store     struct {
+		Offset  uint32 `json:"offset"`
+		Version int    `json:"version"`
+	} `json:"store"`
+	SafeFile string           `json:"safe_file"`
+	Files    []pluginFileJSON `json:"files"`
+}
+
+type pluginBlobJSON struct {
+	Blob   string `json:"blob"`
+	Size   int    `json:"size"`
+	SHA256 string `json:"sha256"`
+	RAM    int    `json:"ram"`
+}
+
+type pluginFileJSON struct {
+	Name        string           `json:"name"`
+	Bit         int              `json:"bit"`
+	Title       string           `json:"title"`
+	Description string           `json:"description"`
+	Always      bool             `json:"always"`
+	Debug       bool             `json:"debug"`
+	Shared      bool             `json:"shared"`
+	Requires    []string         `json:"requires"`
+	InsteadOf   string           `json:"instead_of"`
+	CJKGlyphs   *recipeCJKGlyphs `json:"cjk_glyphs"`
+	pluginBlobJSON
+	Sidecar *pluginBlobJSON `json:"sidecar"`
+}
+
+// Plugins is a base recipe's plugins, their files loaded and checked.
+type Plugins struct {
+	Directory   string // on the rsrc volume: "plugins"
+	Suffix      string // ".bwp"
+	StoreOffset uint32 // where in the bundle the store's record goes
+	SafeFile    string // the music partition's file that starts the iPod with no plugin
+	Files       []Plugin
+}
+
+// Plugin is one plugin of a base recipe, in load order.
+type Plugin struct {
+	Name        string
+	Bit         int // its bit in sysinfo's Bluewheel and BluewheelInstalled masks
+	Title       string
+	Description string
+	Always      bool     // a system plugin: on the iPod with every base install
+	Debug       bool     // the debug switch: the sidecars go with it
+	Shared      bool     // there for the plugins that require it, no choice of its own
+	Requires    []string // put on the iPod with it
+	InsteadOf   string   // the plugin it stands in for: one of the two
+	CJKGlyphs   *MSECJKGlyphs
+	Data        []byte
+	RAM         int    // what it takes of OSOS's heap while loaded
+	Sidecar     []byte // its debug file, nil without one
+	SidecarRAM  int
+}
+
+// Plugin returns the plugin called name.
+func (p *Plugins) Plugin(name string) (Plugin, bool) {
+	for _, f := range p.Files {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return Plugin{}, false
+}
+
+// Choosable is what an install offers: every plugin but the system ones and
+// those only there for others.
+func (p *Plugins) Choosable() []Plugin {
+	var out []Plugin
+	for _, f := range p.Files {
+		if !f.Always && !f.Shared {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// loadPlugins parses a base recipe's `plugins` and reads its blobs.
+func loadPlugins(pf *pluginsFile, read func(string) ([]byte, error)) (*Plugins, error) {
+	if pf.Schema != PluginsSchemaV1 {
+		return nil, fmt.Errorf("plugins: schema %q not supported (want %q)", pf.Schema, PluginsSchemaV1)
+	}
+	if pf.Directory == "" || strings.ContainsAny(pf.Directory, "/\\") || pf.Suffix == "" {
+		return nil, fmt.Errorf("plugins: directory %q, suffix %q", pf.Directory, pf.Suffix)
+	}
+	if pf.Store.Version != 1 {
+		return nil, fmt.Errorf("plugins: store version %d not supported", pf.Store.Version)
+	}
+	blob := func(name string, b pluginBlobJSON) ([]byte, error) {
+		data, err := read(b.Blob)
+		if err != nil {
+			return nil, fmt.Errorf("plugins: %s: %w", name, err)
+		}
+		if len(data) != b.Size {
+			return nil, fmt.Errorf("plugins: %s is %d bytes; recipe says %d", name, len(data), b.Size)
+		}
+		if b.SHA256 == "" {
+			return nil, fmt.Errorf("plugins: %s has no sha256", name)
+		}
+		if err := checkSHA("plugins: "+name, data, b.SHA256); err != nil {
+			return nil, err
+		}
+		return data, nil
+	}
+	out := &Plugins{Directory: pf.Directory, Suffix: pf.Suffix, StoreOffset: pf.Store.Offset,
+		SafeFile: pf.SafeFile}
+	names, bits := map[string]bool{}, map[int]string{}
+	for _, f := range pf.Files {
+		if f.Name == "" || strings.ContainsAny(f.Name, "/\\.+") || names[f.Name] {
+			return nil, fmt.Errorf("plugins: bad or repeated name %q", f.Name)
+		}
+		if other, ok := bits[f.Bit]; ok || f.Bit < 0 || f.Bit > 30 {
+			return nil, fmt.Errorf("plugins: %s: bit %d (%s has it)", f.Name, f.Bit, other)
+		}
+		names[f.Name], bits[f.Bit] = true, f.Name
+		p := Plugin{Name: f.Name, Bit: f.Bit, Title: f.Title, Description: f.Description,
+			Always: f.Always, Debug: f.Debug, Shared: f.Shared,
+			Requires: append([]string(nil), f.Requires...), InsteadOf: f.InsteadOf, RAM: f.RAM}
+		if f.CJKGlyphs != nil {
+			p.CJKGlyphs = &MSECJKGlyphs{FontTemplate: f.CJKGlyphs.Font,
+				Ppems: append([]int(nil), f.CJKGlyphs.Ppems...)}
+		}
+		var err error
+		if p.Data, err = blob(f.Name, f.pluginBlobJSON); err != nil {
+			return nil, err
+		}
+		if f.Sidecar != nil {
+			if p.Sidecar, err = blob(f.Name+"-debug", *f.Sidecar); err != nil {
+				return nil, err
+			}
+			p.SidecarRAM = f.Sidecar.RAM
+		}
+		out.Files = append(out.Files, p)
+	}
+	for _, f := range out.Files {
+		for _, r := range append(slices.Clone(f.Requires), f.InsteadOf) {
+			if r != "" && !names[r] {
+				return nil, fmt.Errorf("plugins: %s names %s, which the recipe does not have", f.Name, r)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Select resolves what the user chose (plugin names) into what goes onto
+// the iPod, in load order: the system plugins, the chosen ones and what
+// they require. It refuses a name the recipe does not have, a shared or
+// system plugin named on its own, and a plugin with the one it stands in
+// for.
+func (p *Plugins) Select(chosen []string) ([]string, error) {
+	on := map[string]bool{}
+	for _, f := range p.Files {
+		if f.Always {
+			on[f.Name] = true
+		}
+	}
+	for _, name := range chosen {
+		f, ok := p.Plugin(name)
+		switch {
+		case !ok:
+			var names []string
+			for _, c := range p.Choosable() {
+				names = append(names, c.Name)
+			}
+			return nil, fmt.Errorf("no plugin %q (plugins: %s)", name, strings.Join(names, ", "))
+		case f.Shared:
+			return nil, fmt.Errorf("plugin %s goes onto the iPod with the plugins that need it", name)
+		}
+		on[name] = true
+	}
+	for _, f := range p.Files {
+		if on[f.Name] {
+			for _, r := range f.Requires {
+				on[r] = true
+			}
+		}
+	}
+	var out []string
+	for _, f := range p.Files {
+		if on[f.Name] {
+			if f.InsteadOf != "" && on[f.InsteadOf] {
+				return nil, fmt.Errorf("%s is %s and more: an iPod gets one of the two", f.Name, f.InsteadOf)
+			}
+			out = append(out, f.Name)
+		}
+	}
+	return out, nil
+}
+
+// PluginFile is one file a plugin install writes into the rsrc volume.
+type PluginFile struct {
+	Path string // on the rsrc volume: "plugins/bt.bwp"
+	Data []byte
+}
+
+// FilesFor is what the selection (Select's) writes into the rsrc volume,
+// in order: each plugin's file, then its sidecar when the debug plugin is
+// among them (bluewheel build.py's order).
+func (p *Plugins) FilesFor(selected []string) []PluginFile {
+	debug := false
+	for _, f := range p.Files {
+		if f.Debug && slices.Contains(selected, f.Name) {
+			debug = true
+		}
+	}
+	var out []PluginFile
+	for _, f := range p.Files {
+		if !slices.Contains(selected, f.Name) {
+			continue
+		}
+		out = append(out, PluginFile{Path: p.Directory + "/" + f.Name + p.Suffix, Data: f.Data})
+		if debug && f.Sidecar != nil {
+			out = append(out, PluginFile{Path: p.Directory + "/" + f.Name + "-debug" + p.Suffix,
+				Data: f.Sidecar})
+		}
+	}
+	return out
+}
+
+// Mask is the bits of the selection, as sysinfo's BluewheelInstalled has
+// them.
+func (p *Plugins) Mask(selected []string) uint64 {
+	var mask uint64
+	for _, f := range p.Files {
+		if slices.Contains(selected, f.Name) {
+			mask |= 1 << f.Bit
+		}
+	}
+	return mask
+}
+
+// storeBytes is the span of the bundle the plugins' store owns (bluewheel
+// toolkit/plugin.py STORE_BYTES): zero in a bundle, which means no plugin
+// switched off. WheelHouse puts only loaded plugins onto the iPod, so it
+// never writes a record there; it checks the span is free.
+const storeBytes = 0x1000
+
+// checkStore is bluewheel's seed_store with nothing switched off: the
+// span is zero and the bundle's header covers it.
+func (p *Plugins) checkStore(mse []byte) error {
+	at := int(p.StoreOffset)
+	if at <= 0 || at+storeBytes > len(mse) {
+		return fmt.Errorf("plugins: store at %#x is outside the bundle", at)
+	}
+	if slices.ContainsFunc(mse[at:at+storeBytes], func(b byte) bool { return b != 0 }) {
+		return fmt.Errorf("plugins: the bundle is not empty at %#x, where the plugins' store goes", at)
+	}
+	if !bytes.Equal(mse[0x100:0x104], []byte("]ih[")) ||
+		int(binary.LittleEndian.Uint32(mse[0x104:0x108])) < at+storeBytes {
+		return fmt.Errorf("plugins: the bundle's header is not the one the plugins' store was placed by")
+	}
+	return nil
+}
+
+// applyPlugins writes the selection's files into the bundle's rsrc volume
+// and reads each one back, then returns the CJK glyph ops its plugins need.
+func (p *Plugins) applyPlugins(mse []byte, selected []string) ([]*MSECJKGlyphs, error) {
+	if err := p.checkStore(mse); err != nil {
+		return nil, err
+	}
+	for _, f := range p.FilesFor(selected) {
+		if err := AddRsrcPath(mse, f.Path, f.Data); err != nil {
+			return nil, fmt.Errorf("plugins: %s: %w", f.Path, err)
+		}
+	}
+	for _, f := range p.FilesFor(selected) {
+		back, err := ReadRsrcPath(mse, f.Path)
+		if err != nil || !bytes.Equal(back, f.Data) {
+			return nil, fmt.Errorf("plugins: %s does not read back from the rsrc volume (%v)", f.Path, err)
+		}
+	}
+	var glyphs []*MSECJKGlyphs
+	for _, f := range p.Files {
+		if f.CJKGlyphs != nil && slices.Contains(selected, f.Name) {
+			glyphs = append(glyphs, f.CJKGlyphs)
+		}
+	}
+	return glyphs, nil
+}
+
+// SelectionName is a base install's profile name: "base" and its addons,
+// then the chosen plugins (no system or shared one), sorted, joined by "+"
+// ("base+lba48+bt+clicker" is base+lba48 with bt and clicker).
+func SelectionName(recipe string, chosen []string) string {
+	chosen = slices.Clone(chosen)
+	sort.Strings(chosen)
+	return strings.Join(append([]string{recipe}, chosen...), "+")
+}
+
+// baseAddons are what a base has built in rather than as a plugin, each a
+// recipe of its own ("base+lba48"): bluewheel build.py ADDONS. A disk
+// driver patch has to be there before any file is read.
+var baseAddons = []string{"lba48"}
+
+// IsBaseSpec reports whether a profile names a base install: "base", or
+// "base+" and its addons and plugins ("base+lba48+bt+clicker"), where a
+// preset name ("base+default", "base+full") stands for its features.
+func IsBaseSpec(profile string) bool {
+	return profile == BaseProfile || strings.HasPrefix(profile, BaseProfile+"+")
+}
+
+// ResolveBase splits a base install's profile for fw into the recipe it
+// takes ("base", "base+lba48") and the plugins chosen (unchecked: Select
+// checks them against the recipe). A preset's features become plugins,
+// but for an addon (the recipe's) and sysinfo and resampler, which a base
+// has in other ways (sysinfo is a system plugin; Bluetooth's plugins carry
+// the resampler lock).
+func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
+	if !IsBaseSpec(spec) {
+		return "", nil, fmt.Errorf("%q is not a base install", spec)
+	}
+	var addons []string
+	m := Features()
+	for _, part := range strings.Split(spec, "+")[1:] {
+		parts := []string{part}
+		preset := false
+		if _, ok := m.Presets[part]; ok {
+			if parts = m.Preset(part, fw); parts == nil {
+				return "", nil, fmt.Errorf("no %s preset on firmware %s", part, fw)
+			}
+			preset = true
+		}
+		for _, p := range parts {
+			switch {
+			case p == "":
+				return "", nil, fmt.Errorf("profile %q has an empty part", spec)
+			case slices.Contains(baseAddons, p):
+				if f, ok := m.Feature(p); ok && !slices.Contains(f.Firmwares, fw) {
+					return "", nil, fmt.Errorf("%s is not available on firmware %s", p, fw)
+				}
+				if !slices.Contains(addons, p) {
+					addons = append(addons, p)
+				}
+			case preset && (p == "sysinfo" || p == "resampler"):
+			case !slices.Contains(chosen, p):
+				chosen = append(chosen, p)
+			}
+		}
+	}
+	sort.Strings(addons)
+	return strings.Join(append([]string{BaseProfile}, addons...), "+"), chosen, nil
+}
+
+// SelectSpec sets what a base recipe's install puts onto the iPod from a
+// base profile (ResolveBase), which must name this recipe.
+func (lr *LoadedRecipe) SelectSpec(spec string) error {
+	if lr.Plugins == nil {
+		return fmt.Errorf("recipe %s/%s has no plugins", lr.Firmware, lr.Profile)
+	}
+	recipe, chosen, err := ResolveBase(lr.Firmware, spec)
+	if err != nil {
+		return err
+	}
+	if recipe != lr.Profile {
+		return fmt.Errorf("%s is an install of %s, not of the recipe %s", spec, recipe, lr.Profile)
+	}
+	selected, err := lr.Plugins.Select(chosen)
+	if err != nil {
+		return err
+	}
+	lr.Selected = selected
+	return nil
+}
+
+// InstallName is what an install of lr is called: the recipe's profile,
+// or for a base its recipe and the plugins chosen (SelectionName, no
+// system or shared plugin).
+func (lr *LoadedRecipe) InstallName() string {
+	if lr.Plugins == nil {
+		return lr.Profile
+	}
+	selected := lr.Selected
+	if selected == nil {
+		selected, _ = lr.Plugins.Select(nil)
+	}
+	var chosen []string
+	for _, name := range selected {
+		if f, ok := lr.Plugins.Plugin(name); ok && !f.Always && !f.Shared {
+			chosen = append(chosen, name)
+		}
+	}
+	return SelectionName(lr.Profile, chosen)
+}

@@ -67,6 +67,7 @@ type recipeFile struct {
 		OsosSHA256 string `json:"osos_sha256"`
 		MSESHA256  string `json:"mse_sha256"`
 	} `json:"inputs"`
+	Plugins *pluginsFile `json:"plugins,omitempty"`
 	Goldens struct {
 		PatchedOsosSHA256 string `json:"patched_osos_sha256"`
 		FirmwareMseSHA256 string `json:"firmware_mse_sha256"`
@@ -180,6 +181,15 @@ type LoadedRecipe struct {
 	// a --debug build): a check of the bundle built. "" for builds that
 	// stamp nothing, older recipes.
 	BundleStamp string
+
+	// Plugins is a base recipe's plugins (nil for any other recipe), and
+	// Selected what an install puts onto the iPod (Plugins.Select), in
+	// load order: LoadEmbedded sets it from the profile ("base+bt+clicker");
+	// nil installs the system plugins alone. The bundle golden is the
+	// base's before any plugin goes in; each plugin answers for itself
+	// with its sha256.
+	Plugins  *Plugins
+	Selected []string
 
 	// Files lists every file the recipe consists of (recipe.json first,
 	// then each blob it references), relative to its directory.
@@ -426,7 +436,18 @@ func LoadRecipeFS(fsys fs.FS, dir string) (*LoadedRecipe, error) {
 		}
 	}
 
+	var plugins *Plugins
+	if rf.Plugins != nil {
+		if mse.CJKGlyphs != nil {
+			return nil, fmt.Errorf("recipe: a base with plugins has no cjk_glyphs of its own")
+		}
+		if plugins, err = loadPlugins(rf.Plugins, read); err != nil {
+			return nil, fmt.Errorf("recipe: %w", err)
+		}
+	}
+
 	return &LoadedRecipe{
+		Plugins:           plugins,
 		Recipe:            rec,
 		MSE:               mse,
 		Firmware:          rf.Firmware,

@@ -144,6 +144,9 @@ func RecipesVersion() (string, int) {
 // profile (any spelling Resolve takes).
 func Embedded(fw, profile string) bool {
 	name, err := Features().Resolve(fw, profile)
+	if IsBaseSpec(profile) {
+		name, _, err = ResolveBase(fw, profile)
+	}
 	if err != nil {
 		return false
 	}
@@ -168,6 +171,9 @@ func featureNames(fw string) []string {
 // "core", "full", "+demo" (Manifest.Resolve); the recipe is found under
 // its canonical name.
 func LoadEmbedded(fw, profile string) (*LoadedRecipe, error) {
+	if IsBaseSpec(profile) {
+		return loadEmbeddedBase(fw, profile)
+	}
 	name, err := Features().Resolve(fw, profile)
 	if _, serr := fs.Stat(recipeFS(), path.Join(fw, profile, "recipe.json")); serr == nil {
 		name, err = profile, nil // a recipe's own name (EmbeddedRecipes)
@@ -191,6 +197,34 @@ func LoadEmbedded(fw, profile string) (*LoadedRecipe, error) {
 		return nil, fmt.Errorf("embedded %s: %w", id, err)
 	}
 	if err := checkEmbeddable(lr, id); err != nil {
+		return nil, err
+	}
+	return lr, nil
+}
+
+// loadEmbeddedBase is LoadEmbedded for a base install ("base+bt+clicker"):
+// the base's recipe, with the plugins the profile chooses selected.
+func loadEmbeddedBase(fw, profile string) (*LoadedRecipe, error) {
+	name, _, err := ResolveBase(fw, profile)
+	if err != nil {
+		return nil, err
+	}
+	id := RecipeID{fw, name}
+	if _, err := fs.Stat(recipeFS(), path.Join(fw, name, "recipe.json")); err != nil {
+		return nil, fmt.Errorf("%w for %s (%s): this build installs no plugins on %s",
+			ErrNoEmbeddedRecipe, id, profile, fw)
+	}
+	lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, name))
+	if err != nil {
+		return nil, fmt.Errorf("embedded %s: %w", id, err)
+	}
+	if err := checkEmbeddable(lr, id); err != nil {
+		return nil, err
+	}
+	if lr.Plugins == nil {
+		return nil, fmt.Errorf("embedded %s has no plugins", id)
+	}
+	if err := lr.SelectSpec(profile); err != nil {
 		return nil, err
 	}
 	return lr, nil
