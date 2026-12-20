@@ -187,7 +187,7 @@ func aboutText() string {
 	if n == 0 {
 		return text + " · no recipes embedded"
 	}
-	return fmt.Sprintf("%s · %d recipes, bluewheel %s", text, n, recipes)
+	return fmt.Sprintf("%s · %s · bluewheel %s", text, strings.Join(bundle.RecipesSummary(), " · "), recipes)
 }
 
 // details shows the iPod in people's words (flow.Summarize, as the other

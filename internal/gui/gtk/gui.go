@@ -193,7 +193,8 @@ func (w *window) about() {
 	recipes, n := bundle.RecipesVersion()
 	comments := "Custom firmware for the iPod Classic and iPod with video."
 	if n > 0 {
-		comments += fmt.Sprintf("\n\n%d recipes, built with bluewheel %s.", n, recipes)
+		comments += "\n\n" + strings.Join(bundle.RecipesSummary(), ".\n") +
+			".\nBuilt with bluewheel " + recipes + "."
 	} else {
 		comments += "\n\nThis build embeds no recipes."
 	}
@@ -201,8 +202,8 @@ func (w *window) about() {
 	d.SetWebsite("https://github.com/d3vil-st/ipod-classic-wheelhouse")
 	d.SetIssueURL("https://github.com/d3vil-st/ipod-classic-wheelhouse/issues")
 	d.SetLicenseType(ui.LicenseGPL30_Only)
-	d.SetDebugInfo(fmt.Sprintf("WheelHouse %s\nrecipes: %d, bluewheel %s\nsandbox: %s\n",
-		version.String(), n, recipes, platform.Sandbox()))
+	d.SetDebugInfo(fmt.Sprintf("WheelHouse %s\nrecipes: %d, bluewheel %s\n%s\nsandbox: %s\n",
+		version.String(), n, recipes, strings.Join(bundle.RecipesSummary(), "\n"), platform.Sandbox()))
 	d.Present(w.win)
 }
 

@@ -35,7 +35,8 @@ private func showAbout() {
     Task {
         let v = await Core.json(VersionInfo.self, "version", "--json")
         let credits = v.map { $0.recipes > 0
-            ? "\($0.recipes) recipes, built with bluewheel \($0.recipesVersion)."
+            ? (($0.recipesSummary ?? ["\($0.recipes) recipes"]).map { $0 + "." } +
+               ["Built with bluewheel \($0.recipesVersion)."]).joined(separator: "\n")
             : "This build embeds no recipes." } ?? "The core (Contents/Helpers/wheelhouse) did not answer."
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationVersion: v?.version ?? "?",

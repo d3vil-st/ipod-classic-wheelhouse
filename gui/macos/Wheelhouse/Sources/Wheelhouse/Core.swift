@@ -103,6 +103,8 @@ struct VersionInfo: Decodable {
     let version: String
     let recipesVersion: String
     let recipes: Int
+    /// What the recipes install, a line per iPod family.
+    let recipesSummary: [String]?
 }
 
 /// `check-update --json`: a newer release, or {} (nothing newer, or

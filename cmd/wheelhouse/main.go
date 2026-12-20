@@ -463,12 +463,16 @@ func main() {
 		// For people, and (--json) for the GUIs' About.
 		recipes, n := bundle.RecipesVersion()
 		if len(os.Args) > 2 && os.Args[2] == "--json" {
-			printJSON(map[string]any{"version": version.String(), "recipes_version": recipes, "recipes": n})
+			printJSON(map[string]any{"version": version.String(), "recipes_version": recipes, "recipes": n,
+				"recipes_summary": bundle.RecipesSummary()})
 			return
 		}
 		fmt.Println("wheelhouse", version.String())
 		if n > 0 {
 			fmt.Printf("recipes: %d, built with bluewheel %s\n", n, recipes)
+			for _, line := range bundle.RecipesSummary() {
+				fmt.Printf("  %s\n", line)
+			}
 		} else {
 			fmt.Println("recipes: none embedded")
 		}
