@@ -101,6 +101,8 @@ func Run() int {
 			w.nav.Push(w.uninstallPage())
 		case "about": // for previews: the About dialog
 			w.about()
+		case "screen": // for previews: the iPod Screen window, on the demo's pretend iPod
+			w.openScreen()
 		}
 	})
 	return app.Run(os.Args[:1])
@@ -140,6 +142,8 @@ type window struct {
 	// iPod again after one (it was restarted, changed, maybe swapped),
 	// as it doesn't watch the bus while a flow runs.
 	flows int
+	// screen is the iPod Screen window while it is open (screen.go).
+	screen *ui.ApplicationWindow
 }
 
 func newWindow(app *ui.Application, be backend, demo bool) *window {
@@ -179,6 +183,9 @@ func newWindow(app *ui.Application, be backend, demo bool) *window {
 		w.nav.Push(w.confirmPartitionPage())
 	})
 	w.win.AddAction(partition)
+	screen := ui.NewSimpleAction("screen", nil)
+	screen.ConnectActivate(func(*ui.Variant) { w.openScreen() })
+	w.win.AddAction(screen)
 	w.nav.Add(w.welcomePage())
 	return w
 }
@@ -523,6 +530,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 
 	menu := ui.NewMenu()
 	menu.Append("Music Partition…", "win.partition")
+	menu.Append("iPod Screen", "win.screen")
 	menu.Append("About WheelHouse", "win.about")
 	menu.Append("Uninstall WheelHouse…", "win.uninstall")
 	menuButton := ui.NewMenuButton()

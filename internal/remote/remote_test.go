@@ -247,3 +247,28 @@ func TestOutOfStep(t *testing.T) {
 		t.Fatalf("Info with another tag: %v", err)
 	}
 }
+
+func TestDemo(t *testing.T) {
+	d := NewDemo()
+	c := New(d, DemoIn, DemoOut)
+	s, err := NewScreen(c)
+	if err != nil || s.Columns != 320 || s.Rows != 240 {
+		t.Fatalf("NewScreen: %v", err)
+	}
+	blue := color.RGBA{40 &^ 7, 120 &^ 3, 230 &^ 7, 255}
+	expand := func(c color.RGBA) color.RGBA { // the 5-6-5 round trip
+		return color.RGBA{c.R | c.R>>5, c.G | c.G>>6, c.B | c.B>>5, 255}
+	}
+	if got := at(t, s, 300, 22+3); got != expand(blue) {
+		t.Fatalf("row 0 = %v, want the highlight %v", got, expand(blue))
+	}
+	if err := c.Wheel(2 * WheelStep); err != nil {
+		t.Fatal(err)
+	}
+	if fresh, _ := s.Fresh(); !fresh {
+		t.Fatal("the wheel moved nothing")
+	}
+	if got := at(t, s, 300, 22+2*27+3); got != expand(blue) {
+		t.Fatalf("row 2 after the wheel = %v", got)
+	}
+}

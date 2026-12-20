@@ -38,6 +38,37 @@ static void connectBool(gpointer o, const char *s, guintptr h) {
 	g_signal_connect_data(o, s, G_CALLBACK(tSignalBool), (gpointer)h, NULL, 0);
 }
 static void idleAdd(guintptr h) { g_idle_add(tSource, (gpointer)h); }
+static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
+
+extern gboolean goKey(guintptr, guint, gboolean);
+extern gboolean goScroll(guintptr, double, double);
+static gboolean tKeyPressed(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
+	return goKey((guintptr)d, keyval, TRUE);
+}
+static void tKeyReleased(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
+	goKey((guintptr)d, keyval, FALSE);
+}
+static void addKeyController(GtkWidget *w, guintptr h) {
+	GtkEventController *c = gtk_event_controller_key_new();
+	g_signal_connect_data(c, "key-pressed", G_CALLBACK(tKeyPressed), (gpointer)h, NULL, 0);
+	g_signal_connect_data(c, "key-released", G_CALLBACK(tKeyReleased), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, c);
+}
+static gboolean tScroll(GtkEventControllerScroll *c, double dx, double dy, gpointer d) {
+	return goScroll((guintptr)d, dx, dy);
+}
+static void addScrollController(GtkWidget *w, guintptr h) {
+	GtkEventController *c = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+	g_signal_connect_data(c, "scroll", G_CALLBACK(tScroll), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, c);
+}
+static void pictureSetRGBA(GtkPicture *p, int w, int h, const guchar *data, gsize len, gsize stride) {
+	GBytes *b = g_bytes_new(data, len);
+	GdkTexture *t = gdk_memory_texture_new(w, h, GDK_MEMORY_R8G8B8A8, b, stride);
+	g_bytes_unref(b);
+	gtk_picture_set_paintable(p, GDK_PAINTABLE(t));
+	g_object_unref(t);
+}
 static void timeoutSecondsAdd(guint s, guintptr h) { g_timeout_add_seconds(s, tSource, (gpointer)h); }
 
 static gboolean isButton(gpointer p) { return GTK_IS_BUTTON(p); }
@@ -99,6 +130,48 @@ func goSource(h C.guintptr) C.gboolean {
 func IdleAdd(f func()) {
 	C.idleAdd(C.guintptr(cgo.NewHandle(func() bool { f(); return false })))
 }
+
+// TimeoutAdd runs f every ms milliseconds while it returns true.
+func TimeoutAdd(ms uint, f func() bool) {
+	C.timeoutAdd(C.guint(ms), C.guintptr(cgo.NewHandle(f)))
+}
+
+//export goKey
+func goKey(h C.guintptr, keyval C.guint, down C.gboolean) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func(uint, bool) bool)(uint(keyval), down != 0))
+}
+
+//export goScroll
+func goScroll(h C.guintptr, dx, dy C.double) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func(float64, float64) bool)(float64(dx), float64(dy)))
+}
+
+// OnKey runs f for each key pressed (down) and released on the widget (and,
+// on a window, its children); f returns true when it took a press.
+func (w *Widget) OnKey(f func(keyval uint, down bool) bool) {
+	C.addKeyController(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// OnScroll runs f for each vertical scroll over the widget (dy > 0: down);
+// f returns true when it took it.
+func (w *Widget) OnScroll(f func(dx, dy float64) bool) {
+	C.addScrollController(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// The keys a key controller reports (gdk/gdkkeysyms.h).
+const (
+	KeyBackSpace = 0xff08
+	KeyReturn    = 0xff0d
+	KeyEscape    = 0xff1b
+	KeyLeft      = 0xff51
+	KeyUp        = 0xff52
+	KeyRight     = 0xff53
+	KeyDown      = 0xff54
+	KeyPageUp    = 0xff55
+	KeyPageDown  = 0xff56
+	KeyKPEnter   = 0xff8d
+	KeySpace     = 0x20
+)
 
 // TimeoutSecondsAdd runs f every s seconds while it returns true.
 func TimeoutSecondsAdd(s uint, f func() bool) {
@@ -434,6 +507,7 @@ func (w *Window) SetDefaultSize(x, y int) {
 	C.gtk_window_set_default_size(w.win(), C.int(x), C.int(y))
 }
 func (w *Window) Present() { C.gtk_window_present(w.win()) }
+func (w *Window) Close()   { C.gtk_window_close(w.win()) }
 
 // ConnectCloseRequest: f returns true to keep the window open.
 func (w *Window) ConnectCloseRequest(f func() bool) {
@@ -551,3 +625,22 @@ func (t *IconTheme) HasIcon(name string) bool {
 type License int
 
 const LicenseGPL30_Only License = C.GTK_LICENSE_GPL_3_0_ONLY
+
+// --- pictures -------------------------------------------------------------
+
+// Picture shows an image (gtk_picture).
+type Picture struct{ Widget }
+
+func NewPicture() *Picture             { return &Picture{widget(C.gtk_picture_new())} }
+func (p *Picture) pic() *C.GtkPicture  { return (*C.GtkPicture)(p.p) }
+func (p *Picture) SetCanShrink(v bool) { C.gtk_picture_set_can_shrink(p.pic(), gbool(v)) }
+
+// SetRGBA shows width x height pixels of red, green, blue and alpha bytes,
+// rows `stride` bytes apart (an image.RGBA's Pix); the bytes are copied.
+func (p *Picture) SetRGBA(width, height, stride int, pix []byte) {
+	if len(pix) == 0 {
+		return
+	}
+	C.pictureSetRGBA(p.pic(), C.int(width), C.int(height), (*C.guchar)(unsafe.Pointer(&pix[0])),
+		C.gsize(len(pix)), C.gsize(stride))
+}
