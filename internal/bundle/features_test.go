@@ -31,7 +31,8 @@ func TestManifestPresetsAreValid(t *testing.T) {
 			t.Errorf("DefaultFor(%s) = %q, want %q", fw, got, want)
 		}
 	}
-	for fw, features := range m.Presets[FullProfile] {
+	for fw := range m.Presets[FullProfile] {
+		features := m.Preset(FullProfile, fw) // as a feature set: no PluginOnly feature
 		if err := m.Check(fw, features, nil); err != nil {
 			t.Errorf("full on %s: %v", fw, err)
 		}
@@ -155,7 +156,7 @@ func TestProfileBits(t *testing.T) {
 		{0x700, "sysinfo+high+debug"},
 		{0, "core"},
 		// A newer bluewheel's bit: a name no recipe has, never "".
-		{0x110 | 1<<20, "clicker+sysinfo+bit20"},
+		{0x110 | 1<<21, "clicker+sysinfo+bit21"},
 		{1 << 30, "core+bit30"},
 	} {
 		if got := m.DecodeProfile(c.mask); got != c.want {

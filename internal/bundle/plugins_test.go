@@ -223,6 +223,7 @@ func TestResolveBase(t *testing.T) {
 		{"2.0.4", "base+clicker+bt", "base", "clicker+bt", ""},
 		{"1.1.2", "base+bt+lba48", "base+lba48", "bt", ""},
 		{"1.1.2", "base+default", "base+lba48", "bt+clicker+clock24", ""},
+		{"2.0.4", "base+full", "base", "albumyear+ble+clicker+clock24+formats+simpleiap+usbdac+waveform", ""},
 		{"2.0.4", "base+lba48", "", "", "not available on firmware 2.0.4"},
 		{"2.0.4", "base++bt", "", "", "empty part"},
 		{"2.0.4", "bt+clicker", "", "", "not a base install"},
@@ -254,5 +255,23 @@ func TestInstallName(t *testing.T) {
 	}
 	if err := lr.SelectSpec("base+bt"); err == nil {
 		t.Error("base+bt took the base+lba48 recipe")
+	}
+}
+
+// TestWaveformPluginOnly: the waveform seek bar's feature sets are not
+// embedded, so a feature-set install neither offers nor takes it.
+func TestWaveformPluginOnly(t *testing.T) {
+	m := Features()
+	if _, err := m.Resolve("2.0.4", "waveform+clicker"); err == nil || !strings.Contains(err.Error(), "plugin only") {
+		t.Errorf("Resolve(waveform+clicker) = %v", err)
+	}
+	if slices.Contains(m.Preset(FullProfile, "1.1.2"), "waveform") ||
+		!slices.Contains(m.PluginPreset(FullProfile, "1.1.2"), "waveform") {
+		t.Error("full's waveform")
+	}
+	for _, f := range m.Choosable("2.0.4") {
+		if f.Name == "waveform" {
+			t.Error("Choosable offers waveform")
+		}
 	}
 }

@@ -192,11 +192,18 @@ func Features() *Manifest {
 	return m
 }
 
-// For lists the features available on fw, in the manifest's order.
+// PluginOnly are the features WheelHouse installs only as plugins (a base
+// install, "base+waveform"): their feature sets, half of every firmware's
+// once each is there, are not embedded. For, Choosable, Check, Preset and
+// Resolve leave them out; DecodeProfile still names their bits.
+var PluginOnly = []string{"waveform"}
+
+// For lists the features available on fw as feature sets, in the
+// manifest's order (not PluginOnly's).
 func (m *Manifest) For(fw string) []Feature {
 	var out []Feature
 	for _, f := range m.Features {
-		if slices.Contains(f.Firmwares, fw) {
+		if slices.Contains(f.Firmwares, fw) && !slices.Contains(PluginOnly, f.Name) {
 			out = append(out, f)
 		}
 	}
@@ -245,6 +252,9 @@ func (m *Manifest) Check(fw string, features, variants []string) error {
 		}
 		if !slices.Contains(f.Firmwares, fw) {
 			return fmt.Errorf("%s is not available on firmware %s", name, fw)
+		}
+		if slices.Contains(PluginOnly, name) {
+			return fmt.Errorf("%s comes as a plugin only (a base install: --profile base+%s)", name, name)
 		}
 	}
 	for _, members := range m.Groups {
@@ -302,8 +312,25 @@ func (m *Manifest) DefaultFor(fw string) string {
 	return FullProfile
 }
 
-// Preset lists the features of the named preset on fw (nil if none).
+// Preset lists the features of the named preset on fw as a feature set
+// (nil if none): the manifest's without PluginOnly's.
 func (m *Manifest) Preset(name, fw string) []string {
+	preset, ok := m.Presets[name][fw]
+	if !ok {
+		return nil
+	}
+	out := []string{}
+	for _, f := range preset {
+		if !slices.Contains(PluginOnly, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// PluginPreset lists the features of the named preset on fw for a base
+// install: the manifest's, PluginOnly's too (nil if none).
+func (m *Manifest) PluginPreset(name, fw string) []string {
 	return m.Presets[name][fw]
 }
 
@@ -321,8 +348,8 @@ func (m *Manifest) Resolve(fw, spec string) (string, error) {
 		switch {
 		case tok == "core":
 		case m.Presets[tok] != nil:
-			preset, ok := m.Presets[tok][fw]
-			if !ok {
+			preset := m.Preset(tok, fw)
+			if preset == nil {
 				return "", fmt.Errorf("%s: no %q preset for firmware %s", spec, tok, fw)
 			}
 			features = append(features, preset...)

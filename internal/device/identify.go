@@ -42,6 +42,13 @@ type DeviceInfo struct {
 	// A development build's commit, "1b4e264" ("1b4e264-dirty" built with
 	// uncommitted changes); "" for a release.
 	BluewheelCommit string
+	// BluewheelPlugins: the iPod runs the plugins' base (its sysinfo plugin
+	// reports BluewheelInstalled). BluewheelProfile is then the base
+	// install's profile ("base+lba48+bt+clicker", bundle.Manifest.DecodeBase)
+	// and BluewheelIdle the plugins on the iPod that this start did not load
+	// ("" for none).
+	BluewheelPlugins bool
+	BluewheelIdle    string
 }
 
 // BluewheelDevelopment reports whether the iPod runs a bluewheel
@@ -216,7 +223,10 @@ func readSysInfo(inquiry func(page uint8) ([]byte, error)) ([]byte, error) {
 	return plist, nil
 }
 
-var bluewheelKey = regexp.MustCompile(`<key>Bluewheel</key>`)
+var (
+	bluewheelKey = regexp.MustCompile(`<key>Bluewheel</key>`)
+	installedKey = regexp.MustCompile(`^\d{1,10}$`)
+)
 
 // ParseSysInfo pulls the fields wheelhouse needs out of a SysInfoExtended
 // plist. Keys are matched directly rather than parsing the plist, as
@@ -260,6 +270,14 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 			info.BluewheelCommit, _ = bundle.DevCommit(version)
 			if hasMask {
 				info.BluewheelProfile = bundle.Features().DecodeProfile(mask)
+			}
+			// The sysinfo plugin's second key: the plugins with a file on
+			// the iPod, a decimal bitmask (flash.py bluewheel_fields).
+			if installed := field("BluewheelInstalled"); hasMask && installedKey.MatchString(installed) {
+				if bits, err := strconv.ParseUint(installed, 10, 32); err == nil {
+					info.BluewheelPlugins = true
+					info.BluewheelProfile, info.BluewheelIdle = bundle.Features().DecodeBase(mask, bits)
+				}
 			}
 		}
 	}

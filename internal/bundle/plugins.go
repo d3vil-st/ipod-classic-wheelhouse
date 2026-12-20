@@ -344,7 +344,7 @@ func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
 		parts := []string{part}
 		preset := false
 		if _, ok := m.Presets[part]; ok {
-			if parts = m.Preset(part, fw); parts == nil {
+			if parts = m.PluginPreset(part, fw); parts == nil {
 				return "", nil, fmt.Errorf("no %s preset on firmware %s", part, fw)
 			}
 			preset = true
@@ -409,4 +409,49 @@ func (lr *LoadedRecipe) InstallName() string {
 		}
 	}
 	return SelectionName(lr.Profile, chosen)
+}
+
+// basePluginsOnly are the plugins a base install puts on the iPod without
+// being chosen: the system plugins and what is only there for others
+// (bluewheel PLUGINS' always and shared; the manifest names them as
+// features and flags).
+var basePluginsOnly = []string{"plugins", "sysinfo", "usbmode"}
+
+// DecodeBase names what an iPod with the plugins' base runs, from the
+// sysinfo plugin's two keys: loaded, the Bluewheel key's mask (the loaded
+// plugins and what the base has built in), and installed, BluewheelInstalled's
+// (the plugins with a file on the iPod, loaded or not). The name is the
+// base install's profile ("base+lba48+bt+clicker": the built-in addons from
+// loaded, the chosen plugins from installed; ResolveBase takes it), and
+// idle what is on the iPod but not loaded (switched off in Settings ›
+// Plugins, or refused by the loader), "" for none. A bit this manifest
+// doesn't name is "bit<n>", as DecodeProfile has it.
+func (m *Manifest) DecodeBase(loaded, installed uint64) (name, idle string) {
+	names := func(mask uint64) []string {
+		if mask == 0 {
+			return nil
+		}
+		return strings.Split(m.DecodeProfile(mask), "+")
+	}
+	var addons, chosen []string
+	for _, n := range names(loaded &^ installed) {
+		if slices.Contains(baseAddons, n) {
+			addons = append(addons, n)
+		}
+	}
+	for _, n := range names(installed) {
+		if n != "core" && !slices.Contains(basePluginsOnly, n) {
+			chosen = append(chosen, n)
+		}
+	}
+	sort.Strings(addons)
+	sort.Strings(chosen)
+	name = strings.Join(append(append([]string{BaseProfile}, addons...), chosen...), "+")
+	var off []string
+	for _, n := range names(installed &^ loaded) {
+		if n != "core" {
+			off = append(off, n)
+		}
+	}
+	return name, strings.Join(off, "+")
 }

@@ -155,7 +155,18 @@ func (r recipeSource) load() (*bundle.LoadedRecipe, error) {
 		return nil, err
 	}
 	if r.dir != "" {
-		return bundle.LoadRecipeDir(r.dir)
+		lr, err := bundle.LoadRecipeDir(r.dir)
+		if err == nil && lr.Plugins != nil {
+			// A base's recipe dir: the profile names the plugins
+			// ("base+bt+clicker"; another profile is its preset or
+			// features as plugins).
+			spec := r.profile
+			if !bundle.IsBaseSpec(spec) {
+				spec = bundle.BaseProfile + "+" + spec
+			}
+			err = lr.SelectSpec(spec)
+		}
+		return lr, err
 	}
 	return bundle.LoadEmbedded(r.fw, r.profile)
 }
@@ -1290,8 +1301,46 @@ func Profiles(out io.Writer, fw string) error {
 	for _, f := range firmwares {
 		fmt.Fprintf(out, "firmware %s:\n", f)
 		printFeatures(out, f, "  ")
+		printPlugins(out, f, "  ")
 	}
 	return nil
+}
+
+// DeveloperPlugins are the plugins a base install offers on the command
+// line only: the debug pages, and the screen over USB, whose other end is
+// bluewheel's remote.py.
+var DeveloperPlugins = []string{"debug", "remote"}
+
+// printPlugins lists what a base install on fw can put on the iPod, where
+// this build embeds the base (`wheelhouse profiles`).
+func printPlugins(out io.Writer, fw, indent string) {
+	lr, err := bundle.LoadEmbedded(fw, bundle.BaseProfile)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(out, "%sAs plugins (a preview: bluewheel %s), each a file the base firmware loads:\n",
+		indent, lr.Version)
+	var examples []string
+	for _, p := range lr.Plugins.Choosable() {
+		note := ""
+		switch {
+		case slices.Contains(DeveloperPlugins, p.Name):
+			note = " (for developers)"
+		case p.InsteadOf != "":
+			note = " (instead of " + p.InsteadOf + ")"
+		}
+		fmt.Fprintf(out, "%s  %-10s %s%s\n", indent, p.Name, p.Title, note)
+		if len(examples) < 2 && note == "" {
+			examples = append(examples, p.Name)
+		}
+	}
+	addons := ""
+	if bundle.Embedded(fw, bundle.BaseProfile+"+lba48") {
+		addons = " (+lba48: disks above 128 GiB, built into the base)"
+	}
+	fmt.Fprintf(out, "%sInstall with `wheelhouse install --profile base+%s`%s; base+default and base+full "+
+		"take a preset's features as plugins. Settings > Plugins switches them on the iPod.\n",
+		indent, strings.Join(examples, "+"), addons)
 }
 
 // printFeatures lists fw's features and the rules for combining them

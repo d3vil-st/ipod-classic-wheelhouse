@@ -4,6 +4,7 @@ package device
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -115,7 +116,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 		{"v0.1.2+272+dev-1b4e264", "clicker+sysinfo", "v0.1.2+dev-1b4e264", "1b4e264"},
 		{"v0.1.2+4414+dev-1b4e264-dirty", "albumyear+ble+clicker+clock24+formats+sysinfo+demo",
 			"v0.1.2+dev-1b4e264-dirty", "1b4e264-dirty"},
-		{"v0.2.0+1048848", "clicker+sysinfo+bit20", "v0.2.0", ""}, // 0x110 | 1<<20
+		{"v0.2.0+2097424", "clicker+sysinfo+bit21", "v0.2.0", ""}, // 0x110 | 1<<21
 		{"v0.2.0", "unknown", "v0.2.0", ""},                       // no mask
 		{"v0.2.0+-1", "unknown", "", ""},
 		{"v0.2.0+272+rc1", "unknown", "", ""},
@@ -129,6 +130,22 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 			t.Errorf("Bluewheel %q: got %q %q %q; want %q %q %q", c.value, info.BluewheelProfile,
 				info.BluewheelVersion, info.BluewheelCommit, c.profile, c.version, c.commit)
 		}
+	}
+	// The plugins' base: the sysinfo plugin's BluewheelInstalled names the
+	// plugins on the iPod; the Bluewheel key's mask the loaded ones and
+	// lba48, built in.
+	loaded := 1<<18 | 1<<8 | 1<<0 | 1<<4 | 1<<7 | 1<<20     // plugins sysinfo bt clicker lba48 usbmode
+	installed := 1<<18 | 1<<8 | 1<<0 | 1<<4 | 1<<15 | 1<<20 // ... usbdac (switched off), no lba48
+	info := ParseSysInfo(sysInfo("<key>UpdaterFamilyID</key>\n\t<integer>25</integer>\n" +
+		"\t<key>Bluewheel</key>\n\t<string>v0.9.0+" + strconv.Itoa(loaded) + "</string>\n" +
+		"\t<key>BluewheelInstalled</key>\n\t<string>" + strconv.Itoa(installed) + "</string>"))
+	if !info.BluewheelPlugins || info.BluewheelProfile != "base+lba48+bt+clicker+usbdac" ||
+		info.BluewheelIdle != "usbdac" || info.BluewheelVersion != "v0.9.0" {
+		t.Errorf("base: %v %q idle %q %q", info.BluewheelPlugins, info.BluewheelProfile,
+			info.BluewheelIdle, info.BluewheelVersion)
+	}
+	if info := ParseSysInfo(key("v0.2.0+272")); info.BluewheelPlugins || info.BluewheelIdle != "" {
+		t.Errorf("a feature set reads as a base: %+v", info)
 	}
 	if info := ParseSysInfo(sysInfo("")); info.BluewheelProfile != "" {
 		t.Errorf("Apple's plist: profile %q", info.BluewheelProfile)
