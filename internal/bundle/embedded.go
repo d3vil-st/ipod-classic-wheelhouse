@@ -251,6 +251,22 @@ func InstallVariants(fw string) map[string]Variant {
 // or any profile for a firmware that UsesPlugins): the base's recipe, with
 // the plugins the profile chooses selected.
 func loadEmbeddedBase(fw, profile string) (*LoadedRecipe, error) {
+	// A recipe's own name ("base+demo", as EmbeddedRecipes lists it): the
+	// recipe as it is, with its system plugins.
+	if _, err := fs.Stat(recipeFS(), path.Join(fw, profile, "recipe.json")); err == nil {
+		lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, profile))
+		if err != nil {
+			return nil, fmt.Errorf("embedded %s/%s: %w", fw, profile, err)
+		}
+		if err := checkEmbeddable(lr, RecipeID{fw, profile}); err != nil {
+			return nil, err
+		}
+		if lr.Plugins == nil {
+			return nil, fmt.Errorf("embedded %s/%s has no plugins", fw, profile)
+		}
+		lr.Selected, err = lr.Plugins.Select(nil)
+		return lr, err
+	}
 	name, _, err := ResolveBase(fw, profile)
 	if err != nil {
 		return nil, fmt.Errorf("%w for %s/%s: %v; see `wheelhouse profiles`", ErrNoEmbeddedRecipe, fw, profile, err)
