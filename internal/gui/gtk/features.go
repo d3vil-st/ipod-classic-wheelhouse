@@ -25,6 +25,13 @@ import (
 // info is the iPod read in disk mode (nil in DFU): then an update, which
 // keeps the iPod's bootloader patch and skips DFU, is offered too, and
 // chosen up front for an iPod that runs custom firmware.
+//
+// Where this build embeds the plugins' base for fw, the features can go on
+// as plugins instead (a preview): one base firmware with a file per
+// feature, which Settings › Plugins switches on the iPod. The waveform
+// seek bar comes only that way (bundle.PluginOnly), and a feature that is
+// no plugin (the resampler lock: Bluetooth's plugins carry it) and the
+// demo module are not offered then.
 func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter {
 	m := bundle.Features()
 	box := ui.NewBox(ui.OrientationVertical, 18)
@@ -32,6 +39,27 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 	if len(features) == 0 || len(bundle.EmbeddedProfiles(fw)) == 0 {
 		box.Append(label("This build of WheelHouse has nothing to install on firmware " + fw + "."))
 		return box
+	}
+	var plugins *bundle.Plugins
+	if fw != device.VideoFirmware {
+		plugins = bundle.EmbeddedPlugins(fw, bundle.BaseProfile)
+	}
+	asPlugins := plugins != nil && info != nil && info.BluewheelPlugins
+	pluginOnly := func(f string) bool { return slices.Contains(bundle.PluginOnly, f) }
+	if plugins != nil {
+		for _, name := range bundle.PluginOnly {
+			if f, ok := m.Feature(name); ok && slices.Contains(f.Firmwares, fw) {
+				features = append(features, f)
+			}
+		}
+	}
+	// offered: whether feature f is a choice in the current mode.
+	offered := func(f string) bool {
+		if !asPlugins {
+			return !pluginOnly(f)
+		}
+		_, ok := plugins.Plugin(f)
+		return ok || f == "lba48" // built into base+lba48
 	}
 
 	// Update or full install. Chosen up front only on the iPod's own word
@@ -71,6 +99,25 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 		box.Append(group)
 	}
 
+	var refresh func()
+	if plugins != nil {
+		group := ui.NewPreferencesGroup()
+		group.SetTitle("Firmware")
+		row := ui.NewSwitchRow()
+		row.SetUseMarkup(false)
+		row.SetTitle("Features as plugins (preview)")
+		row.SetSubtitle("One base firmware, and a file for each feature, which Settings › Plugins on " +
+			"the iPod switches on and off. Adds the waveform seek bar. Not yet tried on every iPod: " +
+			"for testers.")
+		row.SetActive(asPlugins)
+		row.NotifyProperty("active", func() {
+			asPlugins = row.Active()
+			refresh()
+		})
+		group.Add(row)
+		box.Append(group)
+	}
+
 	// Start from what the iPod runs (it names its build), else everything.
 	chosen := map[string]bool{}
 	demo := false
@@ -92,7 +139,6 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 		}
 	}
 
-	var refresh func()
 	switches := map[string]*ui.SwitchRow{}
 
 	// Groups: radio rows, "Off" first.
@@ -192,17 +238,31 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 	}
 	selection := func() (names []string, variants []string) {
 		for _, f := range features {
-			if chosen[f.Name] && !excluded(f.Name) {
+			if chosen[f.Name] && !excluded(f.Name) && offered(f.Name) {
 				names = append(names, f.Name)
 			}
 		}
-		if demo {
+		if demo && !asPlugins {
 			variants = append(variants, "demo")
 		}
 		return names, variants
 	}
 
+	// profileOf names a selection as the install's profile: a feature set
+	// (bundle.Name), or a base install's ("base+bt+clicker").
+	profileOf := func(names, variants []string) string {
+		if asPlugins {
+			return strings.Join(append([]string{bundle.BaseProfile}, names...), "+")
+		}
+		return bundle.Name(names, variants)
+	}
+
 	refresh = func() {
+		for name, row := range switches {
+			if !strings.HasPrefix(name, "+") {
+				row.SetVisible(offered(name))
+			}
+		}
 		// A feature another chosen one excludes is off and explained.
 		for f, others := range m.Excludes {
 			row, ok := switches[f]
@@ -241,18 +301,25 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 			if !ok {
 				continue
 			}
-			need := slices.ContainsFunc(spec.NeedsAny, func(f string) bool { return chosen[f] })
+			need := slices.ContainsFunc(spec.NeedsAny, func(f string) bool { return chosen[f] }) && !asPlugins
 			row.SetVisible(need)
 			if !need && v == "demo" {
 				demo = false
 			}
 		}
 		names, variants := selection()
-		err := m.Check(fw, names, variants)
-		profile := bundle.Name(names, variants)
+		profile := profileOf(names, variants)
+		var err error
+		if asPlugins {
+			err = bundle.CheckBase(fw, profile)
+		} else {
+			err = m.Check(fw, names, variants)
+		}
 		switch {
 		case err != nil:
 			note.SetText(err.Error())
+		case asPlugins && len(names) == 0:
+			note.SetText("Nothing chosen: the base firmware and its Plugins menu alone.")
 		case !bundle.Embedded(fw, profile):
 			err = bundle.ErrNoEmbeddedRecipe
 			note.SetText("This build of WheelHouse has no recipe for this combination.")
@@ -269,7 +336,10 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 
 	next.ConnectClicked(func() {
 		names, variants := selection()
-		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		name, what := profileOf(names, variants), summary(m, names, variants)
+		if asPlugins {
+			what += ", as plugins"
+		}
 		if fw == device.VideoFirmware {
 			w.nav.Push(w.confirmVideoInstallPage(name, what))
 			return

@@ -267,3 +267,41 @@ func BuildStock(of, profile string, stock *Stock, donor DonorBytes) ([]byte, err
 	}
 	return BuildBundleStock(lr, stock, donor)
 }
+
+// embeddedPlugins caches EmbeddedPlugins: a base's plugins as loaded.
+var embeddedPlugins sync.Map // RecipeID -> *Plugins
+
+// EmbeddedPlugins is the plugin list of the embedded base recipe for fw
+// ("base", "base+lba48"), loaded once, or nil where this build has none:
+// what a front end offers. Its Files are shared: read only.
+func EmbeddedPlugins(fw, recipe string) *Plugins {
+	id := RecipeID{fw, recipe}
+	if p, ok := embeddedPlugins.Load(id); ok {
+		return p.(*Plugins)
+	}
+	if !Embedded(fw, recipe) {
+		return nil
+	}
+	lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, recipe))
+	if err != nil || lr.Plugins == nil {
+		return nil
+	}
+	embeddedPlugins.Store(id, lr.Plugins)
+	return lr.Plugins
+}
+
+// CheckBase says why a base install's profile can't be installed on fw
+// with this build ("base+bt+clicker"; ResolveBase), or nil: its recipe is
+// embedded and has the plugins, one of bt and ble.
+func CheckBase(fw, profile string) error {
+	recipe, chosen, err := ResolveBase(fw, profile)
+	if err != nil {
+		return err
+	}
+	p := EmbeddedPlugins(fw, recipe)
+	if p == nil {
+		return fmt.Errorf("%w for %s/%s", ErrNoEmbeddedRecipe, fw, recipe)
+	}
+	_, err = p.Select(chosen)
+	return err
+}
