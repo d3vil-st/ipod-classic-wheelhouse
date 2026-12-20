@@ -76,27 +76,28 @@ func Turned(from, to float64) float64 {
 	return d
 }
 
-// Layout is where the iPod's front goes in an area of w x h pixels (a
-// widget's), `device` device pixels to each (the display's scale): Scale is
-// pixels per millimetre and (X, Y) the body's top left corner. Where it
-// fits, Scale gives the screen a whole number of device pixels for each of
-// the iPod's (320 wide), so its picture scales sharp; a smaller area
-// shrinks it. margin is the room in millimetres kept around the body.
+// Layout is where the iPod's front goes in an area (a widget's): Scale is
+// pixels per millimetre and (X, Y) the body's top left corner.
 type Layout struct {
 	Scale, X, Y float64
 }
 
-// Fit lays the front out centred in w x h, columns being the screen's
-// pixels across (320).
-func Fit(w, h, device float64, columns int, margin float64) Layout {
-	if device <= 0 {
-		device = 1
-	}
+// Fit lays the front out as large as it fits in w x h, centred, margin
+// millimetres kept around it.
+func Fit(w, h, margin float64) Layout {
 	s := math.Min(w/(BodyWidth+2*margin), h/(BodyHeight+2*margin))
-	if k := math.Floor(s * ScreenWidth * device / float64(columns)); k >= 1 {
-		s = k * float64(columns) / (ScreenWidth * device)
-	}
 	return Layout{Scale: s, X: (w - BodyWidth*s) / 2, Y: (h - BodyHeight*s) / 2}
+}
+
+// ScreenBlocks is how a screen columns pixels across, drawn `width` device
+// pixels wide, scales sharp ("sharp bilinear", as emulators scale): blown up
+// by k, each pixel a k x k block, then filtered down to the width, linearly
+// unless the blocks fit it exactly. Nearest-neighbour alone draws some of
+// the pixels one device pixel wider than others at any size between two
+// multiples: a ladder on edges and text.
+func ScreenBlocks(width float64, columns int) (k int, exact bool) {
+	k = max(1, int(math.Ceil(width/float64(columns)-0.01)))
+	return k, math.Abs(width-float64(k*columns)) < 0.5
 }
 
 // ToMM is a pixel point of the area in millimetres of the front.

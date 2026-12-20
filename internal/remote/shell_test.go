@@ -38,19 +38,21 @@ func TestTurned(t *testing.T) {
 	}
 }
 
-func TestFitIsSharp(t *testing.T) {
-	// Room for the screen at 1.5x on a display of scale 2: 3 device
-	// pixels each, so 1.5 window pixels.
-	l := Fit(BodyWidth*480/ScreenWidth+20, 2000, 2, 320, 0)
-	if got := l.Scale * ScreenWidth * 2; math.Abs(got-960) > 1e-6 {
-		t.Errorf("screen %v device pixels across, want 960", got)
-	}
-	// Too small for one device pixel each: it shrinks to fit.
-	small := Fit(100, 2000, 1, 320, 0)
-	if math.Abs(small.Scale-100/BodyWidth) > 1e-9 {
-		t.Errorf("small scale %v", small.Scale)
+func TestFitAndBlocks(t *testing.T) {
+	l := Fit(BodyWidth*10, BodyHeight*20, 0)
+	if l.Scale != 10 || l.X != 0 || l.Y != (BodyHeight*20-BodyHeight*10)/2 {
+		t.Errorf("Fit = %+v", l)
 	}
 	if x, y := l.ToMM(l.X, l.Y); x != 0 || y != 0 {
 		t.Errorf("ToMM(corner) = %v, %v", x, y)
+	}
+	for _, c := range []struct {
+		width float64
+		k     int
+		exact bool
+	}{{320, 1, true}, {400, 2, false}, {640, 2, true}, {200, 1, false}, {960.2, 3, true}} {
+		if k, exact := ScreenBlocks(c.width, 320); k != c.k || exact != c.exact {
+			t.Errorf("ScreenBlocks(%v) = %d, %v; want %d, %v", c.width, k, exact, c.k, c.exact)
+		}
 	}
 }

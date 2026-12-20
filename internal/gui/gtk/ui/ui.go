@@ -21,7 +21,6 @@ package ui
 #cgo LDFLAGS: -lm
 #include <stdlib.h>
 #include <adwaita.h>
-#include <math.h>
 
 extern void goSignal(gpointer, gpointer, guintptr);
 extern gboolean goSignalBool(gpointer, guintptr);
@@ -65,11 +64,6 @@ static void addScrollController(GtkWidget *w, guintptr h) {
 	g_signal_connect_data(c, "scroll", G_CALLBACK(tScroll), (gpointer)h, NULL, 0);
 	gtk_widget_add_controller(w, c);
 }
-extern void goDraw(guintptr, cairo_t *, int, int);
-static void tDraw(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer d) { goDraw((guintptr)d, cr, w, h); }
-static void setDrawFunc(GtkWidget *a, guintptr h) {
-	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a), tDraw, (gpointer)h, NULL);
-}
 extern void goDrag(guintptr, int, double, double);
 static void tDragBegin(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 0, x, y); }
 static void tDragUpdate(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 1, x, y); }
@@ -80,69 +74,6 @@ static void addDrag(GtkWidget *w, guintptr h) {
 	g_signal_connect_data(g, "drag-update", G_CALLBACK(tDragUpdate), (gpointer)h, NULL, 0);
 	g_signal_connect_data(g, "drag-end", G_CALLBACK(tDragEnd), (gpointer)h, NULL, 0);
 	gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(g));
-}
-// RGBA bytes into a cairo RGB24 surface (blue, green, red, unused in memory).
-static void imageSetRGBA(cairo_surface_t *s, const guchar *pix, int w, int h, int stride) {
-	cairo_surface_flush(s);
-	guchar *data = cairo_image_surface_get_data(s);
-	int ds = cairo_image_surface_get_stride(s);
-	for (int y = 0; y < h; y++)
-		for (int x = 0; x < w; x++) {
-			const guchar *p = pix + y * stride + 4 * x;
-			guchar *q = data + y * ds + 4 * x;
-			q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = 255;
-		}
-	cairo_surface_mark_dirty(s);
-}
-// The picture into the rectangle, "sharp bilinear" (as emulators scale): blown
-// up by the nearest whole factor at or above the rectangle's size in device
-// pixels, each pixel a block, then smoothed down to the rectangle. At a whole
-// multiple that is the blocks alone; at any other size every pixel stays the
-// same width, where nearest-neighbour alone draws some one device pixel wide
-// and some two (jagged text at a display's fractional scale).
-static void paintImage(cairo_t *cr, cairo_surface_t *s, double x, double y, double w, double h) {
-	int iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
-	double dw = w, dh = h;
-	cairo_user_to_device_distance(cr, &dw, &dh);
-	dw = fabs(dw);
-	int k = (int)ceil(dw / iw - 0.01);
-	if (k < 1)
-		k = 1;
-	cairo_surface_t *src = s;
-	if (k > 1) {
-		src = cairo_image_surface_create(CAIRO_FORMAT_RGB24, iw * k, ih * k);
-		cairo_t *big = cairo_create(src);
-		cairo_scale(big, k, k);
-		cairo_set_source_surface(big, s, 0, 0);
-		cairo_pattern_set_filter(cairo_get_source(big), CAIRO_FILTER_NEAREST);
-		cairo_paint(big);
-		cairo_destroy(big);
-	}
-	int exact = fabs(dw - (double)iw * k) < 0.5;
-	cairo_save(cr);
-	cairo_rectangle(cr, x, y, w, h);
-	cairo_clip(cr);
-	cairo_translate(cr, x, y);
-	cairo_scale(cr, w / (iw * k), h / (ih * k));
-	cairo_set_source_surface(cr, src, 0, 0);
-	cairo_pattern_set_filter(cairo_get_source(cr), exact ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
-	cairo_paint(cr);
-	cairo_restore(cr);
-	if (src != s)
-		cairo_surface_destroy(src);
-}
-// The device pixels for each unit cairo draws in (the display's scale, which
-// may be fractional).
-static double deviceScale(cairo_t *cr) {
-	double dx = 1, dy = 0;
-	cairo_user_to_device_distance(cr, &dx, &dy);
-	return hypot(dx, dy);
-}
-static void showTextCentred(cairo_t *cr, const char *t, double x, double y) {
-	cairo_text_extents_t e;
-	cairo_text_extents(cr, t, &e);
-	cairo_move_to(cr, x - e.width / 2 - e.x_bearing, y - e.height / 2 - e.y_bearing);
-	cairo_show_text(cr, t);
 }
 static gboolean styleDark(void) { return adw_style_manager_get_dark(adw_style_manager_get_default()); }
 
@@ -732,21 +663,6 @@ func (p *Picture) SetRGBA(width, height, stride int, pix []byte) {
 
 // --- drawing ----------------------------------------------------------------
 
-// DrawingArea is a widget its draw function paints (gtk_drawing_area).
-type DrawingArea struct{ Widget }
-
-func NewDrawingArea() *DrawingArea { return &DrawingArea{widget(C.gtk_drawing_area_new())} }
-
-//export goDraw
-func goDraw(h C.guintptr, cr *C.cairo_t, w, ht C.int) {
-	cgo.Handle(h).Value().(func(*Cairo, int, int))(&Cairo{cr}, int(w), int(ht))
-}
-
-// SetDrawFunc sets what paints the area, given its size.
-func (a *DrawingArea) SetDrawFunc(f func(cr *Cairo, width, height int)) {
-	C.setDrawFunc(a.w(), C.guintptr(cgo.NewHandle(f)))
-}
-
 // QueueDraw asks for the widget to be painted again.
 func (w *Widget) QueueDraw() { C.gtk_widget_queue_draw(w.w()) }
 
@@ -773,98 +689,3 @@ func (w *Widget) OnDrag(f func(phase int, x, y float64)) {
 
 // Dark reports whether the application's style is dark now.
 func Dark() bool { return C.styleDark() != 0 }
-
-// Cairo is a cairo context, valid inside a draw function.
-type Cairo struct{ cr *C.cairo_t }
-
-// DeviceScale is the device pixels for each unit drawn: the display's scale
-// as cairo renders it, fractional where the display's is.
-func (c *Cairo) DeviceScale() float64 { return float64(C.deviceScale(c.cr)) }
-
-func (c *Cairo) Save()                  { C.cairo_save(c.cr) }
-func (c *Cairo) Restore()               { C.cairo_restore(c.cr) }
-func (c *Cairo) NewPath()               { C.cairo_new_path(c.cr) }
-func (c *Cairo) ClosePath()             { C.cairo_close_path(c.cr) }
-func (c *Cairo) MoveTo(x, y float64)    { C.cairo_move_to(c.cr, C.double(x), C.double(y)) }
-func (c *Cairo) LineTo(x, y float64)    { C.cairo_line_to(c.cr, C.double(x), C.double(y)) }
-func (c *Cairo) Fill()                  { C.cairo_fill(c.cr) }
-func (c *Cairo) FillPreserve()          { C.cairo_fill_preserve(c.cr) }
-func (c *Cairo) Stroke()                { C.cairo_stroke(c.cr) }
-func (c *Cairo) SetLineWidth(w float64) { C.cairo_set_line_width(c.cr, C.double(w)) }
-func (c *Cairo) SetSourceRGB(r, g, b float64) {
-	C.cairo_set_source_rgb(c.cr, C.double(r), C.double(g), C.double(b))
-}
-func (c *Cairo) SetSourceRGBA(r, g, b, a float64) {
-	C.cairo_set_source_rgba(c.cr, C.double(r), C.double(g), C.double(b), C.double(a))
-}
-
-// Arc adds a circle's arc centred at (x, y), angles in radians clockwise.
-func (c *Cairo) Arc(x, y, r, from, to float64) {
-	C.cairo_arc(c.cr, C.double(x), C.double(y), C.double(r), C.double(from), C.double(to))
-}
-
-// RoundedRect adds a rectangle with corners of radius r.
-func (c *Cairo) RoundedRect(x, y, w, h, r float64) {
-	const half = 3.141592653589793 / 2
-	c.NewPath()
-	c.Arc(x+w-r, y+r, r, -half, 0)
-	c.Arc(x+w-r, y+h-r, r, 0, half)
-	c.Arc(x+r, y+h-r, r, half, 2*half)
-	c.Arc(x+r, y+r, r, 2*half, 3*half)
-	c.ClosePath()
-}
-
-// SetLinearGradient sets a vertical gradient from y0 (r0, g0, b0) to y1.
-func (c *Cairo) SetLinearGradient(y0, y1 float64, r0, g0, b0, r1, g1, b1 float64) {
-	p := C.cairo_pattern_create_linear(0, C.double(y0), 0, C.double(y1))
-	C.cairo_pattern_add_color_stop_rgb(p, 0, C.double(r0), C.double(g0), C.double(b0))
-	C.cairo_pattern_add_color_stop_rgb(p, 1, C.double(r1), C.double(g1), C.double(b1))
-	C.cairo_set_source(c.cr, p)
-	C.cairo_pattern_destroy(p)
-}
-
-// TextCentred shows text in a bold sans font of size px centred at (x, y).
-func (c *Cairo) TextCentred(text string, x, y, px float64) {
-	family := C.CString("Sans")
-	defer C.free(unsafe.Pointer(family))
-	C.cairo_select_font_face(c.cr, family, C.CAIRO_FONT_SLANT_NORMAL, C.CAIRO_FONT_WEIGHT_BOLD)
-	C.cairo_set_font_size(c.cr, C.double(px))
-	cstr(text, func(t *C.char) { C.showTextCentred(c.cr, t, C.double(x), C.double(y)) })
-}
-
-// PaintPixels paints img into the rectangle, its pixels sharp: blocks of
-// whole device pixels, smoothed only to fit a size between two whole
-// multiples (paintImage).
-func (c *Cairo) PaintPixels(img *Pixels, x, y, w, h float64) {
-	if img != nil && img.s != nil {
-		C.paintImage(c.cr, img.s, C.double(x), C.double(y), C.double(w), C.double(h))
-	}
-}
-
-// Pixels is a picture kept for painting (a cairo image surface).
-type Pixels struct {
-	s    *C.cairo_surface_t
-	W, H int
-}
-
-// NewPixels is a black w x h picture.
-func NewPixels(w, h int) *Pixels {
-	return &Pixels{s: C.cairo_image_surface_create(C.CAIRO_FORMAT_RGB24, C.int(w), C.int(h)), W: w, H: h}
-}
-
-// SetRGBA copies red, green, blue, alpha bytes (rows stride apart, the
-// image's size) into the image.
-func (i *Pixels) SetRGBA(pix []byte, stride int) {
-	if len(pix) < stride*(i.H-1)+4*i.W {
-		return
-	}
-	C.imageSetRGBA(i.s, (*C.guchar)(unsafe.Pointer(&pix[0])), C.int(i.W), C.int(i.H), C.int(stride))
-}
-
-// Destroy frees the image.
-func (i *Pixels) Destroy() {
-	if i != nil && i.s != nil {
-		C.cairo_surface_destroy(i.s)
-		i.s = nil
-	}
-}

@@ -62,8 +62,10 @@ type remoteDevice interface {
 // ipodView is the drawn iPod: its picture, what is pressed, and where the
 // last drawing put it (for the mouse).
 type ipodView struct {
-	area    *ui.DrawingArea
-	picture *ui.Pixels
+	area    *ui.Canvas
+	frame   *image.RGBA // the iPod's last picture
+	texture *ui.Texture // the frame blown up by blocks (ui textures), for that k
+	blocks  int
 	layout  remote.Layout
 	pressed string // "select", a ring button, or "" (drawn pressed)
 }
@@ -87,11 +89,11 @@ func (w *window) openScreen() {
 		int(math.Ceil((remote.BodyHeight+4)*320/remote.ScreenWidth))+extra)
 	w.screen = win
 
-	view := &ipodView{area: ui.NewDrawingArea()}
+	view := &ipodView{}
+	view.area = ui.NewCanvas(view.draw)
 	view.area.SetHExpand(true)
 	view.area.SetVExpand(true)
 	view.area.SetSizeRequest(200, 330)
-	view.area.SetDrawFunc(view.draw)
 	status := label("Looking for the iPod…", "dim-label", "caption")
 	status.SetHAlign(ui.AlignCenter)
 	status.SetXAlign(0.5)
@@ -224,7 +226,7 @@ func (w *window) openScreen() {
 	win.ConnectCloseRequest(func() bool {
 		close(stop)
 		w.screen = nil
-		view.picture.Destroy()
+		view.texture.Unref()
 		return false
 	})
 
@@ -233,12 +235,9 @@ func (w *window) openScreen() {
 			if w.screen != win {
 				return
 			}
-			b := img.Bounds()
-			if view.picture == nil || view.picture.W != b.Dx() || view.picture.H != b.Dy() {
-				view.picture.Destroy()
-				view.picture = ui.NewPixels(b.Dx(), b.Dy())
-			}
-			view.picture.SetRGBA(img.Pix, img.Stride)
+			view.frame = img
+			view.texture.Unref()
+			view.texture = nil // made for its size when drawn
 			view.area.QueueDraw()
 		})
 	}
@@ -263,35 +262,30 @@ func (w *window) openScreen() {
 // shellColours are an iPod classic's front: silver, or black for a dark
 // style (the two the 2009 iPod came in).
 type shellColours struct {
-	top, bottom, edge       [3]float64 // the body's gradient and its rim
-	ring, ringEdge, label   [3]float64 // the click wheel
-	centreTop, centreBottom [3]float64 // the centre button
+	top, bottom, edge       ui.RGBA // the body's gradient and its rim
+	ring, ringEdge, label   ui.RGBA // the click wheel
+	centreTop, centreBottom ui.RGBA // the centre button
 }
 
 var (
 	silverShell = shellColours{
-		top: [3]float64{.93, .935, .945}, bottom: [3]float64{.78, .79, .80}, edge: [3]float64{.62, .63, .65},
-		ring: [3]float64{.975, .975, .975}, ringEdge: [3]float64{.74, .75, .76}, label: [3]float64{.60, .62, .64},
-		centreTop: [3]float64{.91, .915, .925}, centreBottom: [3]float64{.80, .81, .82},
+		top: ui.RGBA{.93, .935, .945, 1}, bottom: ui.RGBA{.78, .79, .80, 1}, edge: ui.RGBA{.62, .63, .65, 1},
+		ring: ui.RGBA{.975, .975, .975, 1}, ringEdge: ui.RGBA{.74, .75, .76, 1}, label: ui.RGBA{.60, .62, .64, 1},
+		centreTop: ui.RGBA{.91, .915, .925, 1}, centreBottom: ui.RGBA{.80, .81, .82, 1},
 	}
 	blackShell = shellColours{
-		top: [3]float64{.25, .255, .27}, bottom: [3]float64{.11, .115, .125}, edge: [3]float64{.36, .37, .39},
-		ring: [3]float64{.12, .125, .13}, ringEdge: [3]float64{.30, .31, .33}, label: [3]float64{.62, .63, .66},
-		centreTop: [3]float64{.22, .225, .235}, centreBottom: [3]float64{.14, .145, .155},
+		top: ui.RGBA{.25, .255, .27, 1}, bottom: ui.RGBA{.11, .115, .125, 1}, edge: ui.RGBA{.36, .37, .39, 1},
+		ring: ui.RGBA{.12, .125, .13, 1}, ringEdge: ui.RGBA{.30, .31, .33, 1}, label: ui.RGBA{.62, .63, .66, 1},
+		centreTop: ui.RGBA{.22, .225, .235, 1}, centreBottom: ui.RGBA{.14, .145, .155, 1},
 	}
 )
 
-// draw paints the iPod centred in the area, its screen sharp: a whole
-// number of device pixels for each of the screen's where it fits, and
-// sharp-bilinear between (ui.Cairo.PaintPixels).
-func (v *ipodView) draw(cr *ui.Cairo, width, height int) {
-	columns := 320
-	if v.picture != nil {
-		columns = v.picture.W
-	}
-	// The scale cairo renders at, which is the display's even when it is
-	// fractional (150 %), where the widget's scale factor rounds it up.
-	l := remote.Fit(float64(width), float64(height), cr.DeviceScale(), columns, 1.0)
+// draw paints the iPod as large as the area takes it, with render nodes the
+// renderer draws at the display's own scale; the screen's picture sharp
+// (remote.ScreenBlocks: blown up by whole blocks, then filtered to its size
+// in device pixels), as the iPod's LCD shows each pixel once.
+func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
+	l := remote.Fit(float64(width), float64(height), 1.0)
 	v.layout = l
 	c := silverShell
 	if ui.Dark() {
@@ -299,66 +293,49 @@ func (v *ipodView) draw(cr *ui.Cairo, width, height int) {
 	}
 	mm := func(x float64) float64 { return x * l.Scale }
 	px, py := func(x float64) float64 { return l.X + mm(x) }, func(y float64) float64 { return l.Y + mm(y) }
-	rgb := func(v [3]float64) { cr.SetSourceRGB(v[0], v[1], v[2]) }
+	line := math.Max(1, mm(0.3))
 
 	// The body.
-	cr.RoundedRect(px(0), py(0), mm(remote.BodyWidth), mm(remote.BodyHeight), mm(remote.BodyRadius))
-	cr.SetLinearGradient(py(0), py(remote.BodyHeight), c.top[0], c.top[1], c.top[2],
-		c.bottom[0], c.bottom[1], c.bottom[2])
-	cr.FillPreserve()
-	rgb(c.edge)
-	cr.SetLineWidth(math.Max(1, mm(0.35)))
-	cr.Stroke()
+	s.FillRoundedGradient(px(0), py(0), mm(remote.BodyWidth), mm(remote.BodyHeight), mm(remote.BodyRadius),
+		c.top, c.bottom)
+	s.BorderRounded(px(0), py(0), mm(remote.BodyWidth), mm(remote.BodyHeight), mm(remote.BodyRadius),
+		math.Max(1, mm(0.35)), c.edge)
 
 	// The screen, in its black window.
 	m := remote.BezelMargin
-	cr.RoundedRect(px(remote.ScreenX-m), py(remote.ScreenY-m), mm(remote.ScreenWidth+2*m),
-		mm(remote.ScreenHeight+2*m), mm(1.4))
-	cr.SetSourceRGB(.03, .03, .035)
-	cr.Fill()
-	if v.picture != nil {
-		cr.PaintPixels(v.picture, px(remote.ScreenX), py(remote.ScreenY), mm(remote.ScreenWidth),
-			mm(remote.ScreenHeight))
+	s.FillRounded(px(remote.ScreenX-m), py(remote.ScreenY-m), mm(remote.ScreenWidth+2*m),
+		mm(remote.ScreenHeight+2*m), mm(1.4), ui.RGBA{.03, .03, .035, 1})
+	sx, sy, sw, sh := px(remote.ScreenX), py(remote.ScreenY), mm(remote.ScreenWidth), mm(remote.ScreenHeight)
+	if f := v.frame; f != nil {
+		k, exact := remote.ScreenBlocks(sw*v.area.SurfaceScale(), f.Rect.Dx())
+		if v.texture == nil || v.blocks != k {
+			v.texture.Unref()
+			big := f
+			if k > 1 {
+				big = blocks(f, k)
+			}
+			v.texture, v.blocks = ui.NewTexture(big.Rect.Dx(), big.Rect.Dy(), big.Stride, big.Pix), k
+		}
+		s.Texture(v.texture, sx, sy, sw, sh, exact)
 	} else {
-		cr.RoundedRect(px(remote.ScreenX), py(remote.ScreenY), mm(remote.ScreenWidth), mm(remote.ScreenHeight), 0)
-		cr.SetSourceRGB(.10, .10, .11)
-		cr.Fill()
+		s.FillRounded(sx, sy, sw, sh, 0, ui.RGBA{.10, .10, .11, 1})
 	}
 
 	// The click wheel: its ring, the pressed quarter darker, the labels.
 	wx, wy := px(remote.WheelX), py(remote.WheelY)
-	cr.NewPath()
-	cr.Arc(wx, wy, mm(remote.WheelRadius), 0, 2*math.Pi)
-	rgb(c.ring)
-	cr.FillPreserve()
-	rgb(c.ringEdge)
-	cr.SetLineWidth(math.Max(1, mm(0.3)))
-	cr.Stroke()
+	s.FillCircle(wx, wy, mm(remote.WheelRadius), c.ring)
+	s.BorderCircle(wx, wy, mm(remote.WheelRadius), line, c.ringEdge)
 	if q, ok := map[string]float64{"next": 0, "play": math.Pi / 2, "previous": math.Pi,
 		"menu": 3 * math.Pi / 2}[v.pressed]; ok {
-		cr.NewPath()
-		cr.Arc(wx, wy, mm(remote.WheelRadius), q-math.Pi/4, q+math.Pi/4)
-		cr.LineTo(wx, wy) // the centre button, drawn after, covers the point
-		cr.ClosePath()
-		cr.SetSourceRGBA(0, 0, 0, .10)
-		cr.Fill()
+		s.FillWedge(wx, wy, mm(remote.WheelRadius)-line, q-math.Pi/4, q+math.Pi/4, ui.RGBA{0, 0, 0, .10})
 	}
 	labelAt := (remote.WheelRadius + remote.CenterRadius) / 2
-	rgb(c.label)
-	cr.TextCentred("MENU", wx, wy-mm(labelAt), mm(2.6))
+	s.TextCentred(v.area, "MENU", wx, wy-mm(labelAt), mm(2.6), c.label)
 	icon := mm(1.5)                       // half an icon's height
 	triangle := func(x, y, dir float64) { // pointing right (dir 1) or left (-1)
-		cr.NewPath()
-		cr.MoveTo(x-dir*icon*0.8, y-icon)
-		cr.LineTo(x+dir*icon*0.8, y)
-		cr.LineTo(x-dir*icon*0.8, y+icon)
-		cr.ClosePath()
-		cr.Fill()
+		s.FillPolygon([]float64{x - dir*icon*0.8, y - icon, x + dir*icon*0.8, y, x - dir*icon*0.8, y + icon}, c.label)
 	}
-	bar := func(x, y float64) {
-		cr.RoundedRect(x-icon*0.2, y-icon, icon*0.4, 2*icon, 0)
-		cr.Fill()
-	}
+	bar := func(x, y float64) { s.FillRounded(x-icon*0.2, y-icon, icon*0.4, 2*icon, 0, c.label) }
 	nx, ny := wx+mm(labelAt), wy // next: ▶▶|
 	triangle(nx-icon*1.3, ny, 1)
 	triangle(nx+icon*0.2, ny, 1)
@@ -373,20 +350,24 @@ func (v *ipodView) draw(cr *ui.Cairo, width, height int) {
 	bar(bx+icon*1.55, by)
 
 	// The centre button.
-	cr.NewPath()
-	cr.Arc(wx, wy, mm(remote.CenterRadius), 0, 2*math.Pi)
-	cr.SetLinearGradient(wy-mm(remote.CenterRadius), wy+mm(remote.CenterRadius),
-		c.centreTop[0], c.centreTop[1], c.centreTop[2], c.centreBottom[0], c.centreBottom[1], c.centreBottom[2])
-	cr.FillPreserve()
-	rgb(c.ringEdge)
-	cr.SetLineWidth(math.Max(1, mm(0.25)))
-	cr.Stroke()
+	s.FillCircleGradient(wx, wy, mm(remote.CenterRadius), c.centreTop, c.centreBottom)
+	s.BorderCircle(wx, wy, mm(remote.CenterRadius), math.Max(1, mm(0.25)), c.ringEdge)
 	if v.pressed == "select" {
-		cr.NewPath()
-		cr.Arc(wx, wy, mm(remote.CenterRadius), 0, 2*math.Pi)
-		cr.SetSourceRGBA(0, 0, 0, .12)
-		cr.Fill()
+		s.FillCircle(wx, wy, mm(remote.CenterRadius), ui.RGBA{0, 0, 0, .12})
 	}
+}
+
+// blocks makes each pixel of img a k x k block.
+func blocks(img *image.RGBA, k int) *image.RGBA {
+	b := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, b.Dx()*k, b.Dy()*k))
+	for y := range out.Rect.Dy() {
+		row, dst := img.Pix[(y/k)*img.Stride:], out.Pix[y*out.Stride:]
+		for x := range out.Rect.Dx() {
+			copy(dst[4*x:4*x+4], row[4*(x/k):4*(x/k)+4])
+		}
+	}
+	return out
 }
 
 // runScreen is the screen window's goroutine, until stop closes.
