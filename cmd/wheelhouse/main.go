@@ -54,8 +54,8 @@ Commands:
   sync-clock Set the iPod's clock to this computer's local time (disk mode;
              iPod classic), and print what it read before and after. Install
              and update do the same once the new firmware runs.
-  remote     The iPod's screen and buttons over USB (the Screen over USB
-             plugin, Settings > USB Mode on Screen): info, shot out.png,
+  remote     The iPod's screen and buttons over USB (the Screen sharing
+             plugin, Settings > USB Mode on Screen Sharing): info, shot out.png,
              key <button>..., wheel <steps>... ("wheelhouse remote help").
   profiles   List the features this build can install, and how to combine them.
   features   --json: the feature manifest and embedded recipes, for front ends.

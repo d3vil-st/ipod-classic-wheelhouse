@@ -1307,7 +1307,7 @@ func Profiles(out io.Writer, fw string) error {
 }
 
 // DeveloperPlugins are the plugins of a base the command line offers, not
-// the GUIs: the debug pages, and the screen over USB, whose other end is
+// the GUIs: the debug pages, and screen sharing, whose other end is
 // bluewheel's remote.py.
 var DeveloperPlugins = []string{"debug", "remote"}
 

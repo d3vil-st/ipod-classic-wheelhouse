@@ -3,7 +3,7 @@
 // Package remote is the computer's side of bluewheel's remote plugin
 // (src/features/remote.c; bluewheel's remote.py is the reference client):
 // the iPod's screen and buttons over a USB interface of its own beside the
-// disk's (vendor class 0xff, 'B', 'W'), in the Screen mode of the iPod's
+// disk's (vendor class 0xff, 'B', 'W'), in the Screen Sharing mode of the iPod's
 // Settings > USB Mode.
 //
 // A request is 16 bytes out, its answer 16 bytes in and then, in a

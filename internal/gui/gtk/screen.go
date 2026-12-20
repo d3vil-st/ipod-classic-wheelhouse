@@ -69,7 +69,7 @@ type ipodView struct {
 	layout  remote.Layout
 	pressed string // "select", a ring button, or "" (drawn pressed)
 	// message is said on the screen while there is no picture: why there is
-	// none ("No iPod connected", "No screen over USB", …).
+	// none ("No iPod connected", "No screen sharing", …).
 	message string
 }
 
@@ -515,7 +515,7 @@ func screenAdvice(err error) (screen, caption string, needsAccess bool) {
 	case errors.Is(err, device.ErrNoRemoteInterface):
 		// Settings > USB Mode on Disk (or Audio), the plugin not there, or
 		// the bootloader's Disk Mode, which has no plugins at all.
-		return "No screen over USB\nOn the iPod: Settings › USB Mode › Screen, then connect it again. " +
+		return "No screen sharing\nOn the iPod: Settings › USB Mode › Screen Sharing, then connect it again. " +
 			"(The bootloader's Disk Mode has none.)", "", false
 	case currentAccess() != accessDirect:
 		return "No USB access\nWheelHouse can't open the iPod as this user.", err.Error(), true

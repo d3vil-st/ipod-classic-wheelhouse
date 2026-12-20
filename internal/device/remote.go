@@ -18,8 +18,8 @@ const (
 // ErrNoRemoteInterface: the iPod in disk mode has no remote interface: it
 // runs no build with the remote plugin, or Settings > USB Mode is not on
 // Screen (which counts from the next time the cable goes in).
-var ErrNoRemoteInterface = errors.New("this iPod has no screen interface: it needs the Screen over USB " +
-	"plugin and Settings > USB Mode on Screen, then the cable out and in again")
+var ErrNoRemoteInterface = errors.New("this iPod has no screen sharing interface: it needs the Screen " +
+	"sharing plugin and Settings > USB Mode on Screen Sharing, then the cable out and in again")
 
 // RemoteDevice is the remote plugin's interface on the connected iPod,
 // claimed: its two bulk endpoints (remote.Transport). The disk stays the
