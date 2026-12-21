@@ -241,9 +241,10 @@ struct Selection: Equatable {
     var chosen: Set<String>
     var demo = false
     var alwaysOn: [String] = [] // carried by every install, not offered
-    /// The features offered, where they are fewer than the manifest's (a
-    /// firmware installed as plugins); nil: the manifest's.
-    var offered: Set<String>? = nil
+    /// The features offered on a firmware installed as plugins, in order
+    /// (the manifest's that are plugins, then the Plugins menu); nil: the
+    /// manifest's.
+    var offered: [Feature]? = nil
     /// Whether this build has the demo variant for the firmware.
     var demoBuilt = true
 
@@ -264,8 +265,8 @@ struct Selection: Equatable {
 
     /// The chosen features (not the always-on ones).
     func names(_ m: Manifest, _ fw: String) -> [String] {
-        m.features.filter { $0.firmwares.contains(fw) && chosen.contains($0.name) && excluded($0.name, m) == nil
-            && !alwaysOn.contains($0.name) && (offered?.contains($0.name) ?? true) }
+        let pool = offered ?? m.features.filter { $0.firmwares.contains(fw) }
+        return pool.filter { chosen.contains($0.name) && excluded($0.name, m) == nil && !alwaysOn.contains($0.name) }
             .map(\.name)
     }
 
@@ -284,7 +285,7 @@ struct Selection: Equatable {
 
     func summary(_ m: Manifest, _ fw: String) -> String {
         let n = names(m, fw)
-        var parts = m.features.filter { n.contains($0.name) }.map(\.title)
+        var parts = (offered ?? m.features).filter { n.contains($0.name) }.map(\.title)
         if parts.isEmpty { parts = ["the custom-firmware framework alone"] }
         if demo && demoAllowed(m) { parts.append("demo Bluetooth module") }
         return parts.joined(separator: ", ")

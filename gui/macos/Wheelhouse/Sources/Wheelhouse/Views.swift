@@ -299,7 +299,7 @@ struct ChooseView: View {
         // A firmware installed as plugins: its features, and the demo module
         // where this build has its base ("base+demo").
         if let offered = info.plugins?[firmware] {
-            selection.offered = Set(offered)
+            selection.offered = offered
             selection.demoBuilt = (info.embedded[firmware] ?? []).contains("base+demo")
         }
     }
@@ -311,8 +311,8 @@ struct FeaturesForm: View {
     @Binding var selection: Selection
 
     var available: [Feature] {
-        manifest.features.filter { $0.firmwares.contains(firmware) && !selection.alwaysOn.contains($0.name)
-            && (selection.offered?.contains($0.name) ?? true) }
+        (selection.offered ?? manifest.features.filter { $0.firmwares.contains(firmware) })
+            .filter { !selection.alwaysOn.contains($0.name) }
     }
 
     func group(of f: String) -> String? { manifest.groups.first(where: { $0.value.contains(f) })?.key }

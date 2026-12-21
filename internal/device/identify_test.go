@@ -139,7 +139,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 	info := ParseSysInfo(sysInfo("<key>UpdaterFamilyID</key>\n\t<integer>25</integer>\n" +
 		"\t<key>Bluewheel</key>\n\t<string>v0.9.0+" + strconv.Itoa(loaded) + "</string>\n" +
 		"\t<key>BluewheelInstalled</key>\n\t<string>" + strconv.Itoa(installed) + "</string>"))
-	if !info.BluewheelPlugins || info.BluewheelProfile != "base+lba48+bt+clicker+usbdac" ||
+	if !info.BluewheelPlugins || info.BluewheelProfile != "base+lba48+bt+clicker+plugins+usbdac" ||
 		info.BluewheelIdle != "usbdac" || info.BluewheelVersion != "v0.9.0" {
 		t.Errorf("base: %v %q idle %q %q", info.BluewheelPlugins, info.BluewheelProfile,
 			info.BluewheelIdle, info.BluewheelVersion)
@@ -148,7 +148,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 	demo := ParseSysInfo(sysInfo("<key>Bluewheel</key>\n\t<string>v0.9.0+" +
 		strconv.Itoa(1<<18|1<<8|1<<0|1<<12) + "</string>\n\t<key>BluewheelInstalled</key>\n\t<string>" +
 		strconv.Itoa(1<<18|1<<8|1<<0) + "</string>"))
-	if demo.BluewheelProfile != "base+demo+bt" {
+	if demo.BluewheelProfile != "base+demo+bt+plugins" {
 		t.Errorf("base+demo: %q", demo.BluewheelProfile)
 	}
 	if info := ParseSysInfo(key("v0.2.0+272")); info.BluewheelPlugins || info.BluewheelIdle != "" {

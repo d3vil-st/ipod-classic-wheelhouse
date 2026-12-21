@@ -95,7 +95,7 @@ struct FeaturesInfo: Decodable {
     /// Classic's): the features offered. Any combination of them installs,
     /// named as a feature set is; a firmware not here installs the feature
     /// sets in `embedded`.
-    let plugins: [String: [String]]?
+    let plugins: [String: [Feature]]?
 }
 
 /// `version --json`: the core's version and its recipes'.

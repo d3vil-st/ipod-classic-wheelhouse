@@ -228,7 +228,39 @@ func InstallFeatures(fw string) []Feature {
 			out = append(out, f)
 		}
 	}
+	// The opt-in system plugins (Settings › Plugins), as the recipe has them.
+	for _, name := range OptInPlugins {
+		if f, ok := p.Plugin(name); ok {
+			out = append(out, Feature{Name: f.Name, Title: f.Title, Description: f.Description,
+				Firmwares: []string{fw}, Bit: f.Bit})
+		}
+	}
 	return out
+}
+
+// CheckInstall says why features and variants (as a front end names them,
+// bundle.Name) can't be installed on fw with this build, or nil: on a
+// firmware installed as plugins, against its base (CheckBase), else
+// against the manifest (Manifest.Check).
+func CheckInstall(fw string, features, variants []string) error {
+	if UsesPlugins(fw) {
+		return CheckBase(fw, Name(features, variants))
+	}
+	return Features().Check(fw, features, variants)
+}
+
+// InstallTitle is a feature's title on fw as a front end shows it, the
+// opt-in system plugins' too; the name itself for one it doesn't know.
+func InstallTitle(fw, name string) string {
+	for _, f := range InstallFeatures(fw) {
+		if f.Name == name {
+			return f.Title
+		}
+	}
+	if f, ok := Features().Feature(name); ok {
+		return f.Title
+	}
+	return name
 }
 
 // InstallVariants lists the variants a front end offers on fw: the

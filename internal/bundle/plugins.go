@@ -97,7 +97,7 @@ func (p *Plugins) Plugin(name string) (Plugin, bool) {
 func (p *Plugins) Choosable() []Plugin {
 	var out []Plugin
 	for _, f := range p.Files {
-		if !f.Always && !f.Shared {
+		if (!f.Always || slices.Contains(OptInPlugins, f.Name)) && !f.Shared {
 			out = append(out, f)
 		}
 	}
@@ -179,7 +179,7 @@ func loadPlugins(pf *pluginsFile, read func(string) ([]byte, error)) (*Plugins, 
 func (p *Plugins) Select(chosen []string) ([]string, error) {
 	on := map[string]bool{}
 	for _, f := range p.Files {
-		if f.Always {
+		if f.Always && !slices.Contains(OptInPlugins, f.Name) {
 			on[f.Name] = true
 		}
 	}
@@ -353,6 +353,9 @@ func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
 			if names = m.Preset(part, fw); names == nil {
 				return "", nil, fmt.Errorf("no %s preset on firmware %s", part, fw)
 			}
+			if part == FullProfile { // everything: the opt-in system plugins too
+				names = append(slices.Clone(names), OptInPlugins...)
+			}
 		}
 		for _, p := range names {
 			switch {
@@ -426,7 +429,7 @@ func (lr *LoadedRecipe) InstallName() string {
 	}
 	var chosen []string
 	for _, name := range selected {
-		if f, ok := lr.Plugins.Plugin(name); ok && !f.Always && !f.Shared {
+		if f, ok := lr.Plugins.Plugin(name); ok && (!f.Always || slices.Contains(OptInPlugins, name)) && !f.Shared {
 			chosen = append(chosen, name)
 		}
 	}
@@ -434,10 +437,17 @@ func (lr *LoadedRecipe) InstallName() string {
 }
 
 // basePluginsOnly are the plugins a base install puts on the iPod without
-// being chosen: the system plugins and what is only there for others
-// (bluewheel PLUGINS' always and shared; the manifest names them as
-// features and flags).
-var basePluginsOnly = []string{"plugins", "sysinfo", "usbmode"}
+// being chosen: the system plugins but the opt-in ones, and what is only
+// there for others (bluewheel PLUGINS' always and shared; the manifest
+// names them as features and flags).
+var basePluginsOnly = []string{"sysinfo", "usbmode"}
+
+// OptInPlugins are the system plugins (bluewheel's always) an install puts
+// on the iPod only when they are chosen: Settings › Plugins, which would
+// otherwise add a row to every iPod's Settings. sysinfo, which the update
+// check and the check after a flash read, always goes. The full preset
+// takes them (ResolveBase); the default one does not.
+var OptInPlugins = []string{"plugins"}
 
 // DecodeBase names what an iPod with the plugins' base runs, from the
 // sysinfo plugin's two keys: loaded, the Bluewheel key's mask (the loaded

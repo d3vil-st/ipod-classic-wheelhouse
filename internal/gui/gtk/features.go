@@ -251,7 +251,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 			}
 		}
 		names, variants := selection()
-		err := m.Check(fw, names, variants)
+		err := bundle.CheckInstall(fw, names, variants)
 		profile := bundle.Name(names, variants)
 		switch {
 		case err != nil:
@@ -272,7 +272,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 
 	next.ConnectClicked(func() {
 		names, variants := selection()
-		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		name, what := bundle.Name(names, variants), summary(fw, names, variants)
 		if fw == device.VideoFirmware {
 			w.nav.Push(w.confirmVideoInstallPage(name, what))
 			return
@@ -292,9 +292,9 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 }
 
 // summary names a selection for people: "Bluetooth audio, Additional formats".
-func summary(m *bundle.Manifest, names, variants []string) string {
+func summary(fw string, names, variants []string) string {
 	var parts []string
-	for _, f := range m.Features {
+	for _, f := range bundle.InstallFeatures(fw) { // the manifest's order, the opt-in plugins last
 		if slices.Contains(names, f.Name) {
 			parts = append(parts, f.Title)
 		}

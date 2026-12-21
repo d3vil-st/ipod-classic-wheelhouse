@@ -174,9 +174,10 @@ func TestPluginsSelect(t *testing.T) {
 		want   string
 		err    string
 	}{
-		{nil, "plugins+sysinfo", ""},
-		{[]string{"usbdac", "clicker"}, "plugins+clicker+usbmode+usbdac+sysinfo", ""},
-		{[]string{"bt", "bt"}, "plugins+bt+sysinfo", ""},
+		{nil, "sysinfo", ""}, // the Plugins menu is opt-in
+		{[]string{"usbdac", "clicker"}, "clicker+usbmode+usbdac+sysinfo", ""},
+		{[]string{"bt", "bt"}, "bt+sysinfo", ""},
+		{[]string{"bt", "plugins"}, "plugins+bt+sysinfo", ""},
 		{[]string{"bt", "ble"}, "", "one of the two"},
 		{[]string{"usbmode"}, "", "with the plugins that need it"},
 		{[]string{"resampler"}, "", `no plugin "resampler"`},
@@ -203,11 +204,11 @@ func TestPluginsFilesFor(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	sel, _ := p.Select([]string{"bt", "clicker"})
+	sel, _ := p.Select([]string{"bt", "clicker", "plugins"})
 	if got := names(sel); got != "plugins/plugins.bwp plugins/clicker.bwp plugins/bt.bwp plugins/sysinfo.bwp" {
 		t.Errorf("no debug: %s", got)
 	}
-	sel, _ = p.Select([]string{"bt", "clicker", "debug"})
+	sel, _ = p.Select([]string{"bt", "clicker", "debug", "plugins"})
 	if got := names(sel); got != "plugins/plugins.bwp plugins/debug.bwp plugins/clicker.bwp "+
 		"plugins/clicker-debug.bwp plugins/bt.bwp plugins/bt-debug.bwp plugins/sysinfo.bwp" {
 		t.Errorf("debug: %s", got)
@@ -223,7 +224,8 @@ func TestResolveBase(t *testing.T) {
 		{"2.0.4", "base+clicker+bt", "base", "clicker+bt", ""},
 		{"1.1.2", "base+bt+lba48", "base+lba48", "bt", ""},
 		{"1.1.2", "base+default", "base+lba48", "bt+clicker+clock24", ""},
-		{"2.0.4", "base+full", "base", "albumyear+ble+clicker+clock24+formats+simpleiap+usbdac+waveform", ""},
+		{"2.0.4", "base+full", "base", "albumyear+ble+clicker+clock24+formats+simpleiap+usbdac+waveform+plugins", ""},
+		{"2.0.4", "base+default", "base", "bt+clicker+clock24", ""}, // no Plugins menu: opt-in
 		{"2.0.4", "base+lba48", "", "", "not available on firmware 2.0.4"},
 		{"2.0.4", "base++bt", "", "", "empty part"},
 		// The Classic's feature-set names install as plugins.
@@ -261,6 +263,9 @@ func TestInstallName(t *testing.T) {
 	}
 	if got := lr.InstallName(); got != "base+lba48+bt+usbdac" {
 		t.Errorf("InstallName = %s", got)
+	}
+	if err := lr.SelectSpec("base+lba48+bt+plugins"); err != nil || lr.InstallName() != "base+lba48+bt+plugins" {
+		t.Errorf("with the Plugins menu: %s, %v", lr.InstallName(), err)
 	}
 	if err := lr.SelectSpec("base+bt"); err == nil {
 		t.Error("base+bt took the base+lba48 recipe")

@@ -1379,7 +1379,11 @@ func printFeatures(out io.Writer, fw, indent string) {
 	}
 	fmt.Fprintf(out, "%s%s (the default) = %s; ", indent, def, strings.Join(m.Preset(def, fw), "+"))
 	if def != bundle.FullProfile {
-		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(m.Preset(bundle.FullProfile, fw), "+"))
+		full := m.Preset(bundle.FullProfile, fw)
+		if bundle.UsesPlugins(fw) { // full is everything: the opt-in Plugins menu too
+			full = append(slices.Clone(full), bundle.OptInPlugins...)
+		}
+		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(full, "+"))
 	}
 	fmt.Fprintf(out, "core = none of them.\n")
 	for _, f := range m.For(fw) {
