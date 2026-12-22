@@ -440,7 +440,7 @@ func (lr *LoadedRecipe) InstallName() string {
 // being chosen: the system plugins but the opt-in ones, and what is only
 // there for others (bluewheel PLUGINS' always and shared; the manifest
 // names them as features and flags).
-var basePluginsOnly = []string{"sysinfo", "usbmode"}
+var basePluginsOnly = []string{"sysinfo", "usbmode", "statusbar"}
 
 // OptInPlugins are the system plugins (bluewheel's always) an install puts
 // on the iPod only when they are chosen: Settings › Plugins, which would

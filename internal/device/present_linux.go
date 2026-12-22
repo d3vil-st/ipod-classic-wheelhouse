@@ -72,3 +72,27 @@ func attachedOnBus() ([]AttachedIPod, bool) {
 	}
 	return out, true
 }
+
+// productsOnBus reports which of Apple's product IDs pids are on the bus,
+// from sysfs (no access to the devices needed); ok false where sysfs has no
+// USB devices to read.
+var productsOnBus = func(pids ...uint16) (map[uint16]bool, bool) {
+	dirs, err := filepath.Glob("/sys/bus/usb/devices/*")
+	if err != nil || len(dirs) == 0 {
+		return nil, false
+	}
+	out := map[uint16]bool{}
+	for _, d := range dirs {
+		b, _ := os.ReadFile(filepath.Join(d, "idVendor"))
+		if strings.TrimSpace(string(b)) != fmt.Sprintf("%04x", USBVendorID) {
+			continue
+		}
+		b, _ = os.ReadFile(filepath.Join(d, "idProduct"))
+		for _, pid := range pids {
+			if strings.TrimSpace(string(b)) == fmt.Sprintf("%04x", pid) {
+				out[pid] = true
+			}
+		}
+	}
+	return out, true
+}

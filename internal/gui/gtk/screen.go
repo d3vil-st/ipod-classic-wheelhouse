@@ -17,11 +17,11 @@ import (
 )
 
 // The screen window: the iPod's screen and buttons over USB (the Screen
-// over USB plugin; internal/remote), drawn as an iPod classic, its click
+// sharing plugin; internal/remote), drawn as an iPod classic, its click
 // wheel working with the mouse. Its own goroutine owns the USB interface:
 // it opens it (again after the iPod goes away), reads a picture whenever
 // the iPod shows a new frame, and sends the keys and the wheel the window
-// takes. The disk stays the system's.
+// takes.
 
 // screenEvent is a button down or up, or the click wheel turned by steps.
 type screenEvent struct {
@@ -447,7 +447,7 @@ func serveScreen(c *remote.Client, events <-chan screenEvent, stop <-chan struct
 	if err != nil {
 		return err
 	}
-	say("Connected", "The iPod shows its menus once the computer has ejected its disk.", false)
+	say("Connected", "", false)
 	down := map[string]bool{}
 	defer func() { // no button stays held on the iPod
 		for button := range down {

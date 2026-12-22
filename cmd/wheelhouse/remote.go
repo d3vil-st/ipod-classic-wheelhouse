@@ -20,8 +20,8 @@ const remoteUsage = `usage: wheelhouse remote <command>
 
 The iPod's screen and buttons over USB: an iPod classic with the Screen
 sharing plugin (remote) and Settings > USB Mode on Screen Sharing (from the
-next time the cable goes in). The disk stays the computer's; the iPod shows its menus
-once the computer has ejected it.
+next time the cable goes in). The iPod is then no disk but a USB device of its
+own, and stays in its menus.
 
   info                    what the iPod says about itself
   shot out.png [--scale n]  the screen as a picture (n: pixels for each of

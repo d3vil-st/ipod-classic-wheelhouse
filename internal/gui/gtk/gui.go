@@ -402,6 +402,12 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			details.group.SetDescription("connected")
 		case video:
 			details.group.SetDescription("an iPod with video, connected")
+		case !w.demo && device.USBDeviceMode() == "screen":
+			details.group.SetDescription("connected in Screen Sharing: iPod Screen in the menu shows it; " +
+				"to install, set Settings › USB Mode › Disk on the iPod and connect it again")
+		case !w.demo && device.USBDeviceMode() == "audio":
+			details.group.SetDescription("connected as a USB DAC: to install, set Settings › USB Mode › Disk " +
+				"on the iPod and connect it again")
 		default:
 			details.group.SetDescription("not connected — plug the iPod into this computer")
 		}

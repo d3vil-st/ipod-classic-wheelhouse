@@ -15,6 +15,39 @@ const (
 	remoteClass, remoteSubclass, remoteProtocol = 0xff, 'B', 'W'
 )
 
+// The iPod classic's USB device in the modes of its plugins (Settings >
+// USB Mode), where it is no disk: Screen Sharing (bluewheel's remote
+// plugin; provisional, next to the USB DAC's) and Audio (the USB DAC).
+const (
+	ScreenSharingProductID uint16 = 0x1362
+	USBDACProductID        uint16 = 0x1361
+)
+
+// USBDeviceMode names the plugin mode the iPod is connected in, when it is
+// one of those rather than a disk: "screen" (Screen Sharing), "audio" (the
+// USB DAC), or "" (neither, or no iPod). It claims nothing.
+func USBDeviceMode() string {
+	var on map[uint16]bool
+	if productsOnBus != nil {
+		on, _ = productsOnBus(ScreenSharingProductID, USBDACProductID)
+	}
+	if on == nil {
+		ctx, err := NewUSBContext()
+		if err != nil {
+			return ""
+		}
+		on = ctx.PresentPIDs(USBVendorID, ScreenSharingProductID, USBDACProductID)
+		ctx.Close()
+	}
+	switch {
+	case on[ScreenSharingProductID]:
+		return "screen"
+	case on[USBDACProductID]:
+		return "audio"
+	}
+	return ""
+}
+
 // ErrNoRemoteInterface: the iPod in disk mode has no remote interface: it
 // runs no build with the remote plugin, or Settings > USB Mode is not on
 // Screen (which counts from the next time the cable goes in).
@@ -22,16 +55,18 @@ var ErrNoRemoteInterface = errors.New("this iPod has no screen sharing interface
 	"sharing plugin and Settings > USB Mode on Screen Sharing, then the cable out and in again")
 
 // RemoteDevice is the remote plugin's interface on the connected iPod,
-// claimed: its two bulk endpoints (remote.Transport). The disk stays the
-// system's, mounted or not.
+// claimed: its two bulk endpoints (remote.Transport).
 type RemoteDevice struct {
 	ctx     *USBContext
 	dev     *USBDevice
 	In, Out uint8
 }
 
-// OpenRemote opens the remote interface of the iPod classic connected in
-// disk mode (05ac:1261), waiting up to `wait` for the iPod to appear.
+// OpenRemote opens the remote interface of the iPod classic, waiting up to
+// `wait` for the iPod to appear: in Screen Sharing it is a USB device of its
+// own (05ac:1362, the interface in the disk's place); a build of bluewheel
+// before that offered it beside the disk's (05ac:1261), where an iPod in
+// Disk mode has none (ErrNoRemoteInterface).
 func OpenRemote(wait time.Duration) (*RemoteDevice, error) {
 	ctx, err := NewUSBContext()
 	if err != nil {
@@ -40,6 +75,9 @@ func OpenRemote(wait time.Duration) (*RemoteDevice, error) {
 	deadline := time.Now().Add(wait)
 	var dev *USBDevice
 	for {
+		if dev, err = ctx.OpenVIDPID(USBVendorID, ScreenSharingProductID); err == nil {
+			break
+		}
 		if dev, err = ctx.OpenVIDPID(USBVendorID, USBMSProductID); err == nil {
 			break
 		}

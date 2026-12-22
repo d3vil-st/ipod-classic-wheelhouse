@@ -116,7 +116,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 		{"v0.1.2+272+dev-1b4e264", "clicker+sysinfo", "v0.1.2+dev-1b4e264", "1b4e264"},
 		{"v0.1.2+4414+dev-1b4e264-dirty", "albumyear+ble+clicker+clock24+formats+sysinfo+demo",
 			"v0.1.2+dev-1b4e264-dirty", "1b4e264-dirty"},
-		{"v0.2.0+2097424", "clicker+sysinfo+bit21", "v0.2.0", ""}, // 0x110 | 1<<21
+		{"v0.2.0+4194576", "clicker+sysinfo+bit22", "v0.2.0", ""}, // 0x110 | 1<<22
 		{"v0.2.0", "unknown", "v0.2.0", ""},                       // no mask
 		{"v0.2.0+-1", "unknown", "", ""},
 		{"v0.2.0+272+rc1", "unknown", "", ""},
