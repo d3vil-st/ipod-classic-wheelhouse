@@ -66,9 +66,12 @@ func TestSummarize(t *testing.T) {
 		t.Skip("no embedded 2.0.4 release recipes in this build")
 	}
 	v := strings.TrimPrefix(lr.Version, "v")
+	// An iPod with the plugins' base names its install (DecodeBase), the
+	// recipe and the plugins: "base+albumyear+ble+…".
 	running := stock
-	running.BluewheelProfile, running.BluewheelVersion = lr.Profile, lr.Version
-	features := RunningFeatures(lr.Profile)
+	running.BluewheelProfile, running.BluewheelVersion = lr.InstallName(), lr.Version
+	running.BluewheelPlugins = lr.Plugins != nil
+	features := RunningFeatures(running.BluewheelProfile)
 	if strings.Contains(features, "sysinfo") || !strings.HasPrefix(features, "Bluetooth audio") {
 		t.Errorf("features %q", features)
 	}
