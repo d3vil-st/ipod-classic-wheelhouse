@@ -517,8 +517,9 @@ func screenAdvice(err error) (screen, caption string, needsAccess bool) {
 		// the bootloader's Disk Mode, which has no plugins at all.
 		return "No screen sharing\nOn the iPod: Settings › USB Mode › Screen Sharing, then connect it again. " +
 			"(The bootloader's Disk Mode has none.)", "", false
-	case currentAccess() != accessDirect:
-		return "No USB access\nWheelHouse can't open the iPod as this user.", err.Error(), true
+	case errors.Is(err, device.ErrRemoteNoAccess) || currentAccess() != accessDirect:
+		return "No USB access\nWheelHouse can't open the iPod as this user: USB access, below, says how.",
+			err.Error(), true
 	}
 	return "No iPod connected\nConnect it with its cable.", "", false
 }

@@ -54,6 +54,11 @@ func USBDeviceMode() string {
 var ErrNoRemoteInterface = errors.New("this iPod has no screen sharing interface: it needs the Screen " +
 	"sharing plugin and Settings > USB Mode on Screen Sharing, then the cable out and in again")
 
+// ErrRemoteNoAccess: the iPod is on the bus (in Screen Sharing, or as a
+// disk) but this user can't open its USB device: no udev rule (wheelhouse
+// setup-usb, or the access steps), or the Flatpak without one on the host.
+var ErrRemoteNoAccess = errors.New("the iPod is connected, but this user can't open its USB device")
+
 // RemoteDevice is the remote plugin's interface on the connected iPod,
 // claimed: its two bulk endpoints (remote.Transport).
 type RemoteDevice struct {
@@ -82,7 +87,13 @@ func OpenRemote(wait time.Duration) (*RemoteDevice, error) {
 			break
 		}
 		if time.Now().After(deadline) {
+			// libusb says "no device" for any failed open: an iPod on the bus
+			// that won't open is one this user may not reach.
+			on := ctx.PresentPIDs(USBVendorID, ScreenSharingProductID, USBMSProductID)
 			ctx.Close()
+			if on[ScreenSharingProductID] || on[USBMSProductID] {
+				return nil, fmt.Errorf("%w (%v)", ErrRemoteNoAccess, err)
+			}
 			return nil, fmt.Errorf("no iPod classic on USB (%v)", err)
 		}
 		time.Sleep(500 * time.Millisecond)
