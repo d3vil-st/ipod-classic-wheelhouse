@@ -30,15 +30,19 @@ Choose any combination in the app:
 - **Simple iAP**: the iPod answers library and Now Playing requests from
   any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
+- **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
+  iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
+  (in its menu), drawn as an iPod you work with the mouse, the keyboard or
+  a touchpad
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
 model). **full** is everything, Simple iAP included.
 
 On the iPod classic each feature is a plugin: one base firmware, and a file
-for each feature you chose, which it loads at start. **Settings › Plugins**
-on the iPod switches them on and off; a change takes effect when the iPod
-restarts.
+for each feature you chose, which it loads at start. Choose the **Plugins
+menu** too (it is in **full**) to switch them on and off on the iPod, in
+**Settings › Plugins**; a change takes effect when the iPod restarts.
 
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.
@@ -143,6 +147,7 @@ Every app also works as a command-line tool. The common commands:
 | `wheelhouse profiles` | List the features and how they combine |
 | `wheelhouse status` | Show the connected iPod |
 | `wheelhouse sync-clock` | Set the iPod's clock to the computer's time |
+| `wheelhouse remote` | The iPod's screen and buttons over USB in Screen Sharing (`shot out.png`, `key menu`, `wheel 4`) |
 | `wheelhouse uninstall` | Remove WheelHouse's files from this computer |
 
 Run `wheelhouse --help` for everything else.

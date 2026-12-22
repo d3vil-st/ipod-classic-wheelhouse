@@ -219,7 +219,17 @@ PY
 	if [ "$mode" = --without-firmware ]; then
 		inputs=()
 	fi
-	echo "mode: $mode"
+	# At a release, the builds name it (--revision <tag>), as bluewheel's
+	# release.py records their goldens: a plugin's debug pages say which build
+	# they are, the release's tag there and the commit in a development build,
+	# so without it no base recipe would match its goldens.
+	local version revision=()
+	version=$(python3 "$bw/build.py" --version)
+	case $version in
+	v*+dev-*) ;;
+	v*) revision=(--revision "$version") ;;
+	esac
+	echo "mode: $mode${revision[*]:+ ${revision[*]}}"
 	# Each set's scratch tree (about 1 MB) in RAM and deleted once built
 	# (bluewheel v0.7.2's toolkit/cache.py): a full build would otherwise
 	# write GBs of it to the disk. One directory per bluewheel checkout.
@@ -228,14 +238,14 @@ PY
 		export BLUEWHEEL_WORK
 	fi
 	export BLUEWHEEL_CLEAN_WORK=${BLUEWHEEL_CLEAN_WORK:-1}
-	export BW=$bw WORK=$work MODE=$mode
+	export BW=$bw WORK=$work MODE="$mode${revision[*]:+ ${revision[*]}}"
 	export INPUTS="${inputs[*]}"
 	if grep -q -- '"--sets"' "$bw/build.py"; then
 		# bluewheel's batch builder (v0.7.2): long-lived workers, each
 		# loading the toolkit, the inputs and the caches once, not per set.
 		printf '%s\n' "${targets[@]}" >"$work/sets.txt"
 		# shellcheck disable=SC2086
-		if ! python3 "$bw/build.py" --sets "$work/sets.txt" --jobs "$jobs" $mode \
+		if ! python3 "$bw/build.py" --sets "$work/sets.txt" --jobs "$jobs" $mode "${revision[@]}" \
 			--out "$work/build" "${inputs[@]}"; then
 			echo "FAILED: bluewheel's batch build" >&2
 			exit 1
