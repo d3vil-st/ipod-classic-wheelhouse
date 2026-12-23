@@ -184,19 +184,24 @@ local_build() {
 			[ -d "$sub" ] && inputs+=(--inputs "$sub")
 		done
 	fi
-	# A full rebuild only when bluewheel's version moved (build.py --version:
-	# the release tag; a development build's names its commit) against the
-	# staged recipes'. FORCE_RECIPES=1 rebuilds anyway; a -dirty version
-	# always does.
+	# A full rebuild only when bluewheel's version or commit moved
+	# (build.py --version: the release tag, or a development build's commit;
+	# each recipe's generator: "bluewheel <commit>", which tells a release
+	# redone under the same tag) against the staged recipes'.
+	# FORCE_RECIPES=1 rebuilds anyway; a -dirty version always does.
 	if [ ${#replace[@]} -gt 0 ] && [ -z "${FORCE_RECIPES:-}" ]; then
-		local want have
+		local want have commit
 		want=$(python3 "$bw/build.py" --version)
-		have=$(python3 - "${#targets[@]}" "$want" <<'PY'
+		commit=$(git -C "$bw" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)
+		have=$(python3 - "${#targets[@]}" "$want" "bluewheel $commit" <<'PY'
 import glob, json, sys
-want_count, want = int(sys.argv[1]), sys.argv[2]
+want_count, want, generator = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 files = glob.glob("build/recipes/*/*/recipe.json")
-versions = {json.load(open(f)).get("bluewheel_version", "") for f in files}
-print("current" if len(files) == want_count and versions == {want} and not want.endswith("-dirty") else "stale")
+recipes = [json.load(open(f)) for f in files]
+versions = {r.get("bluewheel_version", "") for r in recipes}
+generators = {r.get("generator", "") for r in recipes}
+print("current" if len(files) == want_count and versions == {want} and generators == {generator}
+      and not want.endswith("-dirty") else "stale")
 PY
 )
 		if [ "$have" = current ]; then
