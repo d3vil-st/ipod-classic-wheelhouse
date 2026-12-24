@@ -35,8 +35,9 @@ Choose any combination in the app:
   percentage, with a bolt on external power
 - **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
-  (in its menu), drawn as an iPod you work with the mouse, the keyboard or
-  a touchpad
+  (Linux: in the app's menu; macOS: **Window › iPod Screen**; Windows: on the
+  start page), drawn as an iPod you work with the mouse, the keyboard or a
+  touchpad
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007

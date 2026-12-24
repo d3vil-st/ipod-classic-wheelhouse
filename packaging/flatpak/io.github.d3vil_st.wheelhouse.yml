@@ -50,10 +50,13 @@ modules:
         # flatpak-builder can't clean up afterwards.
         GOFLAGS: -buildvcs=false -trimpath -modcacherw
         GOPATH: /run/build/wheelhouse/.go
-        # The build cache lives in flatpak-builder's ccache dir (--ccache),
-        # which persists between builds; a build from scratch takes about
-        # a minute anyway.
+        # The build cache and the module cache live in flatpak-builder's
+        # ccache dir (--ccache), which persists between builds: the modules
+        # are downloaded once, not at every build (the sandbox can't see
+        # the host's own cache). A build from scratch takes about a minute
+        # anyway.
         GOCACHE: /run/ccache/go-build
+        GOMODCACHE: /run/ccache/go-mod
       build-args:
         - --share=network
     # The version is the git tag (scripts/version.sh; in CI, from .version):

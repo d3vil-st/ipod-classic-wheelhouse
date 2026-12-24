@@ -443,14 +443,21 @@ func (lr *LoadedRecipe) InstallName() string {
 var basePluginsOnly = []string{"sysinfo", "usbmode", "statusbar"}
 
 // DeveloperPlugins are the plugins of a base the command line offers, not
-// the front ends: the debug pages, and Screen sharing, whose other end is
-// bluewheel's remote.py or `wheelhouse remote` and the iPod Screen window.
-var DeveloperPlugins = []string{"debug", "remote"}
+// the front ends: the debug pages.
+var DeveloperPlugins = []string{"debug"}
 
 // FullPlugins are what the full preset takes beyond the manifest's: the
-// plugins it lists as flags (bluewheel's presets name features alone) and
-// the opt-in system ones. Not in the default preset.
-var FullPlugins = []string{"badge", "battery", "plugins"}
+// plugins it lists as flags (bluewheel's presets name features alone:
+// Format badge, Battery percent, Screen sharing) and the opt-in system
+// ones. Not in the default preset.
+var FullPlugins = []string{"badge", "battery", "remote", "plugins"}
+
+// pluginDescriptions are the front ends' words for a plugin where its
+// recipe's speak of bluewheel's own tools.
+var pluginDescriptions = map[string]string{
+	"remote": "The iPod's screen and buttons in WheelHouse's iPod Screen window, over USB: " +
+		"Settings › USB Mode › Screen Sharing (the iPod is then no disk until it is set back to Disk).",
+}
 
 // OptInPlugins are the system plugins (bluewheel's always) an install puts
 // on the iPod only when they are chosen: Settings › Plugins, which would
