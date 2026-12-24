@@ -30,6 +30,8 @@ Choose any combination in the app:
 - **Simple iAP**: the iPod answers library and Now Playing requests from
   any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
+- **Format badge** (iPod classic): Now Playing names the track's format
+  and its bit rate, or its bits and sample rate
 - **Battery percent** (iPod classic): the status bar's battery shows its
   percentage, with a bolt on external power
 - **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
@@ -88,6 +90,11 @@ From an iPod classic running WheelHouse 1.x, taken over Screen Sharing
 <td>Clicker: the click wheel's sound on the speaker, the headphones or both</td>
 </tr>
 </table>
+
+<p><img src="docs/screenshots/format-badge.png" width="660" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks"></p>
+
+Format badge: Now Playing names the track's format, with its bit rate, or its bits and
+sample rate (FLAC, ALAC, AAC, MP3, Opus, Vorbis).
 
 <p><img src="docs/screenshots/ipod-screen.png" width="220" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB"></p>
 
