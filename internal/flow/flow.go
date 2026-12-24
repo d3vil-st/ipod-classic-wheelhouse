@@ -1306,10 +1306,6 @@ func Profiles(out io.Writer, fw string) error {
 	return nil
 }
 
-// DeveloperPlugins are the plugins of a base the command line offers, not
-// the GUIs: the debug pages, and screen sharing, whose other end is
-// bluewheel's remote.py.
-var DeveloperPlugins = []string{"debug", "remote"}
 
 // printPlugins says how a firmware this build installs as plugins
 // (bundle.UsesPlugins) takes the features (`wheelhouse profiles`).
@@ -1319,7 +1315,7 @@ func printPlugins(out io.Writer, fw, indent string) {
 		return
 	}
 	var dev []string
-	for _, name := range DeveloperPlugins {
+	for _, name := range bundle.DeveloperPlugins {
 		if f, ok := p.Plugin(name); ok {
 			dev = append(dev, name+" ("+f.Title+")")
 		}
@@ -1381,7 +1377,7 @@ func printFeatures(out io.Writer, fw, indent string) {
 	if def != bundle.FullProfile {
 		full := m.Preset(bundle.FullProfile, fw)
 		if bundle.UsesPlugins(fw) { // full is everything: the opt-in Plugins menu too
-			full = append(slices.Clone(full), bundle.OptInPlugins...)
+			full = append(slices.Clone(full), bundle.FullPlugins...)
 		}
 		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(full, "+"))
 	}

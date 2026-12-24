@@ -228,14 +228,30 @@ func InstallFeatures(fw string) []Feature {
 			out = append(out, f)
 		}
 	}
-	// The opt-in system plugins (Settings › Plugins), as the recipe has them.
-	for _, name := range OptInPlugins {
-		if f, ok := p.Plugin(name); ok {
-			out = append(out, Feature{Name: f.Name, Title: f.Title, Description: f.Description,
-				Firmwares: []string{fw}, Bit: f.Bit})
+	// The base's other plugins a user chooses, as the recipe has them: those
+	// the manifest lists as flags, not features (Battery percent), then the
+	// opt-in system ones (Settings › Plugins); not the developers'.
+	var extra []Plugin
+	for _, f := range p.Choosable() {
+		if _, isFeature := Features().Feature(f.Name); !isFeature && !slices.Contains(DeveloperPlugins, f.Name) {
+			extra = append(extra, f)
 		}
 	}
+	slices.SortStableFunc(extra, func(a, b Plugin) int {
+		return boolInt(slices.Contains(OptInPlugins, a.Name)) - boolInt(slices.Contains(OptInPlugins, b.Name))
+	})
+	for _, f := range extra {
+		out = append(out, Feature{Name: f.Name, Title: f.Title, Description: f.Description,
+			Firmwares: []string{fw}, Bit: f.Bit})
+	}
 	return out
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // CheckInstall says why features and variants (as a front end names them,

@@ -249,8 +249,8 @@ func TestBluewheelFeaturesFromThePlist(t *testing.T) {
 	if raw, err := json.Marshal(devJSON); err != nil || strings.Contains(string(raw), "running_build") {
 		t.Fatalf("JSON: %s, %v", raw, err)
 	}
-	newer := plist(strconv.Itoa(0x111|1<<22), "v99.0.0")
-	if newer.BluewheelProfile != "bt+clicker+sysinfo+bit22" {
+	newer := plist(strconv.Itoa(0x111|1<<23), "v99.0.0")
+	if newer.BluewheelProfile != "bt+clicker+sysinfo+bit23" {
 		t.Fatalf("unknown bit: profile %q", newer.BluewheelProfile)
 	}
 	if b, ok := KnownBootloader(newer); !ok || b.How != "running" {
@@ -266,11 +266,11 @@ func TestBluewheelFeaturesFromThePlist(t *testing.T) {
 	if release && st.Update != "ipod-newer" {
 		t.Fatalf("a newer build of unknown features, by version: %+v", st)
 	}
-	older := plist(strconv.Itoa(0x111|1<<22), "v0.0.0")
+	older := plist(strconv.Itoa(0x111|1<<23), "v0.0.0")
 	if st := CheckBuild(older, "2.0.4"); release && st.Update != "available" {
 		t.Fatalf("an older build of unknown features: %+v", st)
 	}
-	dev := plist(strconv.Itoa(0x111|1<<22), "v0.0.1+dev-aaaaaaa")
+	dev := plist(strconv.Itoa(0x111|1<<23), "v0.0.1+dev-aaaaaaa")
 	if st := CheckBuild(dev, "2.0.4"); len(bundle.EmbeddedRecipes()) > 0 && st.Update != "different" {
 		t.Fatalf("a development build of unknown features: %+v", st)
 	}

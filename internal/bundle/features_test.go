@@ -156,7 +156,7 @@ func TestProfileBits(t *testing.T) {
 		{0x700, "sysinfo+high+debug"},
 		{0, "core"},
 		// A newer bluewheel's bit: a name no recipe has, never "".
-		{0x110 | 1<<22, "clicker+sysinfo+bit22"},
+		{0x110 | 1<<23, "clicker+sysinfo+bit23"},
 		{1 << 30, "core+bit30"},
 	} {
 		if got := m.DecodeProfile(c.mask); got != c.want {

@@ -353,8 +353,8 @@ func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
 			if names = m.Preset(part, fw); names == nil {
 				return "", nil, fmt.Errorf("no %s preset on firmware %s", part, fw)
 			}
-			if part == FullProfile { // everything: the opt-in system plugins too
-				names = append(slices.Clone(names), OptInPlugins...)
+			if part == FullProfile { // everything: the plugins beyond the manifest's too
+				names = append(slices.Clone(names), FullPlugins...)
 			}
 		}
 		for _, p := range names {
@@ -441,6 +441,16 @@ func (lr *LoadedRecipe) InstallName() string {
 // there for others (bluewheel PLUGINS' always and shared; the manifest
 // names them as features and flags).
 var basePluginsOnly = []string{"sysinfo", "usbmode", "statusbar"}
+
+// DeveloperPlugins are the plugins of a base the command line offers, not
+// the front ends: the debug pages, and Screen sharing, whose other end is
+// bluewheel's remote.py or `wheelhouse remote` and the iPod Screen window.
+var DeveloperPlugins = []string{"debug", "remote"}
+
+// FullPlugins are what the full preset takes beyond the manifest's: the
+// plugins it lists as flags (bluewheel's presets name features alone) and
+// the opt-in system ones. Not in the default preset.
+var FullPlugins = []string{"battery", "plugins"}
 
 // OptInPlugins are the system plugins (bluewheel's always) an install puts
 // on the iPod only when they are chosen: Settings › Plugins, which would
