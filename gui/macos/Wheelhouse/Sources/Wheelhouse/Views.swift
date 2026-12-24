@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -18,6 +19,7 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 520, idealWidth: 560, minHeight: 480, idealHeight: 620)
+        .onAppear { model.openScreen = { openWindow(id: "screen") } }
     }
 }
 
@@ -100,6 +102,9 @@ struct WelcomeView: View {
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 }
                 IPodDetails(ipod: model.ipod, connection: connection, access: model.status?.usbAccessNote ?? "")
+                if model.status?.usbMode == "screen" {
+                    Button("Show the iPod Screen") { model.openScreen() }
+                }
                 HStack(spacing: 12) {
                     Button("Install custom firmware") { model.page = .choose }
                         .buttonStyle(.borderedProminent)
