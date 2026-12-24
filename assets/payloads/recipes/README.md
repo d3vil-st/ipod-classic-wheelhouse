@@ -14,7 +14,8 @@ blobs it names (`payload.bin`, `payload.high.bin`, `CFW_EXTRA.BIN`, and a
 base's `plugin-<name>.bwp`). The iPod classic's firmwares have the plugins'
 bases alone (`base`, and `base+lba48` on 1.1.2): each lists every plugin,
 and any combination of features installs as the base with those plugins.
-The iPod with video's 1.3 has a recipe per feature set. One
+A firmware with no base (only with `RECIPES_VIDEO=1`) has a recipe per
+feature set. One
 zstd stream with a window as large as the tar covers all of it, so the
 feature combinations' shared bytes are stored once. `tools/recipes` stages
 the recipes in `build/recipes` and packs them here. The importer

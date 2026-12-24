@@ -26,11 +26,6 @@ finish-args:
   - --device=all
   # Apple's firmware is downloaded at install time.
   - --share=network
-  # The iPod with video (5G/5.5G): its firmware lives in a disk partition,
-  # which the system's disk service (UDisks2) opens for WheelHouse after
-  # polkit asks for the administrator password; it also unmounts the
-  # iPod's music volume for the write and ejects it so it restarts.
-  - --system-talk-name=org.freedesktop.UDisks2
 
 modules:
   - name: libusb

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,9 @@ func TestAttachedOnBusSysfs(t *testing.T) {
 		{Kind: KindVideo, Mode: ModeDisk, Serial: "000A2700150A0CFA", Port: "1-9", PID: IPodVideoProductID},
 		{Kind: KindClassic, Mode: ModeDFU, Port: "3-1.4", PID: USBProductDFU},
 	}
+	if !VideoSupport { // the iPod with video is no iPod this build knows
+		want = slices.Delete(want, 1, 2)
+	}
 	if !ok || len(got) != len(want) {
 		t.Fatalf("got %+v, %v", got, ok)
 	}
@@ -53,9 +57,13 @@ func TestAttachedOnBusSysfs(t *testing.T) {
 			t.Fatalf("%d: got %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if err := SeveralIPods(got); err == nil || err.Error() != "3 iPods are connected (iPod classic "+
-		"000A270021414D71, iPod with video 000A2700150A0CFA, iPod classic in DFU mode): unplug all "+
-		"but the one to work on" {
+	several := "3 iPods are connected (iPod classic 000A270021414D71, iPod with video " +
+		"000A2700150A0CFA, iPod classic in DFU mode): unplug all but the one to work on"
+	if !VideoSupport {
+		several = "2 iPods are connected (iPod classic 000A270021414D71, iPod classic in DFU mode): " +
+			"unplug all but the one to work on"
+	}
+	if err := SeveralIPods(got); err == nil || err.Error() != several {
 		t.Fatalf("got %v", err)
 	}
 }

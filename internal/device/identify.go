@@ -142,11 +142,17 @@ func (i DeviceInfo) Platform() Platform {
 
 // ErrIPodVideo is wrapped by every refusal of a Classic code path on an
 // iPod with video (5G/5.5G).
-var ErrIPodVideo = errors.New("this is an iPod with video (5G/5.5G, PortalPlayer), not an iPod classic")
+var ErrIPodVideo = errors.New(map[bool]string{
+	true:  "this is an iPod with video (5G/5.5G, PortalPlayer), not an iPod classic",
+	false: "this is not an iPod classic",
+}[VideoSupport])
 
 // VideoUnsupported explains, for an iPod with video, what wheelhouse can
 // and cannot do with it.
 func VideoUnsupported(model string) error {
+	if !VideoSupport {
+		return fmt.Errorf("%w: WheelHouse supports the iPod classic 2007 and late 2009", ErrIPodVideo)
+	}
 	if model == "" {
 		model = "iPod with video"
 	}

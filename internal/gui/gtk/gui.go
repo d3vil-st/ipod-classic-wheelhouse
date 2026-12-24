@@ -72,7 +72,7 @@ func Run() int {
 	be, demo := realBackend(session), os.Getenv("WHEELHOUSE_GUI_DEMO")
 	if demo != "" {
 		be = demoBackend
-	} else {
+	} else if device.VideoSupport {
 		// The iPod with video's disk, through the system's disk service.
 		device.UseUDisksForVideo()
 	}
@@ -198,7 +198,7 @@ func (w *window) about() {
 	d.SetApplicationIcon(AppID)
 	d.SetVersion(version.String())
 	recipes, n := bundle.RecipesVersion()
-	comments := "Custom firmware for the iPod Classic and iPod with video."
+	comments := device.Tagline + "."
 	if n > 0 {
 		comments += "\n\n" + strings.Join(bundle.RecipesSummary(), ".\n") +
 			".\nBuilt with bluewheel " + recipes + "."
@@ -319,7 +319,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	titles := ui.NewBox(ui.OrientationVertical, 2)
 	titles.SetVAlign(ui.AlignCenter)
 	titles.Append(label("WheelHouse", "title-1"))
-	titles.Append(label("Custom firmware for the iPod Classic and iPod with video", "dim-label"))
+	titles.Append(label(device.Tagline, "dim-label"))
 	header.Append(titles)
 	box.Append(header)
 

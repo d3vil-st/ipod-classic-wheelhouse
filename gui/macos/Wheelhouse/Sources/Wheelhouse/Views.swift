@@ -78,7 +78,7 @@ struct WelcomeView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("WheelHouse").font(.title.bold())
-                        Text("Custom firmware for the iPod Classic and iPod with video").foregroundStyle(.secondary)
+                        Text("Custom firmware for the iPod Classic").foregroundStyle(.secondary)
                     }
                     Spacer()
                 }

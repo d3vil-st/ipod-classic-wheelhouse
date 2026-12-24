@@ -44,7 +44,7 @@ type backend struct {
 }
 
 func realBackend() backend {
-	return backend{
+	be := backend{
 		present: device.Present,
 		several: func() string { _, msg := flow.Attached(); return msg },
 		info: func() (device.DeviceInfo, error) {
@@ -91,6 +91,10 @@ func realBackend() backend {
 			return flow.Restore(ui, flow.RestoreOptions{Firmware: device.VideoFirmware, DryRun: dryRun})
 		},
 	}
+	if !device.VideoSupport { // no iPod with video in this build
+		be.video, be.videoInfo, be.videoInstall, be.videoRestore = nil, nil, nil, nil
+	}
+	return be
 }
 
 // demoBackend simulates an iPod classic 160 GB (2.0.4) and the flows'

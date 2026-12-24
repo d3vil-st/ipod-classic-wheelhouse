@@ -50,7 +50,7 @@ func Restore(ui UI, opts RestoreOptions) error {
 }
 
 func restore(ui UI, opts RestoreOptions, left *string) error {
-	if opts.Firmware == device.VideoFirmware {
+	if device.VideoSupport && opts.Firmware == device.VideoFirmware {
 		return restoreVideo(ui, opts)
 	}
 	if opts.Disk != "" || opts.DryRun {

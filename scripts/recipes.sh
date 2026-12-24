@@ -9,9 +9,10 @@
 #
 #   scripts/recipes.sh local [fw/features[+variant...] ...]
 #       (default: the plugins' bases of the Classic's firmwares, each
-#       recipe with every plugin, and every feature set with sysinfo, which
-#       wheelhouse always installs, of a firmware with no base (the iPod with
-#       video's 1.3), with the +demo variants --
+#       recipe with every plugin, with the +demo variants; RECIPES_VIDEO=1
+#       adds every feature set with sysinfo, which wheelhouse always
+#       installs, of a firmware with no base (1.3, for a -tags video
+#       build) --
 #       build.py --list-sets; variants: demo, debug, btlog, high,
 #       build.py's flags). RECIPE_JOBS=<n> builds n at a time (default: nproc).
 #       The default set is rebuilt only when bluewheel's build version
@@ -166,13 +167,15 @@ local_build() {
 		# plugin, and wheelhouse installs every combination of features as
 		# plugins of a base. Another (the iPod with video's 1.3) its feature
 		# sets.
-		mapfile -t targets < <(python3 "$bw/build.py" --list-sets | awk -F/ '
+		# A firmware with no base only with RECIPES_VIDEO=1 (a build with
+		# -tags video: device.VideoSupport).
+		mapfile -t targets < <(python3 "$bw/build.py" --list-sets | awk -F/ -v video="${RECIPES_VIDEO:-}" '
 			{ line[NR] = $0; fw[NR] = $1
 			  if ($0 ~ /(\/|\+)sysinfo(\+|$)/) has[$1] = 1
 			  if ($0 ~ /\/base(\+|$)/) base[$1] = 1 }
 			END { for (i = 1; i <= NR; i++)
 				if (base[fw[i]] ? line[i] ~ /\/base(\+|$)/ :
-				    (!has[fw[i]] || line[i] ~ /(\/|\+)sysinfo(\+|$)/)) print line[i] }')
+				    (video != "" && (!has[fw[i]] || line[i] ~ /(\/|\+)sysinfo(\+|$)/))) print line[i] }')
 		replace=(-replace)
 	fi
 	# BLUEWHEEL_INPUTS: a directory of inputs, or of per-firmware input

@@ -51,7 +51,7 @@ func (w *window) welcomePage() *page {
 		call(procSetTextColor, hdc, uintptr(cText.rgb()))
 		w.drawText(hdc, fTitle, "WheelHouse", rect{x, y, r.Right, r.Bottom})
 		call(procSetTextColor, hdc, uintptr(cDim.rgb()))
-		w.drawText(hdc, fBody, "Custom firmware for the iPod Classic and iPod with video", rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
+		w.drawText(hdc, fBody, device.Tagline, rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
 	}
 	p.row(8, header)
 
