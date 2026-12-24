@@ -39,11 +39,13 @@ func TestTurned(t *testing.T) {
 }
 
 func TestFitAndBlocks(t *testing.T) {
+	// Within a rounding: arm64 fuses the multiply and the subtraction.
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 	l := Fit(BodyWidth*10, BodyHeight*20, 0)
-	if l.Scale != 10 || l.X != 0 || l.Y != (BodyHeight*20-BodyHeight*10)/2 {
+	if !near(l.Scale, 10) || !near(l.X, 0) || !near(l.Y, (BodyHeight*20-BodyHeight*10)/2) {
 		t.Errorf("Fit = %+v", l)
 	}
-	if x, y := l.ToMM(l.X, l.Y); x != 0 || y != 0 {
+	if x, y := l.ToMM(l.X, l.Y); !near(x, 0) || !near(y, 0) {
 		t.Errorf("ToMM(corner) = %v, %v", x, y)
 	}
 	for _, c := range []struct {

@@ -299,14 +299,14 @@ type shellColours struct {
 
 var (
 	silverShell = shellColours{
-		top: ui.RGBA{.93, .935, .945, 1}, bottom: ui.RGBA{.78, .79, .80, 1}, edge: ui.RGBA{.62, .63, .65, 1},
-		ring: ui.RGBA{.975, .975, .975, 1}, ringEdge: ui.RGBA{.74, .75, .76, 1}, label: ui.RGBA{.60, .62, .64, 1},
-		centreTop: ui.RGBA{.91, .915, .925, 1}, centreBottom: ui.RGBA{.80, .81, .82, 1},
+		top: ui.RGBA{R: .93, G: .935, B: .945, A: 1}, bottom: ui.RGBA{R: .78, G: .79, B: .80, A: 1}, edge: ui.RGBA{R: .62, G: .63, B: .65, A: 1},
+		ring: ui.RGBA{R: .975, G: .975, B: .975, A: 1}, ringEdge: ui.RGBA{R: .74, G: .75, B: .76, A: 1}, label: ui.RGBA{R: .60, G: .62, B: .64, A: 1},
+		centreTop: ui.RGBA{R: .91, G: .915, B: .925, A: 1}, centreBottom: ui.RGBA{R: .80, G: .81, B: .82, A: 1},
 	}
 	blackShell = shellColours{
-		top: ui.RGBA{.25, .255, .27, 1}, bottom: ui.RGBA{.11, .115, .125, 1}, edge: ui.RGBA{.36, .37, .39, 1},
-		ring: ui.RGBA{.12, .125, .13, 1}, ringEdge: ui.RGBA{.30, .31, .33, 1}, label: ui.RGBA{.62, .63, .66, 1},
-		centreTop: ui.RGBA{.22, .225, .235, 1}, centreBottom: ui.RGBA{.14, .145, .155, 1},
+		top: ui.RGBA{R: .25, G: .255, B: .27, A: 1}, bottom: ui.RGBA{R: .11, G: .115, B: .125, A: 1}, edge: ui.RGBA{R: .36, G: .37, B: .39, A: 1},
+		ring: ui.RGBA{R: .12, G: .125, B: .13, A: 1}, ringEdge: ui.RGBA{R: .30, G: .31, B: .33, A: 1}, label: ui.RGBA{R: .62, G: .63, B: .66, A: 1},
+		centreTop: ui.RGBA{R: .22, G: .225, B: .235, A: 1}, centreBottom: ui.RGBA{R: .14, G: .145, B: .155, A: 1},
 	}
 )
 
@@ -334,7 +334,7 @@ func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
 	// The screen, in its black window.
 	m := remote.BezelMargin
 	s.FillRounded(px(remote.ScreenX-m), py(remote.ScreenY-m), mm(remote.ScreenWidth+2*m),
-		mm(remote.ScreenHeight+2*m), mm(1.4), ui.RGBA{.03, .03, .035, 1})
+		mm(remote.ScreenHeight+2*m), mm(1.4), ui.RGBA{R: .03, G: .03, B: .035, A: 1})
 	sx, sy, sw, sh := px(remote.ScreenX), py(remote.ScreenY), mm(remote.ScreenWidth), mm(remote.ScreenHeight)
 	if f := v.frame; f != nil {
 		k, exact := remote.ScreenBlocks(sw*v.area.SurfaceScale(), f.Rect.Dx())
@@ -348,9 +348,9 @@ func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
 		}
 		s.Texture(v.texture, sx, sy, sw, sh, exact)
 	} else {
-		s.FillRounded(sx, sy, sw, sh, 0, ui.RGBA{.10, .10, .11, 1})
+		s.FillRounded(sx, sy, sw, sh, 0, ui.RGBA{R: .10, G: .10, B: .11, A: 1})
 		if v.message != "" {
-			s.TextBlock(v.area, v.message, sx+sw/2, sy+sh/2, sw*0.84, sh/16, true, ui.RGBA{.85, .86, .88, 1})
+			s.TextBlock(v.area, v.message, sx+sw/2, sy+sh/2, sw*0.84, sh/16, true, ui.RGBA{R: .85, G: .86, B: .88, A: 1})
 		}
 	}
 
@@ -360,7 +360,7 @@ func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
 	s.BorderCircle(wx, wy, mm(remote.WheelRadius), line, c.ringEdge)
 	if q, ok := map[string]float64{"next": 0, "play": math.Pi / 2, "previous": math.Pi,
 		"menu": 3 * math.Pi / 2}[v.pressed]; ok {
-		s.FillWedge(wx, wy, mm(remote.WheelRadius)-line, q-math.Pi/4, q+math.Pi/4, ui.RGBA{0, 0, 0, .10})
+		s.FillWedge(wx, wy, mm(remote.WheelRadius)-line, q-math.Pi/4, q+math.Pi/4, ui.RGBA{R: 0, G: 0, B: 0, A: .10})
 	}
 	labelAt := (remote.WheelRadius + remote.CenterRadius) / 2
 	s.TextCentred(v.area, "MENU", wx, wy-mm(labelAt), mm(2.6), c.label)
@@ -386,7 +386,7 @@ func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
 	s.FillCircleGradient(wx, wy, mm(remote.CenterRadius), c.centreTop, c.centreBottom)
 	s.BorderCircle(wx, wy, mm(remote.CenterRadius), math.Max(1, mm(0.25)), c.ringEdge)
 	if v.pressed == "select" {
-		s.FillCircle(wx, wy, mm(remote.CenterRadius), ui.RGBA{0, 0, 0, .12})
+		s.FillCircle(wx, wy, mm(remote.CenterRadius), ui.RGBA{R: 0, G: 0, B: 0, A: .12})
 	}
 }
 
