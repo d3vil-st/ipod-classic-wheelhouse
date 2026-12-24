@@ -134,4 +134,3 @@ func TestReadRestartedChecksTheIPod(t *testing.T) {
 		})
 	}
 }
-

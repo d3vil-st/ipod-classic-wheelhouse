@@ -16,6 +16,9 @@ struct Status: Decodable {
     let ipodsError: String?
     // An iPod with video (5G/5.5G) is connected (nil from an older core).
     let ipodVideo: Bool?
+    // The iPod is a USB device of a plugin's, not a disk: "screen" (Screen
+    // Sharing), "audio" (the USB DAC), or "" / nil.
+    let usbMode: String?
 }
 
 struct IPod: Decodable, Equatable {

@@ -28,6 +28,25 @@ struct WheelhouseApp: App {
                 Button("Uninstall WheelHouse…") { model.page = .uninstall }
                     .disabled(model.running)
             }
+            ScreenCommands()
+        }
+        // The iPod's screen over USB, in Screen Sharing (Screen.swift).
+        Window("iPod Screen", id: "screen") {
+            ScreenView()
+        }
+        .defaultSize(width: 440, height: 760)
+    }
+}
+
+/// Window › iPod Screen.
+struct ScreenCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(before: .windowList) {
+            Button("iPod Screen") { openWindow(id: "screen") }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+            Divider()
         }
     }
 }

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/video"
+	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
 )
 
 // Feature is one thing an install can add (bluewheel's FEATURES).

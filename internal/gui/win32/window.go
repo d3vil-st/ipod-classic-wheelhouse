@@ -87,11 +87,11 @@ func Run() int {
 	proc := syscall.NewCallback(wndProc)
 	cursor := call(procLoadCursorW, 0, idcArrow)
 	background := call(procGetSysColorBrush, colorWindow)
-	for _, name := range []string{mainClass, pageClass, paintClass} {
+	for _, name := range []string{mainClass, pageClass, paintClass, screenClass} {
 		wc := wndClassEx{WndProc: proc, Instance: w.instance, Cursor: cursor,
 			Background: background, ClassName: utf16(name)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
-		if name == mainClass {
+		if name == mainClass || name == screenClass {
 			wc.Icon = call(procLoadImageW, w.instance, iconID, imageIcon, 0, 0, 0x40) // LR_DEFAULTSIZE
 		}
 		call(procRegisterClassExW, ptr(&wc))
@@ -345,6 +345,10 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	w := app
 	if w != nil && hwnd == w.hwnd && w.hwnd != 0 {
 		if r, ok := w.mainProc(m, wp, lp); ok {
+			return r
+		}
+	} else if s := screenWin; s != nil && hwnd == s.hwnd {
+		if r, ok := s.proc(m, wp, lp); ok {
 			return r
 		}
 	} else if p := pages[hwnd]; p != nil {

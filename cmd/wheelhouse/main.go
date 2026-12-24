@@ -409,7 +409,11 @@ func main() {
 		diskMode, dfu := device.Present()
 		access := platform.CheckUSBAccess()
 		ipods, several := flow.Attached()
-		status := map[string]any{"disk_mode": diskMode, "dfu": dfu,
+		usbMode := ""
+		if !diskMode && !dfu {
+			usbMode = device.USBDeviceMode() // a plugin's USB device: Screen Sharing, the USB DAC
+		}
+		status := map[string]any{"disk_mode": diskMode, "dfu": dfu, "usb_mode": usbMode,
 			"ipods": ipods, "ipods_error": several,
 			"usb_access": access.OK, "usb_access_note": access.Reason,
 			"sandbox": platform.Sandbox()}

@@ -65,6 +65,13 @@ struct WelcomeView: View {
         if s.dfu { return "connected, in DFU mode" }
         if s.diskMode { return "connected" }
         if s.ipodVideo == true { return "an iPod with video, connected" }
+        if s.usbMode == "screen" {
+            return "connected in Screen Sharing: Window › iPod Screen shows it; to install, " +
+                "set Settings › USB Mode › Disk on the iPod and connect it again"
+        }
+        if s.usbMode == "audio" {
+            return "connected as a USB DAC: to install, set Settings › USB Mode › Disk on the iPod and connect it again"
+        }
         return "not connected — plug the iPod into this Mac"
     }
 
@@ -189,7 +196,9 @@ struct ChooseView: View {
                     Text("The iPod is in DFU mode, or not read yet: choose the firmware it runs " +
                          "(WheelHouse checks the model again before flashing anything firmware-specific).")
                     Picker("Firmware", selection: $firmware) {
+                        // device.SupportedFirmwares, in its order.
                         Text("2.0.4 — iPod classic, late 2009 (the thin 160 GB model)").tag("2.0.4")
+                        Text("2.0.5 — iPod classic, late 2009 (later units, which came with 2.0.5)").tag("2.0.5")
                         Text("1.1.2 — iPod classic, 2007 (80/160 GB); not the 2008 120 GB model").tag("1.1.2")
                     }
                     .pickerStyle(.radioGroup)
