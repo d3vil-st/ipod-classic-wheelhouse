@@ -111,9 +111,16 @@ func OpenRemote(wait time.Duration) (*RemoteDevice, error) {
 	if iface < 0 {
 		return fail(ErrNoRemoteInterface)
 	}
-	if err := dev.Claim(iface); err != nil {
+	// The interface a client that just closed it held comes free a moment
+	// later: a run of commands, each its own process, would find it taken.
+	claimed := dev.Claim(iface)
+	for until := time.Now().Add(2 * time.Second); claimed != nil && time.Now().Before(until); {
+		time.Sleep(100 * time.Millisecond)
+		claimed = dev.Claim(iface)
+	}
+	if claimed != nil {
 		return fail(fmt.Errorf("the iPod's screen interface is taken (%v): is another remote client "+
-			"(remote.py, another WheelHouse) using it?", err))
+			"(remote.py, another WheelHouse) using it?", claimed))
 	}
 	in, out, err := dev.BulkEndpoints(iface)
 	if err != nil {

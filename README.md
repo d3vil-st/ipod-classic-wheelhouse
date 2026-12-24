@@ -30,6 +30,8 @@ Choose any combination in the app:
 - **Simple iAP**: the iPod answers library and Now Playing requests from
   any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
+- **Battery percent** (iPod classic): the status bar's battery shows its
+  percentage, with a bolt on external power
 - **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
   (in its menu), drawn as an iPod you work with the mouse, the keyboard or
@@ -41,7 +43,7 @@ model). **full** is everything, Simple iAP included.
 
 On the iPod classic each feature is a plugin: one base firmware, and a file
 for each feature you chose, which it loads at start. Choose the **Plugins
-menu** too (it is in **full**) to switch them on and off on the iPod, in
+menu** too (it is in **full**, as Battery percent is) to switch them on and off on the iPod, in
 **Settings › Plugins**; a change takes effect when the iPod restarts.
 
 On the iPod with video (5.5G) there are also a star **rating** and a
@@ -49,35 +51,48 @@ simpler **Now Playing** screen.
 
 ## Screenshots
 
-From an iPod classic running WheelHouse 1.0, taken over Screen Sharing
+From an iPod classic running WheelHouse 1.x, taken over Screen Sharing
 (`wheelhouse remote shot`).
 
 <table>
 <tr>
-<td><img src="docs/screenshots/main-menu.png" width="320" alt="The main menu, with the album art of what plays in the preview pane"></td>
+<td><img src="docs/screenshots/waveform.png" width="320" alt="Now Playing: the waveform seek bar, played up to the playhead in blue; Album Year after the album; the battery percent in the status bar"></td>
+<td><img src="docs/screenshots/waveform-learning.png" width="320" alt="Now Playing: a track without a waveform learning it as it plays"></td>
+</tr>
+<tr>
+<td>Waveform seek bar, Album Year in Now Playing, Battery percent</td>
+<td>The waveform seek bar learns a track from its playback</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/album-year.png" width="320" alt="An artist's albums, each with its year"></td>
+<td><img src="docs/screenshots/flac.png" width="320" alt="Now Playing: a FLAC track from Bloc Party's Silent Alarm"></td>
+</tr>
+<tr>
+<td>Album Year in the album lists</td>
+<td>FLAC, Opus and Vorbis play as the iPod's own formats do</td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/plugins.png" width="320" alt="Settings › Plugins: a check mark for each plugin on the iPod"></td>
-</tr>
-<tr>
-<td>The main menu</td>
-<td>Settings › Plugins: switch each one on or off</td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/bluetooth.png" width="320" alt="Settings with Bluetooth, the last device in the panel"></td>
 <td><img src="docs/screenshots/usb-mode.png" width="320" alt="Settings › USB Mode on Screen Sharing"></td>
 </tr>
 <tr>
-<td>Bluetooth audio in Settings</td>
+<td>Settings › Plugins: switch each one on or off</td>
 <td>USB Mode: Disk, Audio (the USB DAC) or Screen Sharing</td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/bluetooth.png" width="320" alt="Settings with Bluetooth, the last device in the panel"></td>
 <td><img src="docs/screenshots/clicker.png" width="320" alt="Settings › Clicker on the headphones"></td>
-<td></td>
 </tr>
 <tr>
+<td>Bluetooth audio</td>
 <td>Clicker: the click wheel's sound on the speaker, the headphones or both</td>
-<td></td>
 </tr>
 </table>
+
+<p><img src="docs/screenshots/ipod-screen.png" width="220" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB"></p>
+
+Screen sharing: the iPod in WheelHouse's iPod Screen window, its click wheel worked
+with the mouse, the keyboard or a touchpad.
 
 ## Supported iPods
 
