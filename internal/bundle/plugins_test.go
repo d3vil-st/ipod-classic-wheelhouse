@@ -224,7 +224,7 @@ func TestResolveBase(t *testing.T) {
 		{"2.0.4", "base+clicker+bt", "base", "clicker+bt", ""},
 		{"1.1.2", "base+bt+lba48", "base+lba48", "bt", ""},
 		{"1.1.2", "base+default", "base+lba48", "bt+clicker+clock24", ""},
-		{"2.0.4", "base+full", "base", "albumyear+ble+clicker+clock24+formats+simpleiap+usbdac+waveform+battery+plugins", ""},
+		{"2.0.4", "base+full", "base", "albumyear+ble+clicker+clock24+formats+simpleiap+usbdac+waveform+badge+battery+plugins", ""},
 		{"2.0.4", "base+default", "base", "bt+clicker+clock24", ""}, // no Plugins menu: opt-in
 		{"2.0.4", "base+lba48", "", "", "not available on firmware 2.0.4"},
 		{"2.0.4", "base++bt", "", "", "empty part"},

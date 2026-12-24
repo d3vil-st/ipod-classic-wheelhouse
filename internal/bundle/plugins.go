@@ -450,7 +450,7 @@ var DeveloperPlugins = []string{"debug", "remote"}
 // FullPlugins are what the full preset takes beyond the manifest's: the
 // plugins it lists as flags (bluewheel's presets name features alone) and
 // the opt-in system ones. Not in the default preset.
-var FullPlugins = []string{"battery", "plugins"}
+var FullPlugins = []string{"badge", "battery", "plugins"}
 
 // OptInPlugins are the system plugins (bluewheel's always) an install puts
 // on the iPod only when they are chosen: Settings › Plugins, which would
