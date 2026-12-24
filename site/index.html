@@ -21,6 +21,7 @@
     <nav>
       <a href="#features">Features</a>
       <a href="#ipod">On the iPod</a>
+      <a href="#screen">iPod Screen</a>
       <a href="#how">How it works</a>
       <a href="#ipods">iPods</a>
       <a href="#download">Download</a>
@@ -97,11 +98,37 @@
         <figure><img src="img/ipod/clicker.png" alt="Settings › Clicker on the headphones" width="640" height="480" loading="lazy">
           <figcaption>Clicker: the click wheel's sound on the speaker, the headphones or both</figcaption></figure>
       </div>
-      <div class="gallery-wide">
-        <figure><img src="img/ipod/format-badge.png" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks" width="1968" height="992" loading="lazy">
-          <figcaption>Format badge: FLAC, ALAC, AAC, MP3, Opus and Vorbis</figcaption></figure>
-        <figure class="screen"><img src="img/ipod/ipod-screen.png" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB" width="440" height="880" loading="lazy">
-          <figcaption>The iPod Screen window</figcaption></figure>
+      <figure class="gallery-badge"><img src="img/ipod/format-badge.png" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks" width="1968" height="992" loading="lazy">
+        <figcaption>Format badge: FLAC, ALAC, AAC, MP3, Opus and Vorbis</figcaption></figure>
+    </section>
+
+    <section id="screen">
+      <h2>The iPod on your screen</h2>
+      <div class="platforms" role="tablist" aria-label="Screenshots from">
+        <button role="tab" data-platform="linux" aria-selected="true">Linux</button>
+        <button role="tab" data-platform="windows" aria-selected="false">Windows</button>
+        <button role="tab" data-platform="macos" aria-selected="false">macOS</button>
+      </div>
+      <div class="screen-share">
+        <div class="screen-text">
+          <p class="section-lede">With Screen sharing, the iPod's screen and buttons are in WheelHouse's iPod Screen
+            window, over the USB cable: an iPod you work with the mouse, the keyboard or a touchpad.</p>
+          <ol class="how-to">
+            <li>Choose <em>Screen sharing</em> among the features when you install (it is in <em>full</em>).</li>
+            <li>On the iPod: <em>Settings › USB Mode › Screen Sharing</em>, then connect it again.</li>
+            <li>Open the iPod Screen: on Linux from the app's menu, on macOS <em>Window › iPod Screen</em>, on
+              Windows from the start page.</li>
+          </ol>
+          <p class="note">Drag round the wheel or scroll to move through a list; click the wheel's buttons or the
+            centre. The arrows are the wheel's four buttons, <kbd>Enter</kbd> the centre. While it shares its screen
+            the iPod is no disk: set <em>USB Mode</em> back to <em>Disk</em> to sync or install.</p>
+        </div>
+        <figure class="shot screen-shot" data-page="screen">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="img/linux/screen-dark.png">
+            <img src="img/linux/screen-light.png" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB" loading="lazy" width="440" height="768">
+          </picture>
+        </figure>
       </div>
     </section>
 
