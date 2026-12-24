@@ -49,8 +49,10 @@ menu** too (it is in **full**, as Battery percent is) to switch them on and off 
 
 ## Screenshots
 
-From an iPod classic running WheelHouse 1.x, taken over Screen Sharing
-(`wheelhouse remote shot`).
+<details>
+<summary>From an iPod classic running WheelHouse 1.x, taken over Screen Sharing
+(<code>wheelhouse remote shot</code>)</summary>
+<br>
 
 <table>
 <tr>
@@ -85,17 +87,21 @@ From an iPod classic running WheelHouse 1.x, taken over Screen Sharing
 <td>Bluetooth audio</td>
 <td>Clicker: the click wheel's sound on the speaker, the headphones or both</td>
 </tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/format-badge.png" width="660" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks"></td>
+</tr>
+<tr>
+<td colspan="2">Format badge: Now Playing names the track's format, with its bit rate, or its bits and sample rate</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/screenshots/ipod-screen.png" width="220" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB"></td>
+</tr>
+<tr>
+<td colspan="2" align="center">Screen sharing: the iPod in WheelHouse's iPod Screen window</td>
+</tr>
 </table>
 
-<p><img src="docs/screenshots/format-badge.png" width="660" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks"></p>
-
-Format badge: Now Playing names the track's format, with its bit rate, or its bits and
-sample rate (FLAC, ALAC, AAC, MP3, Opus, Vorbis).
-
-<p><img src="docs/screenshots/ipod-screen.png" width="220" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB"></p>
-
-Screen sharing: the iPod in WheelHouse's iPod Screen window, its click wheel worked
-with the mouse, the keyboard or a touchpad.
+</details>
 
 ## Supported iPods
 
