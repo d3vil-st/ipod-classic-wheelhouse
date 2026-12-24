@@ -50,6 +50,9 @@ final class AppModel: ObservableObject {
     @Published var running = false
     /// A newer release on GitHub, if there is one (checked once, quietly).
     @Published var newer: UpdateInfo?
+    /// Opens Window › iPod Screen (the main window's view sets it: SwiftUI
+    /// opens windows from views).
+    var openScreen: () -> Void = {}
 
     // The running flow.
     @Published var steps: [StepRow] = []
