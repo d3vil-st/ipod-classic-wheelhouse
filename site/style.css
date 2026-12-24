@@ -116,6 +116,17 @@ h2 { font-size: clamp(28px, 4vw, 36px); margin-bottom: 12px; }
 .features p { color: var(--text-muted); font-size: 15.5px; }
 .note { margin-top: 20px; color: var(--text-muted); font-size: 15.5px; }
 
+/* On the iPod: screen grabs at twice the iPod's pixels */
+.gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 16px; }
+.gallery figure, .gallery-wide figure { margin: 0; }
+.gallery img, .gallery-wide img {
+  display: block; width: 100%; height: auto; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--border), 0 6px 18px rgb(0 0 0 / 0.14);
+}
+.gallery-wide { margin-top: 32px; display: grid; grid-template-columns: 1fr 200px; gap: 16px 32px; align-items: end; }
+.gallery-wide .screen img { border-radius: 0; box-shadow: none; filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.22)); }
+figcaption { margin-top: 10px; font-size: 14.5px; color: var(--text-muted); }
+
 /* How it works */
 .platforms {
   display: inline-flex; gap: 4px; padding: 4px; margin: 8px 0 28px;
@@ -194,7 +205,7 @@ footer p + p { margin-top: 8px; }
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; }
   .hero-shot img { width: min(100%, 420px); }
-  .features, .downloads { grid-template-columns: 1fr 1fr; }
+  .features, .downloads, .gallery { grid-template-columns: 1fr 1fr; }
   .assurances { grid-template-columns: 1fr 1fr; }
   .how { grid-template-columns: 1fr; }
   .step-shot { grid-row: 1; }
@@ -203,4 +214,6 @@ footer p + p { margin-top: 8px; }
 @media (max-width: 600px) {
   section { padding: 52px 0; }
   .features, .downloads, .assurances { grid-template-columns: 1fr; }
+  .gallery-wide { grid-template-columns: 1fr; }
+  .gallery-wide .screen { justify-self: center; width: 180px; }
 }

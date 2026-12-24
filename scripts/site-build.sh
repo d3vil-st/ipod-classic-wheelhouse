@@ -52,6 +52,9 @@ if [ -n "$shots" ]; then
 	done
 fi
 platforms=${platforms# }
+# On the iPod: the README's screen grabs, taken over Screen Sharing.
+mkdir -p "$OUT/img/ipod"
+cp docs/screenshots/*.png "$OUT/img/ipod/"
 sed -i -e "s|@VERSION@|$version|g" -e "s|@VERSION_NUM@|${version#v}|g" \
 	-e "s|@REPO@|$REPO|g" -e "s|@PAGES@|$PAGES|g" -e "s|@PLATFORMS@|$platforms|g" "$OUT/index.html"
 if grep -o '@[A-Z_]*@' "$OUT/index.html"; then

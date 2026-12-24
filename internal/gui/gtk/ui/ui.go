@@ -85,7 +85,6 @@ static void pictureSetRGBA(GtkPicture *p, int w, int h, const guchar *data, gsiz
 	g_object_unref(t);
 }
 static void timeoutSecondsAdd(guint s, guintptr h) { g_timeout_add_seconds(s, tSource, (gpointer)h); }
-static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
 
 static gboolean isButton(gpointer p) { return GTK_IS_BUTTON(p); }
 
@@ -178,11 +177,6 @@ func goSource(h C.guintptr) C.gboolean {
 // IdleAdd runs f once on the main loop; safe from any goroutine.
 func IdleAdd(f func()) {
 	C.idleAdd(C.guintptr(cgo.NewHandle(func() bool { f(); return false })))
-}
-
-// TimeoutAdd runs f every ms milliseconds while it returns true.
-func TimeoutAdd(ms uint, f func() bool) {
-	C.timeoutAdd(C.guint(ms), C.guintptr(cgo.NewHandle(f)))
 }
 
 //export goKey

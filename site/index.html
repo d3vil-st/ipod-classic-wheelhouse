@@ -7,7 +7,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WheelHouse: custom firmware for the iPod classic</title>
-  <meta name="description" content="Install custom firmware on an iPod classic or iPod with video in one guided app: Bluetooth audio, FLAC, Opus and Vorbis, USB audio and more, keeping the iPod's own menus. For Linux, Windows and macOS.">
+  <meta name="description" content="Install custom firmware on an iPod classic in one guided app: Bluetooth audio, FLAC, Opus and Vorbis, a waveform seek bar, USB audio, screen sharing and more, keeping the iPod's own menus. For Linux, Windows and macOS.">
   <meta name="color-scheme" content="light dark">
   <meta property="og:title" content="WheelHouse">
   <meta property="og:description" content="Custom firmware for the iPod classic, in one guided app.">
@@ -20,6 +20,7 @@
     <a class="brand" href="#"><img src="icon.svg" alt="" width="32" height="32"> WheelHouse</a>
     <nav>
       <a href="#features">Features</a>
+      <a href="#ipod">On the iPod</a>
       <a href="#how">How it works</a>
       <a href="#ipods">iPods</a>
       <a href="#download">Download</a>
@@ -54,16 +55,54 @@
         <li><h3>Bluetooth audio</h3><p>To headphones and speakers, with a status-bar icon. Needs the Bluetooth hardware mod in bluewheel's
           <a href="https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md">wiring guide</a>.</p></li>
         <li><h3>FLAC, Opus and Vorbis</h3><p>FLAC, Ogg Opus and Ogg Vorbis play next to your AAC and MP3s, seeking included,
-          decoded on the iPod's audio processor. FLAC only on the iPod with video.</p></li>
+          decoded on the iPod's audio processor.</p></li>
+        <li><h3>Waveform seek bar</h3><p>Now Playing's position bar shows the track's waveform, played up to the playhead.
+          A track without one learns it as it plays.</p></li>
+        <li><h3>Album Year</h3><p>The release year next to each album in the album lists and in Now Playing.</p></li>
+        <li><h3>Format badge</h3><p>Now Playing names the track's format, with its bit rate, or its bits and sample rate.</p></li>
+        <li><h3>Battery percent</h3><p>The status bar's battery shows its percentage, with a bolt on external power.</p></li>
         <li><h3>USB audio</h3><p>USB Mode › Audio turns the iPod into a USB sound card for your computer.</p></li>
-        <li><h3>Album Year</h3><p>The release year next to each album in the album list.</p></li>
+        <li><h3>Screen sharing</h3><p>USB Mode › Screen Sharing puts the iPod's screen in WheelHouse's iPod Screen window,
+          its click wheel worked with the mouse, the keyboard or a touchpad.</p></li>
+        <li><h3>Plugins menu</h3><p>Settings › Plugins switches each feature on or off on the iPod itself; a change takes effect
+          when it restarts.</p></li>
         <li><h3>Small touches</h3><p>Clicker settings, a 24-hour clock on the idle screen, and a resampler lock for bit-perfect 44.1 kHz.</p></li>
         <li><h3>Big disks</h3><p>Disks above 128 GB on the 2007 model, in the firmware and in button Disk Mode.</p></li>
         <li><h3>Simple iAP</h3><p>The iPod answers library and Now Playing requests from any accessory or USB host, such as a car
           stereo or a computer, not only ones that complete Apple's identification handshake.</p></li>
       </ul>
-      <p class="note">Unless you choose otherwise, the iPod classic gets Bluetooth audio, Clicker and the 24-hour clock (and big
-        disks on the 2007 model). On the iPod with video (5.5G) there are also a star rating and a simpler Now Playing screen.</p>
+      <p class="note">Each feature is a plugin: one base firmware, and a file for each feature you chose, which the iPod loads at
+        start. Unless you choose otherwise it gets Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
+        model); <em>full</em> is everything.</p>
+    </section>
+
+    <section id="ipod">
+      <h2>On the iPod</h2>
+      <p class="section-lede">Taken from an iPod classic over Screen Sharing.</p>
+      <div class="gallery">
+        <figure><img src="img/ipod/waveform.png" alt="Now Playing: the waveform seek bar, played up to the playhead in blue; Album Year after the album; the battery percent in the status bar" width="640" height="480" loading="lazy">
+          <figcaption>Waveform seek bar, Album Year in Now Playing, Battery percent</figcaption></figure>
+        <figure><img src="img/ipod/waveform-learning.png" alt="Now Playing: a track without a waveform learning it as it plays" width="640" height="480" loading="lazy">
+          <figcaption>The waveform seek bar learns a track from its playback</figcaption></figure>
+        <figure><img src="img/ipod/album-year.png" alt="An artist's albums, each with its year" width="640" height="480" loading="lazy">
+          <figcaption>Album Year in the album lists</figcaption></figure>
+        <figure><img src="img/ipod/flac.png" alt="Now Playing: a FLAC track" width="640" height="480" loading="lazy">
+          <figcaption>FLAC, Opus and Vorbis play as the iPod's own formats do</figcaption></figure>
+        <figure><img src="img/ipod/plugins.png" alt="Settings › Plugins: a check mark for each plugin on the iPod" width="640" height="480" loading="lazy">
+          <figcaption>Settings › Plugins: switch each one on or off</figcaption></figure>
+        <figure><img src="img/ipod/usb-mode.png" alt="Settings › USB Mode on Screen Sharing" width="640" height="480" loading="lazy">
+          <figcaption>USB Mode: Disk, Audio (the USB sound card) or Screen Sharing</figcaption></figure>
+        <figure><img src="img/ipod/bluetooth.png" alt="Settings with Bluetooth, the last device in the panel" width="640" height="480" loading="lazy">
+          <figcaption>Bluetooth audio</figcaption></figure>
+        <figure><img src="img/ipod/clicker.png" alt="Settings › Clicker on the headphones" width="640" height="480" loading="lazy">
+          <figcaption>Clicker: the click wheel's sound on the speaker, the headphones or both</figcaption></figure>
+      </div>
+      <div class="gallery-wide">
+        <figure><img src="img/ipod/format-badge.png" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks" width="1968" height="992" loading="lazy">
+          <figcaption>Format badge: FLAC, ALAC, AAC, MP3, Opus and Vorbis</figcaption></figure>
+        <figure class="screen"><img src="img/ipod/ipod-screen.png" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB" width="440" height="880" loading="lazy">
+          <figcaption>The iPod Screen window</figcaption></figure>
+      </div>
     </section>
 
     <section id="how">
@@ -117,7 +156,6 @@
             <tr><td>iPod classic (2007)</td><td>1.1.2</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>iPod classic (late 2009)</td><td>2.0.4</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>iPod classic (late 2009, later units that came with 2.0.5)</td><td>2.0.5</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-            <tr><td>iPod with video (5.5G)</td><td>1.3</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><td>iPod classic (2008, 120 GB)</td><td>—</td><td class="no">No</td><td class="no">No</td></tr>
           </tbody>
         </table>
