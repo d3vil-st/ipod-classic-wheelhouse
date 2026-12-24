@@ -73,6 +73,18 @@ type RemoteDevice struct {
 // before that offered it beside the disk's (05ac:1261), where an iPod in
 // Disk mode has none (ErrNoRemoteInterface).
 func OpenRemote(wait time.Duration) (*RemoteDevice, error) {
+	return openRemote(wait, true)
+}
+
+// OpenScreenSharing is OpenRemote for the screen windows, at once: the
+// iPod in Screen Sharing (05ac:1362) only, so a window looking for it every
+// second never takes the iPod as a disk from the system. An iPod that is a
+// disk (05ac:1261) is ErrNoRemoteInterface.
+func OpenScreenSharing() (*RemoteDevice, error) {
+	return openRemote(0, false)
+}
+
+func openRemote(wait time.Duration, besideDisk bool) (*RemoteDevice, error) {
 	ctx, err := NewUSBContext()
 	if err != nil {
 		return nil, err
@@ -83,14 +95,19 @@ func OpenRemote(wait time.Duration) (*RemoteDevice, error) {
 		if dev, err = ctx.OpenVIDPID(USBVendorID, ScreenSharingProductID); err == nil {
 			break
 		}
-		if dev, err = ctx.OpenVIDPID(USBVendorID, USBMSProductID); err == nil {
-			break
+		if besideDisk {
+			if dev, err = ctx.OpenVIDPID(USBVendorID, USBMSProductID); err == nil {
+				break
+			}
 		}
 		if time.Now().After(deadline) {
 			// libusb says "no device" for any failed open: an iPod on the bus
 			// that won't open is one this user may not reach.
 			on := ctx.PresentPIDs(USBVendorID, ScreenSharingProductID, USBMSProductID)
 			ctx.Close()
+			if !besideDisk && !on[ScreenSharingProductID] && on[USBMSProductID] {
+				return nil, ErrNoRemoteInterface // a disk: Settings > USB Mode is not on Screen Sharing
+			}
 			if on[ScreenSharingProductID] || on[USBMSProductID] {
 				return nil, fmt.Errorf("%w (%v)", ErrRemoteNoAccess, err)
 			}
@@ -146,4 +163,23 @@ func (r *RemoteDevice) Close() error {
 	err := r.dev.Close()
 	r.ctx.Close()
 	return err
+}
+
+// ScreenAdvice says why a screen window can't show the iPod's screen
+// (OpenScreenSharing's error): what its drawn screen says, the details
+// under the iPod, and whether USB access is the problem (the access steps
+// help). noAccess: the front end knows it can't reach USB devices (GTK
+// without a udev rule).
+func ScreenAdvice(err error, noAccess bool) (screen, caption string, needsAccess bool) {
+	switch {
+	case errors.Is(err, ErrNoRemoteInterface):
+		// Settings > USB Mode on Disk (or Audio), the plugin not there, or
+		// the bootloader's Disk Mode, which has no plugins at all.
+		return "No screen sharing\nOn the iPod: Settings › USB Mode › Screen Sharing, then connect it again.",
+			"", false
+	case errors.Is(err, ErrRemoteNoAccess) || noAccess:
+		return "No USB access\nWheelHouse can't open the iPod as this user: USB access, below, says how.",
+			err.Error(), true
+	}
+	return "No iPod connected\nConnect it with its cable.", "", false
 }

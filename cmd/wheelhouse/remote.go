@@ -3,6 +3,10 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"image"
@@ -10,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -30,6 +35,8 @@ own, and stays in its menus.
                           or a key code in hex [--hold seconds] [--gap seconds]
   wheel <steps>...        turn the click wheel (96 steps a turn; 4 move a list
                           one row; negative: back) [--gap seconds]
+  serve --json [--demo]   for the apps' iPod Screen: the screen as JSON lines,
+                          buttons and wheel from stdin
 `
 
 // runRemote is `wheelhouse remote`.
@@ -39,6 +46,9 @@ func runRemote(args []string) error {
 		return nil
 	}
 	what, args := args[0], args[1:]
+	if what == "serve" {
+		return remoteServe(args)
+	}
 	fs := flag.NewFlagSet("remote "+what, flag.ExitOnError)
 	scale := fs.Int("scale", 2, "shot: the picture's pixels for each of the iPod's")
 	hold := fs.Float64("hold", 0, "key: hold each button down this long (seconds)")
@@ -60,7 +70,7 @@ func runRemote(args []string) error {
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
-	if what != "info" && what != "shot" && what != "key" && what != "wheel" {
+	if what != "info" && what != "shot" && what != "key" && what != "wheel" { // (serve: above)
 		return fmt.Errorf("unknown remote command %q\n%s", what, remoteUsage)
 	}
 	elevate(false) // the iPod's USB device
@@ -175,4 +185,93 @@ func scaleUp(img *image.RGBA, n int) image.Image {
 		}
 	}
 	return out
+}
+
+// remoteServe is `wheelhouse remote serve --json`, a front end's screen
+// window (the macOS app's iPod Screen): the iPod's screen as JSON lines on
+// stdout, a session's (remote.Session, the GTK and Win32 windows' too),
+//
+//	{"event":"state","screen":"No iPod connected\n…","caption":"","access":false}
+//	{"event":"frame","columns":320,"rows":240,"png":"<base64>"}
+//
+// and its buttons and wheel as lines on stdin: "down select", "up select"
+// (menu, play, previous, next, select), "wheel 4" (steps, 96 a turn;
+// negative: back). It stops at the end of stdin. It opens the iPod only in
+// Screen Sharing (device.OpenScreenSharing), never as a disk, so it needs
+// no administrator rights. --demo: the pretend iPod.
+func remoteServe(args []string) error {
+	fs := flag.NewFlagSet("remote serve", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "required: JSON lines for a front end")
+	demo := fs.Bool("demo", false, "a pretend iPod (the apps' demo mode)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if !*jsonOut {
+		return fmt.Errorf("usage: wheelhouse remote serve --json [--demo]")
+	}
+	var mu sync.Mutex
+	enc := json.NewEncoder(os.Stdout)
+	emit := func(v any) {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = enc.Encode(v)
+	}
+	events, stop := make(chan remote.Event, 256), make(chan struct{})
+	go func() {
+		defer close(stop)
+		sc := bufio.NewScanner(os.Stdin)
+		for sc.Scan() {
+			if e, ok := parseRemoteInput(sc.Text()); ok {
+				select {
+				case events <- e:
+				default: // the iPod is behind: drop it
+				}
+			}
+		}
+	}()
+	s := remote.Session{
+		Open: func() (remote.Device, uint8, uint8, error) {
+			if *demo {
+				return remote.NewDemo(), remote.DemoIn, remote.DemoOut, nil
+			}
+			d, err := device.OpenScreenSharing()
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			return d, d.In, d.Out, nil
+		},
+		Show: func(img *image.RGBA) {
+			var b bytes.Buffer
+			if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img); err != nil {
+				return
+			}
+			emit(map[string]any{"event": "frame", "columns": img.Rect.Dx(), "rows": img.Rect.Dy(),
+				"png": base64.StdEncoding.EncodeToString(b.Bytes())})
+		},
+		Say: func(screen, caption string, needsAccess bool) {
+			emit(map[string]any{"event": "state", "screen": screen, "caption": caption, "access": needsAccess})
+		},
+		Advice: func(err error) (string, string, bool) { return device.ScreenAdvice(err, false) },
+	}
+	s.Run(events, stop)
+	return nil
+}
+
+// parseRemoteInput reads one of remote serve's input lines.
+func parseRemoteInput(line string) (remote.Event, bool) {
+	f := strings.Fields(line)
+	if len(f) != 2 {
+		return remote.Event{}, false
+	}
+	switch f[0] {
+	case "down", "up":
+		if _, ok := remote.Buttons[f[1]]; ok {
+			return remote.Event{Button: f[1], Down: f[0] == "down"}, true
+		}
+	case "wheel":
+		if n, err := strconv.Atoi(f[1]); err == nil && n != 0 {
+			return remote.Event{Steps: n}, true
+		}
+	}
+	return remote.Event{}, false
 }

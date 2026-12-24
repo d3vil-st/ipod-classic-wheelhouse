@@ -72,7 +72,7 @@ func realBackend() backend {
 		partition: func(ui flow.UI) error {
 			return flow.CheckPartition(ui, flow.PartitionOptions{})
 		},
-		abort:   flow.Abort,
+		abort: flow.Abort,
 		video: func() bool {
 			disks, err := device.FindVideoDisks()
 			return err == nil && len(disks) > 0

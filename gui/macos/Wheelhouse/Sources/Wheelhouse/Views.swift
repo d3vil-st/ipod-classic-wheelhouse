@@ -65,6 +65,13 @@ struct WelcomeView: View {
         if s.dfu { return "connected, in DFU mode" }
         if s.diskMode { return "connected" }
         if s.ipodVideo == true { return "an iPod with video, connected" }
+        if s.usbMode == "screen" {
+            return "connected in Screen Sharing: Window › iPod Screen shows it; to install, " +
+                "set Settings › USB Mode › Disk on the iPod and connect it again"
+        }
+        if s.usbMode == "audio" {
+            return "connected as a USB DAC: to install, set Settings › USB Mode › Disk on the iPod and connect it again"
+        }
         return "not connected — plug the iPod into this Mac"
     }
 

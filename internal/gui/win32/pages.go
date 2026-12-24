@@ -104,6 +104,9 @@ func (w *window) welcomePage() *page {
 		}
 	}
 	p.row(4, partition)
+	screen := p.add(kLink, "iPod Screen…", fCaption, cText)
+	screen.onClick = w.openScreen
+	p.row(4, screen)
 
 	// SysInfo is read once per connection, off the window's thread,
 	// through the system's SCSI layer (the iPod stays mounted).
@@ -122,6 +125,10 @@ func (w *window) welcomePage() *page {
 			diskMode, dfu := w.be.present()
 			video := !diskMode && !dfu && w.isVideo()
 			several := w.be.several()
+			usbMode := ""
+			if !diskMode && !dfu && !video && !w.demo {
+				usbMode = device.USBDeviceMode()
+			}
 			w.post(func() {
 				polling = false
 				// One iPod at a time: with several, no iPod's details, and
@@ -137,6 +144,12 @@ func (w *window) welcomePage() *page {
 					connection.set("connected")
 				case video:
 					connection.set("an iPod with video, connected")
+				case usbMode == "screen":
+					connection.set("connected in Screen Sharing: iPod Screen, below, shows it; to install, " +
+						"set Settings › USB Mode › Disk on the iPod and connect it again")
+				case usbMode == "audio":
+					connection.set("connected as a USB DAC: to install, set Settings › USB Mode › Disk " +
+						"on the iPod and connect it again")
 				default:
 					connection.set("not connected — plug the iPod into this computer")
 				}
