@@ -24,10 +24,8 @@ var (
 
 	procGetWindowRect          = user32.NewProc("GetWindowRect")
 	procPrintWindow            = user32.NewProc("PrintWindow")
-	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
 	procGetDIBits              = gdi32.NewProc("GetDIBits")
-	procDeleteDC               = gdi32.NewProc("DeleteDC")
 	procDwmGetWindowAttribute  = dwmapi.NewProc("DwmGetWindowAttribute")
 )
 
@@ -41,18 +39,7 @@ const (
 	bitmapInfoHeaderSize     = 40
 )
 
-type bitmapInfoHeader struct {
-	Size          uint32
-	Width, Height int32
-	Planes        uint16
-	BitCount      uint16
-	Compression   uint32
-	SizeImage     uint32
-	XPelsPerMeter int32
-	YPelsPerMeter int32
-	ClrUsed       uint32
-	ClrImportant  uint32
-}
+// (bitmapInfoHeader, CreateCompatibleDC and DeleteDC: screen.go's.)
 
 // autoplayShots runs the screenshot demo: the same pages, at the same
 // times, as the GTK app's.
@@ -61,11 +48,19 @@ func (w *window) autoplayShots() {
 	if dir == "" {
 		dir = "."
 	}
-	shot := func(name string) {
+	shotHwnd := func(hwnd uintptr, name string) {
 		path := filepath.Join(dir, name+"-light.png")
-		err := w.capture(path)
+		err := capture(hwnd, path)
 		diag("shot %s: %v", path, err)
 		fmt.Println("shot", name, err)
+	}
+	shot := func(name string) { shotHwnd(w.hwnd, name) }
+	shotOf = func(s *screenWindow, name string) {
+		if s == nil {
+			fmt.Println("shot", name, "no window")
+			return
+		}
+		shotHwnd(s.hwnd, name)
 	}
 	// Top left, so the whole window is on a small screen (a CI runner's).
 	call(procSetWindowPos, w.hwnd, 0, 0, 0, 0, 0, swpNoSize|swpNoZOrder)
@@ -78,7 +73,14 @@ func (w *window) autoplayShots() {
 		16: func() { w.click("Install") },
 		28: func() { shot("progress") }, // flashing
 		36: func() { shot("done") },
-		38: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
+		37: func() { w.openScreen() }, // the iPod Screen, on the demo's pretend iPod
+		41: func() { shotOf(screenWin, "screen") },
+		42: func() {
+			if screenWin != nil {
+				call(procPostMessageW, screenWin.hwnd, wmClose, 0, 0)
+			}
+		},
+		43: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
 	}
 	t := 0
 	w.every(shotsTimer, 1000, func() {
@@ -102,11 +104,14 @@ func (w *window) click(text string) {
 	diag("shots: no %q button", text)
 }
 
-// capture saves the window, frame included, as a PNG.
-func (w *window) capture(path string) error {
+// shotOf saves the iPod Screen window (autoplayShots sets it).
+var shotOf func(*screenWindow, string)
+
+// capture saves a window, frame included, as a PNG.
+func capture(hwnd uintptr, path string) error {
 	var win, vis rect
-	call(procGetWindowRect, w.hwnd, ptr(&win))
-	if call(procDwmGetWindowAttribute, w.hwnd, dwmwaExtendedFrameBounds, ptr(&vis), unsafe.Sizeof(vis)) != 0 {
+	call(procGetWindowRect, hwnd, ptr(&win))
+	if call(procDwmGetWindowAttribute, hwnd, dwmwaExtendedFrameBounds, ptr(&vis), unsafe.Sizeof(vis)) != 0 {
 		vis = win
 	}
 	width, height := int(win.Right-win.Left), int(win.Bottom-win.Top)
@@ -120,7 +125,7 @@ func (w *window) capture(path string) error {
 	}
 	defer call(procDeleteObject, bmp)
 	old := call(procSelectObject, mem, bmp)
-	ok := call(procPrintWindow, w.hwnd, mem, pwRenderFullContent)
+	ok := call(procPrintWindow, hwnd, mem, pwRenderFullContent)
 	call(procSelectObject, mem, old)
 	if ok == 0 {
 		return fmt.Errorf("PrintWindow failed")

@@ -140,7 +140,15 @@ enum Demo {
             (18, { model.install(plan) }),
             (30, { shot("progress", dir, scheme) }), // flashing
             (38, { shot("done", dir, scheme) }),
-            (40, { NSApp.terminate(nil) }),
+            (39, { model.openScreen() }), // the iPod Screen, on the core's demo iPod
+            (40, {
+                if let w = NSApp.windows.first(where: { $0.title == "iPod Screen" }) {
+                    w.setContentSize(NSSize(width: 440, height: 760))
+                    w.makeKeyAndOrderFront(nil)
+                }
+            }),
+            (44, { shot("screen", dir, scheme, titled: "iPod Screen") }),
+            (46, { NSApp.terminate(nil) }),
         ]
         Task { @MainActor in
             let start = Date()
@@ -156,9 +164,11 @@ enum Demo {
     /// server composes it, at the screen's scale (AppKit's own drawing of
     /// the window leaves the start page blank: its grouped form), or else
     /// as AppKit draws it, at twice its size.
-    @MainActor static func shot(_ name: String, _ dir: URL, _ scheme: String) {
+    @MainActor static func shot(_ name: String, _ dir: URL, _ scheme: String, titled: String? = nil) {
         let url = dir.appendingPathComponent("\(name)-\(scheme).png")
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+        guard let window = NSApp.windows.first(where: {
+            $0.isVisible && $0.contentView != nil && (titled == nil || $0.title == titled)
+        }),
               let frame = window.contentView?.superview ?? window.contentView else {
             say("shot \(name): no window")
             return
