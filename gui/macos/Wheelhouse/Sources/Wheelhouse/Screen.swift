@@ -375,7 +375,9 @@ struct ScreenView: View {
         let body = Path(roundedRect: l.rect(0, 0, Front.bodyWidth, Front.bodyHeight), cornerRadius: mm(Front.bodyRadius))
         ctx.fill(body, with: .linearGradient(Gradient(colors: [c.top, c.bottom]),
                                              startPoint: l.point(0, 0), endPoint: l.point(0, Front.bodyHeight)))
-        ctx.stroke(body.strokedPath(StrokeStyle(lineWidth: max(1, mm(0.35)))), with: .color(c.edge))
+        let rim = max(1, mm(0.35)) // inside the edge, as GTK's border
+        ctx.stroke(Path(roundedRect: l.rect(0, 0, Front.bodyWidth, Front.bodyHeight).insetBy(dx: rim / 2, dy: rim / 2),
+                        cornerRadius: mm(Front.bodyRadius) - rim / 2), with: .color(c.edge), lineWidth: rim)
 
         // The screen, in its black window.
         let m = Front.bezelMargin
@@ -397,7 +399,8 @@ struct ScreenView: View {
         let w = l.point(Front.wheelX, Front.wheelY), r = mm(Front.wheelRadius)
         let ring = Path(ellipseIn: CGRect(x: w.x - r, y: w.y - r, width: 2 * r, height: 2 * r))
         ctx.fill(ring, with: .color(c.ring))
-        ctx.stroke(ring.strokedPath(StrokeStyle(lineWidth: line)), with: .color(c.ringEdge))
+        ctx.stroke(Path(ellipseIn: CGRect(x: w.x - r, y: w.y - r, width: 2 * r, height: 2 * r).insetBy(dx: line / 2, dy: line / 2)),
+                   with: .color(c.ringEdge), lineWidth: line)
         let quarters: [String: Double] = ["next": 0, "play": .pi / 2, "previous": .pi, "menu": 3 * .pi / 2]
         if let q = quarters[session.pressed] {
             var wedge = Path()
@@ -442,7 +445,9 @@ struct ScreenView: View {
         ctx.fill(centre, with: .linearGradient(Gradient(colors: [c.centreTop, c.centreBottom]),
                                                startPoint: CGPoint(x: w.x, y: w.y - cr),
                                                endPoint: CGPoint(x: w.x, y: w.y + cr)))
-        ctx.stroke(centre.strokedPath(StrokeStyle(lineWidth: max(1, mm(0.25)))), with: .color(c.ringEdge))
+        let edge = max(1, mm(0.25))
+        ctx.stroke(Path(ellipseIn: CGRect(x: w.x - cr, y: w.y - cr, width: 2 * cr, height: 2 * cr).insetBy(dx: edge / 2, dy: edge / 2)),
+                   with: .color(c.ringEdge), lineWidth: edge)
         if session.pressed == "select" {
             ctx.fill(centre, with: .color(.black.opacity(0.12)))
         }
