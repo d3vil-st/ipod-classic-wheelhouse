@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/video"
 )
 
 // Feature is one thing an install can add (bluewheel's FEATURES).
@@ -65,8 +66,41 @@ var manifest = sync.OnceValues(func() (*Manifest, error) {
 	if err := m.checkBits(); err != nil {
 		return nil, fmt.Errorf("bluewheel features.json: %w", err)
 	}
+	if !video.Support {
+		m.withoutVideo()
+	}
 	return &m, nil
 })
+
+// withoutVideo takes what bluewheel says of the iPod Video out of the
+// descriptions, for a build without it (package video): "… decoded on its
+// audio DSP. On the iPod Video: FLAC." loses its last sentence.
+func (m *Manifest) withoutVideo() {
+	for i := range m.Features {
+		m.Features[i].Description = withoutVideo(m.Features[i].Description)
+	}
+	for name, v := range m.Variants {
+		v.Description = withoutVideo(v.Description)
+		m.Variants[name] = v
+	}
+	for name, f := range m.Flags {
+		f.Description = withoutVideo(f.Description)
+		m.Flags[name] = f
+	}
+}
+
+// withoutVideo is s without its sentences that name the iPod Video, and
+// without a "(iPod Video)" aside.
+func withoutVideo(s string) string {
+	s = strings.ReplaceAll(s, " (iPod Video)", "")
+	var keep []string
+	for _, sentence := range strings.SplitAfter(s, ". ") {
+		if !strings.Contains(sentence, "iPod Video") {
+			keep = append(keep, sentence)
+		}
+	}
+	return strings.TrimSpace(strings.Join(keep, ""))
+}
 
 // checkBits: every feature, variant and flag has its own bit, one of 0..30
 // (the firmware writes the mask with a signed 32-bit %d).
