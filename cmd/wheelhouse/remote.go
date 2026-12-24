@@ -43,9 +43,14 @@ func runRemote(args []string) error {
 	scale := fs.Int("scale", 2, "shot: the picture's pixels for each of the iPod's")
 	hold := fs.Float64("hold", 0, "key: hold each button down this long (seconds)")
 	gap := fs.Float64("gap", 0.4, "key, wheel: seconds between two")
-	// Flags may follow the arguments: `shot out.png --scale 3`.
+	// Flags may follow the arguments: `shot out.png --scale 3`; a negative
+	// number is an argument (`wheel -8`: the wheel turned back), not a flag.
 	var positional []string
 	for len(args) > 0 {
+		if _, err := strconv.Atoi(args[0]); err == nil && strings.HasPrefix(args[0], "-") {
+			positional, args = append(positional, args[0]), args[1:]
+			continue
+		}
 		if err := fs.Parse(args); err != nil {
 			return err
 		}

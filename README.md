@@ -47,6 +47,38 @@ menu** too (it is in **full**) to switch them on and off on the iPod, in
 On the iPod with video (5.5G) there are also a star **rating** and a
 simpler **Now Playing** screen.
 
+## Screenshots
+
+From an iPod classic running WheelHouse 1.0, taken over Screen Sharing
+(`wheelhouse remote shot`).
+
+<table>
+<tr>
+<td><img src="docs/screenshots/main-menu.png" width="320" alt="The main menu, with the album art of what plays in the preview pane"></td>
+<td><img src="docs/screenshots/plugins.png" width="320" alt="Settings › Plugins: a check mark for each plugin on the iPod"></td>
+</tr>
+<tr>
+<td>The main menu</td>
+<td>Settings › Plugins: switch each one on or off</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/bluetooth.png" width="320" alt="Settings with Bluetooth, the last device in the panel"></td>
+<td><img src="docs/screenshots/usb-mode.png" width="320" alt="Settings › USB Mode on Screen Sharing"></td>
+</tr>
+<tr>
+<td>Bluetooth audio in Settings</td>
+<td>USB Mode: Disk, Audio (the USB DAC) or Screen Sharing</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/clicker.png" width="320" alt="Settings › Clicker on the headphones"></td>
+<td></td>
+</tr>
+<tr>
+<td>Clicker: the click wheel's sound on the speaker, the headphones or both</td>
+<td></td>
+</tr>
+</table>
+
 ## Supported iPods
 
 | iPod | Firmware | Install | Restore |
