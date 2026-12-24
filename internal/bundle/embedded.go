@@ -241,7 +241,11 @@ func InstallFeatures(fw string) []Feature {
 		return boolInt(slices.Contains(OptInPlugins, a.Name)) - boolInt(slices.Contains(OptInPlugins, b.Name))
 	})
 	for _, f := range extra {
-		out = append(out, Feature{Name: f.Name, Title: f.Title, Description: f.Description,
+		d := f.Description
+		if words, ok := pluginDescriptions[f.Name]; ok {
+			d = words
+		}
+		out = append(out, Feature{Name: f.Name, Title: f.Title, Description: d,
 			Firmwares: []string{fw}, Bit: f.Bit})
 	}
 	return out
