@@ -40,7 +40,7 @@ enum Demo {
         "summary": [
             "title": "iPod classic (late 2009)", "subtitle": "Apple's firmware 2.0.4",
             "status": "Ready for custom firmware",
-            "status_note": "Add Bluetooth audio, Additional formats, Album Year and more",
+            "status_note": "Add Bluetooth audio, FLAC, Opus, Vorbis, Album Year and more",
             "details": [
                 ["label": "Serial number", "value": "DEMO0000000", "copy": true],
                 ["label": "Capacity", "value": "160.0 GB"],
