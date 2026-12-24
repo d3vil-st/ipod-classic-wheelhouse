@@ -17,3 +17,6 @@ var presentOnBus = func() (diskMode, dfu, ok bool) {
 
 // attachedOnBus lists the iPods from libusb's device list.
 func attachedOnBus() ([]AttachedIPod, bool) { return attachedLibusb() }
+
+// productsOnBus: here USBDeviceMode asks libusb.
+var productsOnBus func(pids ...uint16) (map[uint16]bool, bool)

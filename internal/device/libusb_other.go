@@ -52,3 +52,4 @@ func (d *USBDevice) BulkIn(uint8, int, time.Duration) ([]byte, error) {
 }
 func (d *USBDevice) ClearHalt(uint8) error                        { return errNoUSB }
 func (d *USBDevice) BulkEndpoints(int) (uint8, uint8, error)      { return 0, 0, errNoUSB }
+func (d *USBDevice) FindInterface(uint8, uint8, uint8) (int, error) { return -1, errNoUSB }

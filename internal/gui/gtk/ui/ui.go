@@ -18,6 +18,7 @@ package ui
 
 /*
 #cgo pkg-config: gtk4 libadwaita-1
+#cgo LDFLAGS: -lm
 #include <stdlib.h>
 #include <adwaita.h>
 
@@ -38,6 +39,51 @@ static void connectBool(gpointer o, const char *s, guintptr h) {
 	g_signal_connect_data(o, s, G_CALLBACK(tSignalBool), (gpointer)h, NULL, 0);
 }
 static void idleAdd(guintptr h) { g_idle_add(tSource, (gpointer)h); }
+static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
+
+extern gboolean goKey(guintptr, guint, gboolean);
+extern gboolean goScroll(guintptr, double, double, gboolean);
+static gboolean tKeyPressed(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
+	return goKey((guintptr)d, keyval, TRUE);
+}
+static void tKeyReleased(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
+	goKey((guintptr)d, keyval, FALSE);
+}
+static void addKeyController(GtkWidget *w, guintptr h) {
+	GtkEventController *c = gtk_event_controller_key_new();
+	g_signal_connect_data(c, "key-pressed", G_CALLBACK(tKeyPressed), (gpointer)h, NULL, 0);
+	g_signal_connect_data(c, "key-released", G_CALLBACK(tKeyReleased), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, c);
+}
+static gboolean tScroll(GtkEventControllerScroll *c, double dx, double dy, gpointer d) {
+	return goScroll((guintptr)d, dx, dy,
+	                gtk_event_controller_scroll_get_unit(c) == GDK_SCROLL_UNIT_SURFACE);
+}
+static void addScrollController(GtkWidget *w, guintptr h) {
+	GtkEventController *c = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+	g_signal_connect_data(c, "scroll", G_CALLBACK(tScroll), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, c);
+}
+extern void goDrag(guintptr, int, double, double);
+static void tDragBegin(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 0, x, y); }
+static void tDragUpdate(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 1, x, y); }
+static void tDragEnd(GtkGestureDrag *g, double x, double y, gpointer d) { goDrag((guintptr)d, 2, x, y); }
+static void addDrag(GtkWidget *w, guintptr h) {
+	GtkGesture *g = gtk_gesture_drag_new();
+	g_signal_connect_data(g, "drag-begin", G_CALLBACK(tDragBegin), (gpointer)h, NULL, 0);
+	g_signal_connect_data(g, "drag-update", G_CALLBACK(tDragUpdate), (gpointer)h, NULL, 0);
+	g_signal_connect_data(g, "drag-end", G_CALLBACK(tDragEnd), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(g));
+}
+static gboolean styleDark(void) { return adw_style_manager_get_dark(adw_style_manager_get_default()); }
+
+static void pictureSetRGBA(GtkPicture *p, int w, int h, const guchar *data, gsize len, gsize stride) {
+	GBytes *b = g_bytes_new(data, len);
+	GdkTexture *t = gdk_memory_texture_new(w, h, GDK_MEMORY_R8G8B8A8, b, stride);
+	g_bytes_unref(b);
+	gtk_picture_set_paintable(p, GDK_PAINTABLE(t));
+	g_object_unref(t);
+}
 static void timeoutSecondsAdd(guint s, guintptr h) { g_timeout_add_seconds(s, tSource, (gpointer)h); }
 static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
 
@@ -133,6 +179,49 @@ func goSource(h C.guintptr) C.gboolean {
 func IdleAdd(f func()) {
 	C.idleAdd(C.guintptr(cgo.NewHandle(func() bool { f(); return false })))
 }
+
+// TimeoutAdd runs f every ms milliseconds while it returns true.
+func TimeoutAdd(ms uint, f func() bool) {
+	C.timeoutAdd(C.guint(ms), C.guintptr(cgo.NewHandle(f)))
+}
+
+//export goKey
+func goKey(h C.guintptr, keyval C.guint, down C.gboolean) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func(uint, bool) bool)(uint(keyval), down != 0))
+}
+
+//export goScroll
+func goScroll(h C.guintptr, dx, dy C.double, surface C.gboolean) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func(float64, float64, bool) bool)(float64(dx), float64(dy), surface != 0))
+}
+
+// OnKey runs f for each key pressed (down) and released on the widget (and,
+// on a window, its children); f returns true when it took a press.
+func (w *Widget) OnKey(f func(keyval uint, down bool) bool) {
+	C.addKeyController(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// OnScroll runs f for each vertical scroll over the widget (dy > 0: down):
+// in a mouse wheel's notches, or with surface true in pixels (a touchpad's
+// smooth scrolling); f returns true when it took it.
+func (w *Widget) OnScroll(f func(dx, dy float64, surface bool) bool) {
+	C.addScrollController(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// The keys a key controller reports (gdk/gdkkeysyms.h).
+const (
+	KeyBackSpace = 0xff08
+	KeyReturn    = 0xff0d
+	KeyEscape    = 0xff1b
+	KeyLeft      = 0xff51
+	KeyUp        = 0xff52
+	KeyRight     = 0xff53
+	KeyDown      = 0xff54
+	KeyPageUp    = 0xff55
+	KeyPageDown  = 0xff56
+	KeyKPEnter   = 0xff8d
+	KeySpace     = 0x20
+)
 
 // TimeoutSecondsAdd runs f every s seconds while it returns true.
 func TimeoutSecondsAdd(s uint, f func() bool) {
@@ -473,6 +562,7 @@ func (w *Window) SetDefaultSize(x, y int) {
 	C.gtk_window_set_default_size(w.win(), C.int(x), C.int(y))
 }
 func (w *Window) Present() { C.gtk_window_present(w.win()) }
+func (w *Window) Close()   { C.gtk_window_close(w.win()) }
 
 // SavePNG saves the window as it was last drawn, at scale times its size:
 // its corners rounded, without its shadow (the homepage's screenshots).
@@ -602,3 +692,51 @@ func (t *IconTheme) HasIcon(name string) bool {
 type License int
 
 const LicenseGPL30_Only License = C.GTK_LICENSE_GPL_3_0_ONLY
+
+// --- pictures -------------------------------------------------------------
+
+// Picture shows an image (gtk_picture).
+type Picture struct{ Widget }
+
+func NewPicture() *Picture             { return &Picture{widget(C.gtk_picture_new())} }
+func (p *Picture) pic() *C.GtkPicture  { return (*C.GtkPicture)(p.p) }
+func (p *Picture) SetCanShrink(v bool) { C.gtk_picture_set_can_shrink(p.pic(), gbool(v)) }
+
+// SetRGBA shows width x height pixels of red, green, blue and alpha bytes,
+// rows `stride` bytes apart (an image.RGBA's Pix); the bytes are copied.
+func (p *Picture) SetRGBA(width, height, stride int, pix []byte) {
+	if len(pix) == 0 {
+		return
+	}
+	C.pictureSetRGBA(p.pic(), C.int(width), C.int(height), (*C.guchar)(unsafe.Pointer(&pix[0])),
+		C.gsize(len(pix)), C.gsize(stride))
+}
+
+// --- drawing ----------------------------------------------------------------
+
+// QueueDraw asks for the widget to be painted again.
+func (w *Widget) QueueDraw() { C.gtk_widget_queue_draw(w.w()) }
+
+// ScaleFactor is the display's device pixels for each of the widget's.
+func (w *Widget) ScaleFactor() int { return int(C.gtk_widget_get_scale_factor(w.w())) }
+
+//export goDrag
+func goDrag(h C.guintptr, phase C.int, x, y C.double) {
+	cgo.Handle(h).Value().(func(int, float64, float64))(int(phase), float64(x), float64(y))
+}
+
+// Drag phases (OnDrag).
+const (
+	DragBegin  = 0 // x, y: where it starts
+	DragUpdate = 1 // x, y: the offset from there
+	DragEnd    = 2 // x, y: the last offset
+)
+
+// OnDrag runs f as the primary button presses, drags and lets go on the
+// widget (a click is a drag that does not move).
+func (w *Widget) OnDrag(f func(phase int, x, y float64)) {
+	C.addDrag(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// Dark reports whether the application's style is dark now.
+func Dark() bool { return C.styleDark() != 0 }

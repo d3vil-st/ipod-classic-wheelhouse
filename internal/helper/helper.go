@@ -146,7 +146,7 @@ func sendRefusal(w io.Writer, err error) error {
 }
 
 var (
-	profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9+_-]{0,63}$`)
+	profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9+_-]{0,159}$`)
 	guidValue   = regexp.MustCompile(`^(0[xX])?[0-9A-Fa-f]{1,32}$`)
 )
 

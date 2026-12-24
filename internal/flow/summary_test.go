@@ -29,7 +29,7 @@ func TestSummarize(t *testing.T) {
 		t.Skip("no embedded 2.0.4 recipes in this build")
 	}
 	check("Apple's firmware", stock, "iPod classic (late 2009)", "Apple's firmware 2.0.4",
-		"Ready for custom firmware", "Add Bluetooth audio, Additional formats, Album Year and more")
+		"Ready for custom firmware", "Add Bluetooth audio, FLAC, Opus, Vorbis, Album Year and more")
 
 	s := Summarize(stock)
 	if !slices.Equal(s.Details, []string{"8K1234", "160 GB", "Mac", "—", "—", "64 MB", "—"}) ||
@@ -46,15 +46,28 @@ func TestSummarize(t *testing.T) {
 
 	y2008 := device.DeviceInfo{UpdaterFamilyID: 33, Model: device.FamilyFirmware[33].Model, Firmware: "2.0.1",
 		VisibleBuildID: "2.0.1"}
+	supported := "WheelHouse supports the iPod classic 2007 and late 2009"
+	if device.VideoSupport {
+		supported += ", and the iPod with video 5.5G"
+	}
 	check("the 2008 model", y2008, "iPod classic (2008)", "Apple's firmware 2.0.1",
-		"Custom firmware isn't available for this iPod yet",
-		"WheelHouse supports the iPod classic 2007 and late 2009, and the iPod with video 5.5G")
+		"Custom firmware isn't available for this iPod yet", supported)
 
 	video := device.DeviceInfo{UpdaterFamilyID: 25, Model: device.FamilyFirmware[25].Model, Firmware: "1.3",
 		VisibleBuildID: "1.3"}
-	check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
-		"Ready for custom firmware", "Add Bluetooth audio, Additional formats, Album Year and more")
-	if lr, err := bundle.LoadEmbedded("1.3", "full"); err == nil && bundle.IsRelease(lr.Version) {
+	switch {
+	case !device.VideoSupport:
+		check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
+			"Custom firmware isn't available for this iPod yet", supported)
+	case len(bundle.EmbeddedProfiles("1.3")) == 0:
+		check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
+			"Custom firmware isn't available in this build",
+			"This build of WheelHouse has nothing to install on firmware 1.3")
+	default:
+		check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
+			"Ready for custom firmware", "Add Bluetooth audio, FLAC, Opus, Vorbis, Album Year and more")
+	}
+	if lr, err := bundle.LoadEmbedded("1.3", "full"); device.VideoSupport && err == nil && bundle.IsRelease(lr.Version) {
 		running := video
 		running.BluewheelProfile, running.BluewheelVersion = lr.Profile, lr.Version
 		check("the 5.5G, up to date", running, device.FamilyFirmware[25].Model,
@@ -66,9 +79,12 @@ func TestSummarize(t *testing.T) {
 		t.Skip("no embedded 2.0.4 release recipes in this build")
 	}
 	v := strings.TrimPrefix(lr.Version, "v")
+	// An iPod with the plugins' base names its install (DecodeBase), the
+	// recipe and the plugins: "base+albumyear+ble+…".
 	running := stock
-	running.BluewheelProfile, running.BluewheelVersion = lr.Profile, lr.Version
-	features := RunningFeatures(lr.Profile)
+	running.BluewheelProfile, running.BluewheelVersion = lr.InstallName(), lr.Version
+	running.BluewheelPlugins = lr.Plugins != nil
+	features := RunningFeatures(running.BluewheelProfile)
 	if strings.Contains(features, "sysinfo") || !strings.HasPrefix(features, "Bluetooth audio") {
 		t.Errorf("features %q", features)
 	}

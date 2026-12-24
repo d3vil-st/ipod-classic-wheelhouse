@@ -67,7 +67,8 @@ var clockAfterRestart = func(ui UI, b *device.Binding) {
 // namesItself reports whether the recipe's build reports what it is once
 // it runs: it has bluewheel's sysinfo feature, and a version to report.
 func namesItself(lr *bundle.LoadedRecipe) bool {
-	return lr != nil && lr.Version != "" && slices.Contains(strings.Split(lr.Profile, "+"), "sysinfo")
+	return lr != nil && lr.Version != "" &&
+		(lr.Plugins != nil || slices.Contains(strings.Split(lr.Profile, "+"), "sysinfo"))
 }
 
 // How checkStarted tells the user to get Apple's firmware back.
@@ -87,11 +88,18 @@ func checkStarted(info device.DeviceInfo, lr *bundle.LoadedRecipe, restore strin
 	case info.BluewheelProfile == "":
 		return errors.New("the iPod came back on Apple's firmware: the custom firmware didn't " +
 			"start. " + restore)
-	case info.BluewheelProfile == lr.Profile && info.BluewheelVersion == lr.Version:
+	case lr.Plugins != nil && info.BluewheelPlugins && info.BluewheelVersion == lr.Version &&
+		info.BluewheelProfile == lr.InstallName() && info.BluewheelIdle != "":
+		// Every plugin went on the iPod loaded: one that isn't, the loader
+		// refused (or a start that failed left it out).
+		return fmt.Errorf("the custom firmware started without some of its plugins (%s): "+
+			"the iPod didn't load them. %s", info.BluewheelIdle, restore)
+	case info.BluewheelProfile == lr.InstallName() && info.BluewheelVersion == lr.Version &&
+		info.BluewheelPlugins == (lr.Plugins != nil):
 		return nil
 	}
 	return fmt.Errorf("the iPod runs another build (%s, bluewheel %s), not the one just flashed "+
-		"(%s, bluewheel %s)", info.BluewheelProfile, orUnknown(info.BluewheelVersion), lr.Profile,
+		"(%s, bluewheel %s)", info.BluewheelProfile, orUnknown(info.BluewheelVersion), lr.InstallName(),
 		lr.Version)
 }
 

@@ -155,7 +155,18 @@ func (r recipeSource) load() (*bundle.LoadedRecipe, error) {
 		return nil, err
 	}
 	if r.dir != "" {
-		return bundle.LoadRecipeDir(r.dir)
+		lr, err := bundle.LoadRecipeDir(r.dir)
+		if err == nil && lr.Plugins != nil {
+			// A base's recipe dir: the profile names the plugins
+			// ("base+bt+clicker"; another profile is its preset or
+			// features as plugins).
+			spec := r.profile
+			if !bundle.IsBaseSpec(spec) {
+				spec = bundle.BaseProfile + "+" + spec
+			}
+			err = lr.SelectSpec(spec)
+		}
+		return lr, err
 	}
 	return bundle.LoadEmbedded(r.fw, r.profile)
 }
@@ -396,7 +407,7 @@ func Run(ui UI, opts Options) error {
 }
 
 func install(ui UI, opts Options, inDFU *bool) error {
-	if opts.Firmware == device.VideoFirmware {
+	if device.VideoSupport && opts.Firmware == device.VideoFirmware {
 		return installVideo(ui, opts)
 	}
 	if opts.Disk != "" || opts.IPSW != "" || opts.DryRun {
@@ -494,7 +505,7 @@ func Update(ui UI, opts UpdateOptions) error {
 }
 
 func update(ui UI, opts UpdateOptions, inDFU *bool) error {
-	if opts.Firmware == device.VideoFirmware {
+	if device.VideoSupport && opts.Firmware == device.VideoFirmware {
 		// No bootloader patch on the 5.5G: an update is an install.
 		if opts.Freebooted || opts.CacheOnly {
 			return fmt.Errorf("update --fw %s: --freebooted and flash-osos are for the iPod "+
@@ -1092,6 +1103,9 @@ func Identify(out io.Writer, raw bool) error {
 	}
 	info, plist, err := ReadIPodInfo()
 	if err == nil && info.Platform() == device.PlatformPP502x {
+		if !device.VideoSupport {
+			return device.VideoUnsupported(info.Model)
+		}
 		if raw {
 			fmt.Fprintf(out, "%s\n", plist)
 		}
@@ -1207,6 +1221,10 @@ func identifySeveral(out io.Writer, raw bool, list []device.AttachedIPod) error 
 			fmt.Fprintf(out, "%s\n", infos[i].plist)
 		}
 		if infos[i].info.Platform() == device.PlatformPP502x {
+			if !device.VideoSupport {
+				fmt.Fprintf(out, "    details:    %v\n", device.VideoUnsupported(infos[i].info.Model))
+				continue
+			}
 			if err := identifyVideo(out, &infos[i].info, p.Serial); err != nil {
 				fmt.Fprintf(out, "    disk:       %v\n", err)
 			}
@@ -1272,7 +1290,7 @@ func printClassic(out io.Writer, info device.DeviceInfo) {
 // firmware it has recipes for): the features, how to combine them, and
 // the presets.
 func Profiles(out io.Writer, fw string) error {
-	if fw != "" && fw != device.VideoFirmware {
+	if fw != "" && (!device.VideoSupport || fw != device.VideoFirmware) {
 		if _, err := device.ResolveFirmware(fw); err != nil {
 			return err
 		}
@@ -1290,8 +1308,31 @@ func Profiles(out io.Writer, fw string) error {
 	for _, f := range firmwares {
 		fmt.Fprintf(out, "firmware %s:\n", f)
 		printFeatures(out, f, "  ")
+		printPlugins(out, f, "  ")
 	}
 	return nil
+}
+
+
+// printPlugins says how a firmware this build installs as plugins
+// (bundle.UsesPlugins) takes the features (`wheelhouse profiles`).
+func printPlugins(out io.Writer, fw, indent string) {
+	p := bundle.EmbeddedPlugins(fw, bundle.BaseProfile)
+	if p == nil {
+		return
+	}
+	var dev []string
+	for _, name := range bundle.DeveloperPlugins {
+		if f, ok := p.Plugin(name); ok {
+			dev = append(dev, name+" ("+f.Title+")")
+		}
+	}
+	fmt.Fprintf(out, "%sOn %s the features are plugins of one base firmware, each a file it loads; "+
+		"Settings > Plugins switches them on the iPod.", indent, fw)
+	if len(dev) > 0 {
+		fmt.Fprintf(out, " For developers also %s.", strings.Join(dev, ", "))
+	}
+	fmt.Fprintln(out)
 }
 
 // printFeatures lists fw's features and the rules for combining them
@@ -1300,13 +1341,15 @@ func printFeatures(out io.Writer, fw, indent string) {
 	m := bundle.Features()
 	// A rule or variant naming none of fw's features (Bluetooth's on the
 	// iPod with video) does not apply there.
+	features := bundle.InstallFeatures(fw)
+	variants := bundle.InstallVariants(fw)
 	applies := func(names ...string) bool {
-		return slices.ContainsFunc(m.For(fw), func(f bundle.Feature) bool { return slices.Contains(names, f.Name) })
+		return slices.ContainsFunc(features, func(f bundle.Feature) bool { return slices.Contains(names, f.Name) })
 	}
-	for _, f := range m.Choosable(fw) {
+	for _, f := range features {
 		fmt.Fprintf(out, "%s%-10s %s\n%s%-10s %s\n", indent, f.Name, f.Title, indent, "", f.Description)
 	}
-	for v, spec := range m.Variants {
+	for v, spec := range variants {
 		if applies(spec.NeedsAny...) {
 			fmt.Fprintf(out, "%s%-10s %s\n", indent, "+"+v, spec.Description)
 		}
@@ -1322,7 +1365,7 @@ func printFeatures(out io.Writer, fw, indent string) {
 			rules = append(rules, f+" comes with "+strings.Join(others, "/"))
 		}
 	}
-	for v, spec := range m.Variants {
+	for v, spec := range variants {
 		if applies(spec.NeedsAny...) {
 			rules = append(rules, "+"+v+" needs "+strings.Join(spec.NeedsAny, "/"))
 		}
@@ -1330,7 +1373,7 @@ func printFeatures(out io.Writer, fw, indent string) {
 	sort.Strings(rules)
 	def := m.DefaultFor(fw)
 	switch {
-	case fw == device.VideoFirmware:
+	case device.VideoSupport && fw == device.VideoFirmware:
 		fmt.Fprintf(out, "%sThe iPod with video 5.5G, command line only: `sudo wheelhouse install --fw %s "+
 			"--dry-run`.\n", indent, fw)
 	case len(rules) > 0:
@@ -1339,7 +1382,11 @@ func printFeatures(out io.Writer, fw, indent string) {
 	}
 	fmt.Fprintf(out, "%s%s (the default) = %s; ", indent, def, strings.Join(m.Preset(def, fw), "+"))
 	if def != bundle.FullProfile {
-		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(m.Preset(bundle.FullProfile, fw), "+"))
+		full := m.Preset(bundle.FullProfile, fw)
+		if bundle.UsesPlugins(fw) { // full is everything: the opt-in Plugins menu too
+			full = append(slices.Clone(full), bundle.FullPlugins...)
+		}
+		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(full, "+"))
 	}
 	fmt.Fprintf(out, "core = none of them.\n")
 	for _, f := range m.For(fw) {

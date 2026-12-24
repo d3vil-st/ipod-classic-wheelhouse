@@ -143,6 +143,9 @@ func RecipesVersion() (string, int) {
 // Embedded reports whether this build has the recipe for fw and a
 // profile (any spelling Resolve takes).
 func Embedded(fw, profile string) bool {
+	if IsBaseSpec(profile) || UsesPlugins(fw) {
+		return CheckBase(fw, profile) == nil
+	}
 	name, err := Features().Resolve(fw, profile)
 	if err != nil {
 		return false
@@ -168,6 +171,10 @@ func featureNames(fw string) []string {
 // "core", "full", "+demo" (Manifest.Resolve); the recipe is found under
 // its canonical name.
 func LoadEmbedded(fw, profile string) (*LoadedRecipe, error) {
+	_, own := fs.Stat(recipeFS(), path.Join(fw, profile, "recipe.json"))
+	if (IsBaseSpec(profile) || UsesPlugins(fw)) && (own != nil || IsBaseSpec(profile)) {
+		return loadEmbeddedBase(fw, profile)
+	}
 	name, err := Features().Resolve(fw, profile)
 	if _, serr := fs.Stat(recipeFS(), path.Join(fw, profile, "recipe.json")); serr == nil {
 		name, err = profile, nil // a recipe's own name (EmbeddedRecipes)
@@ -192,6 +199,143 @@ func LoadEmbedded(fw, profile string) (*LoadedRecipe, error) {
 	}
 	if err := checkEmbeddable(lr, id); err != nil {
 		return nil, err
+	}
+	return lr, nil
+}
+
+// UsesPlugins reports whether this build installs fw as the plugins' base
+// (it embeds fw's base recipe; bluewheel builds one for the Classic's
+// firmwares): then every profile for fw is a base install (ResolveBase:
+// "bt+clicker" too), and fw has no feature-set recipe.
+func UsesPlugins(fw string) bool {
+	_, err := fs.Stat(recipeFS(), path.Join(fw, BaseProfile, "recipe.json"))
+	return err == nil
+}
+
+// InstallFeatures lists the features a front end offers on fw: the
+// manifest's (Choosable), and on a firmware this build installs as
+// plugins (UsesPlugins) those that are a plugin of its base or an addon
+// (lba48): not the resampler lock, which Bluetooth's plugins carry.
+func InstallFeatures(fw string) []Feature {
+	features := Features().Choosable(fw)
+	if !UsesPlugins(fw) {
+		return features
+	}
+	p := EmbeddedPlugins(fw, BaseProfile)
+	var out []Feature
+	for _, f := range features {
+		if _, ok := p.Plugin(f.Name); ok || slices.Contains(baseAddons, f.Name) {
+			out = append(out, f)
+		}
+	}
+	// The base's other plugins a user chooses, as the recipe has them: those
+	// the manifest lists as flags, not features (Battery percent), then the
+	// opt-in system ones (Settings › Plugins); not the developers'.
+	var extra []Plugin
+	for _, f := range p.Choosable() {
+		if _, isFeature := Features().Feature(f.Name); !isFeature && !slices.Contains(DeveloperPlugins, f.Name) {
+			extra = append(extra, f)
+		}
+	}
+	slices.SortStableFunc(extra, func(a, b Plugin) int {
+		return boolInt(slices.Contains(OptInPlugins, a.Name)) - boolInt(slices.Contains(OptInPlugins, b.Name))
+	})
+	for _, f := range extra {
+		out = append(out, Feature{Name: f.Name, Title: f.Title, Description: f.Description,
+			Firmwares: []string{fw}, Bit: f.Bit})
+	}
+	return out
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// CheckInstall says why features and variants (as a front end names them,
+// bundle.Name) can't be installed on fw with this build, or nil: on a
+// firmware installed as plugins, against its base (CheckBase), else
+// against the manifest (Manifest.Check).
+func CheckInstall(fw string, features, variants []string) error {
+	if UsesPlugins(fw) {
+		return CheckBase(fw, Name(features, variants))
+	}
+	return Features().Check(fw, features, variants)
+}
+
+// InstallTitle is a feature's title on fw as a front end shows it, the
+// opt-in system plugins' too; the name itself for one it doesn't know.
+func InstallTitle(fw, name string) string {
+	for _, f := range InstallFeatures(fw) {
+		if f.Name == name {
+			return f.Title
+		}
+	}
+	if f, ok := Features().Feature(name); ok {
+		return f.Title
+	}
+	return name
+}
+
+// InstallVariants lists the variants a front end offers on fw: the
+// manifest's, and on a firmware installed as plugins those this build
+// embeds the base of ("base+demo").
+func InstallVariants(fw string) map[string]Variant {
+	if !UsesPlugins(fw) {
+		return Features().Variants
+	}
+	out := map[string]Variant{}
+	for name, v := range Features().Variants {
+		if _, err := fs.Stat(recipeFS(), path.Join(fw, BaseProfile+"+"+name, "recipe.json")); err == nil {
+			out[name] = v
+		}
+	}
+	return out
+}
+
+// loadEmbeddedBase is LoadEmbedded for a base install ("base+bt+clicker",
+// or any profile for a firmware that UsesPlugins): the base's recipe, with
+// the plugins the profile chooses selected.
+func loadEmbeddedBase(fw, profile string) (*LoadedRecipe, error) {
+	// A recipe's own name ("base+demo", as EmbeddedRecipes lists it): the
+	// recipe as it is, with its system plugins.
+	if _, err := fs.Stat(recipeFS(), path.Join(fw, profile, "recipe.json")); err == nil {
+		lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, profile))
+		if err != nil {
+			return nil, fmt.Errorf("embedded %s/%s: %w", fw, profile, err)
+		}
+		if err := checkEmbeddable(lr, RecipeID{fw, profile}); err != nil {
+			return nil, err
+		}
+		if lr.Plugins == nil {
+			return nil, fmt.Errorf("embedded %s/%s has no plugins", fw, profile)
+		}
+		lr.Selected, err = lr.Plugins.Select(nil)
+		return lr, err
+	}
+	name, _, err := ResolveBase(fw, profile)
+	if err != nil {
+		return nil, fmt.Errorf("%w for %s/%s: %v; see `wheelhouse profiles`", ErrNoEmbeddedRecipe, fw, profile, err)
+	}
+	id := RecipeID{fw, name}
+	if _, err := fs.Stat(recipeFS(), path.Join(fw, name, "recipe.json")); err != nil {
+		return nil, fmt.Errorf("%w for %s (%s): this build installs no plugins on %s",
+			ErrNoEmbeddedRecipe, id, profile, fw)
+	}
+	lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, name))
+	if err != nil {
+		return nil, fmt.Errorf("embedded %s: %w", id, err)
+	}
+	if err := checkEmbeddable(lr, id); err != nil {
+		return nil, err
+	}
+	if lr.Plugins == nil {
+		return nil, fmt.Errorf("embedded %s has no plugins", id)
+	}
+	if err := lr.SelectSpec(profile); err != nil {
+		return nil, fmt.Errorf("%w for %s/%s: %v; see `wheelhouse profiles`", ErrNoEmbeddedRecipe, fw, profile, err)
 	}
 	return lr, nil
 }
@@ -232,4 +376,94 @@ func BuildStock(of, profile string, stock *Stock, donor DonorBytes) ([]byte, err
 		return nil, err
 	}
 	return BuildBundleStock(lr, stock, donor)
+}
+
+// embeddedPlugins caches EmbeddedPlugins: a base's plugins as loaded.
+var embeddedPlugins sync.Map // RecipeID -> *Plugins
+
+// EmbeddedPlugins is the plugin list of the embedded base recipe for fw
+// ("base", "base+lba48"), loaded once, or nil where this build has none:
+// what a front end offers. Its Files are shared: read only.
+func EmbeddedPlugins(fw, recipe string) *Plugins {
+	id := RecipeID{fw, recipe}
+	if p, ok := embeddedPlugins.Load(id); ok {
+		return p.(*Plugins)
+	}
+	if _, err := fs.Stat(recipeFS(), path.Join(fw, recipe, "recipe.json")); err != nil {
+		return nil
+	}
+	lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, recipe))
+	if err != nil || lr.Plugins == nil {
+		return nil
+	}
+	embeddedPlugins.Store(id, lr.Plugins)
+	return lr.Plugins
+}
+
+// CheckBase says why a base install's profile can't be installed on fw
+// with this build ("base+bt+clicker"; ResolveBase), or nil: its recipe is
+// embedded and has the plugins, one of bt and ble.
+func CheckBase(fw, profile string) error {
+	recipe, chosen, err := ResolveBase(fw, profile)
+	if err != nil {
+		return err
+	}
+	p := EmbeddedPlugins(fw, recipe)
+	if p == nil {
+		return fmt.Errorf("%w for %s/%s", ErrNoEmbeddedRecipe, fw, recipe)
+	}
+	_, err = p.Select(chosen)
+	return err
+}
+
+// RecipesSummary says what the embedded recipes install, a line per
+// family, for the About pages: "iPod classic (firmware 1.1.2, 2.0.4,
+// 2.0.5): a base firmware and 13 plugins", "iPod with video (firmware
+// 1.3): 96 feature builds". Plugins are counted once however many bases
+// carry them; nil with no recipe embedded.
+func RecipesSummary() []string {
+	var pluginFWs []string
+	plugins := map[string]bool{}
+	sets := map[string]int{} // firmware -> feature-set recipes
+	var setFWs []string
+	for _, id := range EmbeddedRecipes() {
+		if UsesPlugins(id.Firmware) {
+			if !slices.Contains(pluginFWs, id.Firmware) {
+				pluginFWs = append(pluginFWs, id.Firmware)
+			}
+			if p := EmbeddedPlugins(id.Firmware, id.Profile); p != nil {
+				for _, f := range p.Files {
+					plugins[f.Name] = true
+				}
+			}
+			continue
+		}
+		if sets[id.Firmware] == 0 {
+			setFWs = append(setFWs, id.Firmware)
+		}
+		sets[id.Firmware]++
+	}
+	var out []string
+	if len(pluginFWs) > 0 {
+		out = append(out, fmt.Sprintf("iPod classic (firmware %s): a base firmware and %d plugins",
+			strings.Join(pluginFWs, ", "), len(plugins)))
+	}
+	for _, fw := range setFWs {
+		family := "firmware " + fw
+		if lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, firstRecipe(fw))); err == nil && lr.IsPP() {
+			family = "iPod with video (firmware " + fw + ")"
+		}
+		out = append(out, fmt.Sprintf("%s: %d feature builds", family, sets[fw]))
+	}
+	return out
+}
+
+// firstRecipe is the name of one embedded recipe of fw ("" for none).
+func firstRecipe(fw string) string {
+	for _, id := range EmbeddedRecipes() {
+		if id.Firmware == fw {
+			return id.Profile
+		}
+	}
+	return ""
 }

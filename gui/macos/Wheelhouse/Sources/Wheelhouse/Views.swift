@@ -78,7 +78,7 @@ struct WelcomeView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("WheelHouse").font(.title.bold())
-                        Text("Custom firmware for the iPod Classic and iPod with video").foregroundStyle(.secondary)
+                        Text("Custom firmware for the iPod Classic").foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
@@ -199,7 +199,8 @@ struct ChooseView: View {
                 } else if !firmware.isEmpty {
                     if model.ipod != nil && firmware != videoFirmware { howSection } // the 5.5G has no bootloader patch
                     FeaturesForm(manifest: m, firmware: firmware, selection: $selection)
-                    continueRow(m, embedded: info.embedded[firmware] ?? [])
+                    continueRow(m, embedded: info.embedded[firmware] ?? [],
+                                asPlugins: info.plugins?[firmware] != nil)
                 }
             } else {
                 ProgressView()
@@ -254,9 +255,11 @@ struct ChooseView: View {
         }
     }
 
-    func continueRow(_ m: Manifest, embedded: [String]) -> some View {
+    /// asPlugins: the firmware installs as plugins of one base, where every
+    /// combination of the features offered installs.
+    func continueRow(_ m: Manifest, embedded: [String], asPlugins: Bool) -> some View {
         let profile = selection.profile(m, firmware)
-        let ok = embedded.contains(profile)
+        let ok = asPlugins || embedded.contains(profile)
         return VStack(alignment: .leading, spacing: 8) {
             if !ok {
                 Text("This build of WheelHouse has no recipe for this combination.")
@@ -293,6 +296,12 @@ struct ChooseView: View {
         } else {
             selection = .preset(info.manifest, firmware, alwaysOn: always)
         }
+        // A firmware installed as plugins: its features, and the demo module
+        // where this build has its base ("base+demo").
+        if let offered = info.plugins?[firmware] {
+            selection.offered = offered
+            selection.demoBuilt = (info.embedded[firmware] ?? []).contains("base+demo")
+        }
     }
 }
 
@@ -302,7 +311,8 @@ struct FeaturesForm: View {
     @Binding var selection: Selection
 
     var available: [Feature] {
-        manifest.features.filter { $0.firmwares.contains(firmware) && !selection.alwaysOn.contains($0.name) }
+        (selection.offered ?? manifest.features.filter { $0.firmwares.contains(firmware) })
+            .filter { !selection.alwaysOn.contains($0.name) }
     }
 
     func group(of f: String) -> String? { manifest.groups.first(where: { $0.value.contains(f) })?.key }

@@ -91,6 +91,11 @@ struct FeaturesInfo: Decodable {
     let embedded: [String: [String]]
     /// Features every install carries (sysinfo): not offered, but named.
     let alwaysOn: [String]?
+    /// Per firmware installed as plugins of one base firmware (the
+    /// Classic's): the features offered. Any combination of them installs,
+    /// named as a feature set is; a firmware not here installs the feature
+    /// sets in `embedded`.
+    let plugins: [String: [Feature]]?
 }
 
 /// `version --json`: the core's version and its recipes'.
@@ -98,6 +103,8 @@ struct VersionInfo: Decodable {
     let version: String
     let recipesVersion: String
     let recipes: Int
+    /// What the recipes install, a line per iPod family.
+    let recipesSummary: [String]?
 }
 
 /// `check-update --json`: a newer release, or {} (nothing newer, or

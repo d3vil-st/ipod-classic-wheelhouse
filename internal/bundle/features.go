@@ -321,8 +321,8 @@ func (m *Manifest) Resolve(fw, spec string) (string, error) {
 		switch {
 		case tok == "core":
 		case m.Presets[tok] != nil:
-			preset, ok := m.Presets[tok][fw]
-			if !ok {
+			preset := m.Preset(tok, fw)
+			if preset == nil {
 				return "", fmt.Errorf("%s: no %q preset for firmware %s", spec, tok, fw)
 			}
 			features = append(features, preset...)

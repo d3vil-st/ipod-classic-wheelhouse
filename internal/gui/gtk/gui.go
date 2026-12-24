@@ -73,7 +73,7 @@ func Run() int {
 	be, demo := realBackend(session), os.Getenv("WHEELHOUSE_GUI_DEMO")
 	if demo != "" {
 		be = demoBackend
-	} else {
+	} else if device.VideoSupport {
 		// The iPod with video's disk, through the system's disk service.
 		device.UseUDisksForVideo()
 	}
@@ -104,6 +104,8 @@ func Run() int {
 			w.nav.Push(w.uninstallPage())
 		case "about": // for previews: the About dialog
 			w.about()
+		case "screen": // for previews: the iPod Screen window, on the demo's pretend iPod
+			w.openScreen()
 		}
 	})
 	return app.Run(os.Args[:1])
@@ -144,6 +146,8 @@ type window struct {
 	// iPod again after one (it was restarted, changed, maybe swapped),
 	// as it doesn't watch the bus while a flow runs.
 	flows int
+	// screen is the iPod Screen window while it is open (screen.go).
+	screen *ui.ApplicationWindow
 }
 
 func newWindow(app *ui.Application, be backend, demo, shots bool) *window {
@@ -183,6 +187,9 @@ func newWindow(app *ui.Application, be backend, demo, shots bool) *window {
 		w.nav.Push(w.confirmPartitionPage())
 	})
 	w.win.AddAction(partition)
+	screen := ui.NewSimpleAction("screen", nil)
+	screen.ConnectActivate(func(*ui.Variant) { w.openScreen() })
+	w.win.AddAction(screen)
 	w.nav.Add(w.welcomePage())
 	return w
 }
@@ -195,9 +202,10 @@ func (w *window) about() {
 	d.SetApplicationIcon(AppID)
 	d.SetVersion(version.String())
 	recipes, n := bundle.RecipesVersion()
-	comments := "Custom firmware for the iPod Classic and iPod with video."
+	comments := device.Tagline + "."
 	if n > 0 {
-		comments += fmt.Sprintf("\n\n%d recipes, built with bluewheel %s.", n, recipes)
+		comments += "\n\n" + strings.Join(bundle.RecipesSummary(), ".\n") +
+			".\nBuilt with bluewheel " + recipes + "."
 	} else {
 		comments += "\n\nThis build embeds no recipes."
 	}
@@ -205,8 +213,8 @@ func (w *window) about() {
 	d.SetWebsite("https://github.com/d3vil-st/ipod-classic-wheelhouse")
 	d.SetIssueURL("https://github.com/d3vil-st/ipod-classic-wheelhouse/issues")
 	d.SetLicenseType(ui.LicenseGPL30_Only)
-	d.SetDebugInfo(fmt.Sprintf("WheelHouse %s\nrecipes: %d, bluewheel %s\nsandbox: %s\n",
-		version.String(), n, recipes, platform.Sandbox()))
+	d.SetDebugInfo(fmt.Sprintf("WheelHouse %s\nrecipes: %d, bluewheel %s\n%s\nsandbox: %s\n",
+		version.String(), n, recipes, strings.Join(bundle.RecipesSummary(), "\n"), platform.Sandbox()))
 	d.Present(w.win)
 }
 
@@ -315,7 +323,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 	titles := ui.NewBox(ui.OrientationVertical, 2)
 	titles.SetVAlign(ui.AlignCenter)
 	titles.Append(label("WheelHouse", "title-1"))
-	titles.Append(label("Custom firmware for the iPod Classic and iPod with video", "dim-label"))
+	titles.Append(label(device.Tagline, "dim-label"))
 	header.Append(titles)
 	box.Append(header)
 
@@ -398,6 +406,12 @@ func (w *window) welcomePage() *ui.NavigationPage {
 			details.group.SetDescription("connected")
 		case video:
 			details.group.SetDescription("an iPod with video, connected")
+		case !w.demo && device.USBDeviceMode() == "screen":
+			details.group.SetDescription("connected in Screen Sharing: iPod Screen in the menu shows it; " +
+				"to install, set Settings › USB Mode › Disk on the iPod and connect it again")
+		case !w.demo && device.USBDeviceMode() == "audio":
+			details.group.SetDescription("connected as a USB DAC: to install, set Settings › USB Mode › Disk " +
+				"on the iPod and connect it again")
 		default:
 			details.group.SetDescription("not connected — plug the iPod into this computer")
 		}
@@ -526,6 +540,7 @@ func (w *window) welcomePage() *ui.NavigationPage {
 
 	menu := ui.NewMenu()
 	menu.Append("Music Partition…", "win.partition")
+	menu.Append("iPod Screen", "win.screen")
 	menu.Append("About WheelHouse", "win.about")
 	menu.Append("Uninstall WheelHouse…", "win.uninstall")
 	menuButton := ui.NewMenuButton()

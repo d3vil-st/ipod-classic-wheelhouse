@@ -48,6 +48,13 @@ var ipodPIDs = map[uint16]struct{ kind, mode string }{
 	USBProductWTFNano3: {KindNano3G, ModeWTF},
 }
 
+// Without VideoSupport the iPod with video is no iPod wheelhouse knows.
+func init() {
+	if !VideoSupport {
+		delete(ipodPIDs, IPodVideoProductID)
+	}
+}
+
 // NoSerial reports whether an iPod in mode has no serial number to tell it
 // by (DFU and WTF: the boot ROM's and the recovery loader's, never the
 // FireWire GUID), so it is told by its USB port.

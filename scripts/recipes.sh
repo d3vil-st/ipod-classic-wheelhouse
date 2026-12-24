@@ -8,9 +8,11 @@
 #       RECIPES_SHA256=<hex> checks an archive or download before unpacking.
 #
 #   scripts/recipes.sh local [fw/features[+variant...] ...]
-#       (default: every feature set with sysinfo, which wheelhouse always
-#       installs, on every firmware bluewheel lists (the Classic's and the
-#       iPod with video's 1.3), with the +demo variants --
+#       (default: the plugins' bases of the Classic's firmwares, each
+#       recipe with every plugin, with the +demo variants; RECIPES_VIDEO=1
+#       adds every feature set with sysinfo, which wheelhouse always
+#       installs, of a firmware with no base (1.3, for a -tags video
+#       build) --
 #       build.py --list-sets; variants: demo, debug, btlog, high,
 #       build.py's flags). RECIPE_JOBS=<n> builds n at a time (default: nproc).
 #       The default set is rebuilt only when bluewheel's build version
@@ -160,10 +162,20 @@ local_build() {
 		# always installs it (the iPod then names its build, for the
 		# post-install check and the next run's update check). A firmware
 		# without it (1.3 before bluewheel's 1.3 sysinfo): all of its sets.
-		mapfile -t targets < <(python3 "$bw/build.py" --list-sets | awk -F/ '
-			{ line[NR] = $0; fw[NR] = $1; if ($0 ~ /(\/|\+)sysinfo(\+|$)/) has[$1] = 1 }
+		# A firmware with the plugins' base (<fw>/base, 1.1.2/base+lba48:
+		# the Classic's) gets its bases alone: their recipes list every
+		# plugin, and wheelhouse installs every combination of features as
+		# plugins of a base. Another (the iPod with video's 1.3) its feature
+		# sets.
+		# A firmware with no base only with RECIPES_VIDEO=1 (a build with
+		# -tags video: device.VideoSupport).
+		mapfile -t targets < <(python3 "$bw/build.py" --list-sets | awk -F/ -v video="${RECIPES_VIDEO:-}" '
+			{ line[NR] = $0; fw[NR] = $1
+			  if ($0 ~ /(\/|\+)sysinfo(\+|$)/) has[$1] = 1
+			  if ($0 ~ /\/base(\+|$)/) base[$1] = 1 }
 			END { for (i = 1; i <= NR; i++)
-				if (!has[fw[i]] || line[i] ~ /(\/|\+)sysinfo(\+|$)/) print line[i] }')
+				if (base[fw[i]] ? line[i] ~ /\/base(\+|$)/ :
+				    (video != "" && (!has[fw[i]] || line[i] ~ /(\/|\+)sysinfo(\+|$)/))) print line[i] }')
 		replace=(-replace)
 	fi
 	# BLUEWHEEL_INPUTS: a directory of inputs, or of per-firmware input
@@ -175,19 +187,24 @@ local_build() {
 			[ -d "$sub" ] && inputs+=(--inputs "$sub")
 		done
 	fi
-	# A full rebuild only when bluewheel's version moved (build.py --version:
-	# the release tag; a development build's names its commit) against the
-	# staged recipes'. FORCE_RECIPES=1 rebuilds anyway; a -dirty version
-	# always does.
+	# A full rebuild only when bluewheel's version or commit moved
+	# (build.py --version: the release tag, or a development build's commit;
+	# each recipe's generator: "bluewheel <commit>", which tells a release
+	# redone under the same tag) against the staged recipes'.
+	# FORCE_RECIPES=1 rebuilds anyway; a -dirty version always does.
 	if [ ${#replace[@]} -gt 0 ] && [ -z "${FORCE_RECIPES:-}" ]; then
-		local want have
+		local want have commit
 		want=$(python3 "$bw/build.py" --version)
-		have=$(python3 - "${#targets[@]}" "$want" <<'PY'
+		commit=$(git -C "$bw" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)
+		have=$(python3 - "${#targets[@]}" "$want" "bluewheel $commit" <<'PY'
 import glob, json, sys
-want_count, want = int(sys.argv[1]), sys.argv[2]
+want_count, want, generator = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 files = glob.glob("build/recipes/*/*/recipe.json")
-versions = {json.load(open(f)).get("bluewheel_version", "") for f in files}
-print("current" if len(files) == want_count and versions == {want} and not want.endswith("-dirty") else "stale")
+recipes = [json.load(open(f)) for f in files]
+versions = {r.get("bluewheel_version", "") for r in recipes}
+generators = {r.get("generator", "") for r in recipes}
+print("current" if len(files) == want_count and versions == {want} and generators == {generator}
+      and not want.endswith("-dirty") else "stale")
 PY
 )
 		if [ "$have" = current ]; then
@@ -210,7 +227,17 @@ PY
 	if [ "$mode" = --without-firmware ]; then
 		inputs=()
 	fi
-	echo "mode: $mode"
+	# At a release, the builds name it (--revision <tag>), as bluewheel's
+	# release.py records their goldens: a plugin's debug pages say which build
+	# they are, the release's tag there and the commit in a development build,
+	# so without it no base recipe would match its goldens.
+	local version revision=()
+	version=$(python3 "$bw/build.py" --version)
+	case $version in
+	v*+dev-*) ;;
+	v*) revision=(--revision "$version") ;;
+	esac
+	echo "mode: $mode${revision[*]:+ ${revision[*]}}"
 	# Each set's scratch tree (about 1 MB) in RAM and deleted once built
 	# (bluewheel v0.7.2's toolkit/cache.py): a full build would otherwise
 	# write GBs of it to the disk. One directory per bluewheel checkout.
@@ -219,14 +246,14 @@ PY
 		export BLUEWHEEL_WORK
 	fi
 	export BLUEWHEEL_CLEAN_WORK=${BLUEWHEEL_CLEAN_WORK:-1}
-	export BW=$bw WORK=$work MODE=$mode
+	export BW=$bw WORK=$work MODE="$mode${revision[*]:+ ${revision[*]}}"
 	export INPUTS="${inputs[*]}"
 	if grep -q -- '"--sets"' "$bw/build.py"; then
 		# bluewheel's batch builder (v0.7.2): long-lived workers, each
 		# loading the toolkit, the inputs and the caches once, not per set.
 		printf '%s\n' "${targets[@]}" >"$work/sets.txt"
 		# shellcheck disable=SC2086
-		if ! python3 "$bw/build.py" --sets "$work/sets.txt" --jobs "$jobs" $mode \
+		if ! python3 "$bw/build.py" --sets "$work/sets.txt" --jobs "$jobs" $mode "${revision[@]}" \
 			--out "$work/build" "${inputs[@]}"; then
 			echo "FAILED: bluewheel's batch build" >&2
 			exit 1

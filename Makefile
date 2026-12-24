@@ -26,6 +26,7 @@ doctor: build
 
 test:
 	go test ./...
+	go test -tags video ./...
 
 # The oracle targets below compare against a bluewheel checkout of your own:
 # BLUEWHEEL_DEV=<dir> names it (its inputs/ with the stock firmware, staged
@@ -80,7 +81,7 @@ recipes-fetch:    ## Import a recipe artifact: RECIPES=<dir|.tar.gz|https URL> [
 	@test -n "$(RECIPES)" || { echo "usage: make recipes-fetch RECIPES=<dir|.tar.gz|https URL>"; exit 2; }
 	scripts/recipes.sh fetch "$(RECIPES)"
 
-recipes-local:    ## Build + import recipes with bluewheel at a release tag: [BLUEWHEEL=dir] [BLUEWHEEL_INPUTS=dir] [RECIPE_TARGETS="2.0.4/bt+formats ..."; default: every feature set] [RECIPE_JOBS=n] [RECIPES_ALLOW_DEV_BLUEWHEEL=1: a development bluewheel, local use only].
+recipes-local:    ## Build + import recipes with bluewheel at a release tag: [BLUEWHEEL=dir] [BLUEWHEEL_INPUTS=dir] [RECIPE_TARGETS="2.0.4/bt+formats ..."; default: the Classic's bases] [RECIPE_JOBS=n] [RECIPES_ALLOW_DEV_BLUEWHEEL=1: a development bluewheel, local use only].
 	scripts/recipes.sh local $(RECIPE_TARGETS)
 
 recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden from the stock inputs. BLUEWHEEL_DEV=<dir> [AUDIT_SAMPLE=n: n recipes per firmware, for development]. (The scan of every blob for Apple's bytes, TestEmbeddedRecipesHaveNoStockBytes, is off: the payloads are compiled from bluewheel's own sources, and its tests/test_resources.py, run by every bluewheel release, proves no stock byte is emitted literally into the generated resources; run the scan by hand with the same variables.)
@@ -97,14 +98,14 @@ recipes-audit:    ## Before shipping: each embedded recipe reproduces its golden
 	GOMEMLIMIT=3GiB \
 	go test -count=1 -timeout 0 ./internal/bundle -run 'TestEmbeddedRecipesApply$$' -v
 
-video-golden-test: ## iPod with video 5.5G (1.3): bluewheel's 1.3 recipes against Apple's IPSW, applier and planner end to end (no device). RECIPES_13=<bluewheel build.py --fw 1.3 --emit-recipe output> BLUEWHEEL_DEV=<dir> WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>.
+video-golden-test: # -tags video builds: the iPod with video 5.5G (1.3): bluewheel's 1.3 recipes against Apple's IPSW, applier and planner end to end (no device). RECIPES_13=<bluewheel build.py --fw 1.3 --emit-recipe output> BLUEWHEEL_DEV=<dir> WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>.
 	@test -n "$(RECIPES_13)" || { echo "usage: make video-golden-test RECIPES_13=<dir> BLUEWHEEL_DEV=<dir> WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>"; exit 2; }
 	$(need_bluewheel)
 	@test -n "$$WHEELHOUSE_VIDEO_IPSW" || { echo "make $@: set WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>"; exit 2; }
 	WHEELHOUSE_TEST_STOCK_OSOS_13=$(BW_INPUTS)/1.3/osos_image.bin \
 	WHEELHOUSE_TEST_STOCK_RSRC_13=$(BW_INPUTS)/1.3/rsrc_image.bin \
 	WHEELHOUSE_TEST_RECIPES_13="$(RECIPES_13)" \
-	go test -count=1 ./internal/bundle ./internal/device -run 'TestPPRecipesMatchBluewheel|TestVideoInstallFromIPSW|TestVideo13FromIPSW' -v
+	go test -tags video -count=1 ./internal/bundle ./internal/device -run 'TestPPRecipesMatchBluewheel|TestVideoInstallFromIPSW|TestVideo13FromIPSW' -v
 
 recipes-list:     ## Show the recipes the next build embeds.
 	go run ./tools/recipes list

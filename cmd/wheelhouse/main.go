@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -23,7 +24,7 @@ import (
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/version"
 )
 
-const usage = `wheelhouse — one-click custom firmware for the iPod Classic
+const usageTemplate = `wheelhouse — one-click custom firmware for the iPod Classic
 
 Usage:
   wheelhouse <command> [options]
@@ -54,6 +55,9 @@ Commands:
   sync-clock Set the iPod's clock to this computer's local time (disk mode;
              iPod classic), and print what it read before and after. Install
              and update do the same once the new firmware runs.
+  remote     The iPod's screen and buttons over USB (the Screen sharing
+             plugin, Settings > USB Mode on Screen Sharing): info, shot out.png,
+             key <button>..., wheel <steps>... ("wheelhouse remote help").
   profiles   List the features this build can install, and how to combine them.
   features   --json: the feature manifest and embedded recipes, for front ends.
   setup-usb  Optional, Linux: always let your user reach the iPod, so
@@ -73,7 +77,7 @@ Commands:
   help       Show this message.
 
 install options:
-  --profile <name> what to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')
+  --profile <name> what to install (default: @default-profile@; see 'wheelhouse profiles')
   --recipe <dir>   development override: a bluewheel --emit-recipe dir
                    instead of the embedded recipe
   --fw <version>   iPod firmware (default: read off the iPod if it is
@@ -81,20 +85,7 @@ install options:
                    checked against the model before the OSOS flash)
   --yes            don't ask for confirmation (required without a TTY)
 
-install on an iPod with video 5.5G (Linux, as root):
-  --fw 1.3         custom firmware into its firmware partition: the recipe
-                   (--profile, see 'wheelhouse profiles --fw 1.3') applied to
-                   Apple's 1.3 osos and rsrc from the IPSW and checked against
-                   its tested hashes, then written as 'restore --fw 1.3'
-                   writes Apple's (the osos and rsrc images only, unmounted,
-                   a backup of the whole partition, every sector read back)
-  --disk <node>    the iPod's whole disk (default: the only one attached;
-                   it must be the only iPod connected either way)
-  --ipsw <path>    Apple's iPod_25.1.3.ipsw (default: download into the cache)
-  --dry-run        build, check and show what would be written; write nothing
-  'update --fw 1.3' is the same: the 5.5G has no bootloader patch.
-
-restore options:
+@video-install@restore options:
   --fw <version>   iPod firmware to restore (default: detected)
   --ipsw <path>    local IPSW path; omitted = download into the cache
   --pins <path>    development override for the pinned hashes (a bluewheel
@@ -113,18 +104,8 @@ restore options:
                    Apple's driver (installed with iTunes), else WinUSB.
   --yes            don't ask for confirmation (required without a TTY)
 
-restore on an iPod with video 5.5G (Linux, as root):
-  --fw 1.3         restore Apple's firmware 1.3 into its firmware partition:
-                   the osos and rsrc images only, written over the disk with
-                   usb-storage bound (unmount, don't eject); every byte is
-                   checked against pins first, a backup of the whole
-                   partition is kept and every sector is read back
-  --disk <node>    the iPod's whole disk (default: the only one attached;
-                   it must be the only iPod connected either way)
-  --dry-run        check everything and show what would be written
-
-update options:
-  --profile <name> features to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')
+@video-restore@update options:
+  --profile <name> features to install (default: @default-profile@; see 'wheelhouse profiles')
   --fw <version>   iPod firmware (default: detected)
   --freebooted     the iPod has the patched bootloader, though wheelhouse didn't
                    install it on this computer (bluewheel, another computer).
@@ -175,13 +156,62 @@ For 'update', 'flash-osos' and 'identify' the iPod must be in disk mode
 (05ac:1261); they read its model first and refuse a --fw it can't run.
 'restore' takes it in disk mode or in DFU (05ac:1223); in DFU the model is
 read from Apple's recovery loader (05ac:1241 2007, 05ac:1247 late 2009).
-One iPod at a time: while more than one iPod is connected (an iPod classic in
+@one-ipod@
+@video-tail@`
+
+// usage is usageTemplate with the iPod with video's parts where the build
+// has it (device.VideoSupport).
+var usage = strings.NewReplacer(map[bool][]string{
+	false: {"@video-install@", "", "@video-restore@", "",
+		"@one-ipod@", `One iPod at a time: while more than one iPod is connected (in disk mode or
+DFU), every command that writes refuses, naming them; 'identify' reports
+each. A run is bound to the iPod it starts with (its serial, the FireWire
+GUID; in DFU, which has none, its USB port: plug it back into the same
+port), checked again at every reconnect and before each write.`,
+		"@video-tail@", ""},
+	true: {"@video-install@", videoInstallUsage, "@video-restore@", videoRestoreUsage,
+		"@one-ipod@", videoOneIPodUsage, "@video-tail@", videoTailUsage},
+}[device.VideoSupport]...).Replace(strings.ReplaceAll(usageTemplate, "@default-profile@", defaultProfileHelp))
+
+// defaultProfileHelp is the --profile flags' default, as the usage says it.
+var defaultProfileHelp = map[bool]string{false: "the default preset",
+	true: "the default preset, full on 1.3"}[device.VideoSupport]
+
+const videoInstallUsage = `install on an iPod with video 5.5G (Linux, as root):
+  --fw 1.3         custom firmware into its firmware partition: the recipe
+                   (--profile, see 'wheelhouse profiles --fw 1.3') applied to
+                   Apple's 1.3 osos and rsrc from the IPSW and checked against
+                   its tested hashes, then written as 'restore --fw 1.3'
+                   writes Apple's (the osos and rsrc images only, unmounted,
+                   a backup of the whole partition, every sector read back)
+  --disk <node>    the iPod's whole disk (default: the only one attached;
+                   it must be the only iPod connected either way)
+  --ipsw <path>    Apple's iPod_25.1.3.ipsw (default: download into the cache)
+  --dry-run        build, check and show what would be written; write nothing
+  'update --fw 1.3' is the same: the 5.5G has no bootloader patch.
+
+`
+
+const videoRestoreUsage = `restore on an iPod with video 5.5G (Linux, as root):
+  --fw 1.3         restore Apple's firmware 1.3 into its firmware partition:
+                   the osos and rsrc images only, written over the disk with
+                   usb-storage bound (unmount, don't eject); every byte is
+                   checked against pins first, a backup of the whole
+                   partition is kept and every sector is read back
+  --disk <node>    the iPod's whole disk (default: the only one attached;
+                   it must be the only iPod connected either way)
+  --dry-run        check everything and show what would be written
+
+`
+
+const videoOneIPodUsage = `One iPod at a time: while more than one iPod is connected (an iPod classic in
 disk mode or DFU, an iPod with video), every command that writes refuses,
 naming them, '--fw 1.3 --dry-run' included; 'identify' reports each. A run
 is bound to the iPod it starts with (its serial, the FireWire GUID; in DFU,
 which has none, its USB port: plug it back into the same port), checked
-again at every reconnect and before each write.
-An iPod with video (05ac:1209) is recognised and refused by the iPod classic's
+again at every reconnect and before each write.`
+
+const videoTailUsage = `An iPod with video (05ac:1209) is recognised and refused by the iPod classic's
 install, update and flash-osos; 'identify' reports it. On a 5.5G,
 'install --fw 1.3' installs custom firmware and 'restore --fw 1.3' puts
 Apple's back (command line, Linux, as root; the GUIs don't offer it yet).
@@ -195,7 +225,7 @@ func main() {
 	case "install":
 		fs := flag.NewFlagSet("install", flag.ExitOnError)
 		recipe := fs.String("recipe", "", "development override: bluewheel --emit-recipe dir")
-		profile := fs.String("profile", "", "what to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')")
+		profile := fs.String("profile", "", "what to install (default: "+defaultProfileHelp+"; see 'wheelhouse profiles')")
 		fw := fs.String("fw", "", "iPod firmware version (default: detected, else $WHEELHOUSE_FW or 2.0.4)")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
@@ -219,8 +249,11 @@ func main() {
 		ipsw := fs.String("ipsw", "", "local IPSW path (default: download into cache)")
 		pins := fs.String("pins", "", "development override: a bluewheel firmware.json (default: built-in pins)")
 		fromDFU := fs.Bool("dfu", false, "restore through DFU mode, as iTunes does, also for an iPod in disk mode")
-		disk := fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)")
-		dryRun := fs.Bool("dry-run", false, "--fw 1.3: check everything and show what would be written; write nothing")
+		disk, dryRun := new(string), new(bool)
+		if device.VideoSupport {
+			disk = fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)")
+			dryRun = fs.Bool("dry-run", false, "--fw 1.3: check everything and show what would be written; write nothing")
+		}
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
 		erase := eraseFlags(fs)
@@ -274,7 +307,7 @@ func main() {
 	case "update":
 		fs := flag.NewFlagSet("update", flag.ExitOnError)
 		recipe := fs.String("recipe", "", "development override: bluewheel --emit-recipe dir")
-		profile := fs.String("profile", "", "features to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')")
+		profile := fs.String("profile", "", "features to install (default: "+defaultProfileHelp+"; see 'wheelhouse profiles')")
 		fw := fs.String("fw", "", "iPod firmware version (default: detected)")
 		freebooted := fs.Bool("freebooted", false, "the iPod has the patched bootloader from elsewhere")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
@@ -297,7 +330,7 @@ func main() {
 	case "flash-osos":
 		fs := flag.NewFlagSet("flash-osos", flag.ExitOnError)
 		recipe := fs.String("recipe", "", "development override: bluewheel --emit-recipe dir")
-		profile := fs.String("profile", "", "what to install (default: the default preset, full on 1.3; see 'wheelhouse profiles')")
+		profile := fs.String("profile", "", "what to install (default: "+defaultProfileHelp+"; see 'wheelhouse profiles')")
 		fw := fs.String("fw", "", "iPod firmware version (default: detected)")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
@@ -363,6 +396,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "sync-clock:", err)
 			os.Exit(1)
 		}
+	case "remote":
+		if err := runRemote(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "remote:", err)
+			os.Exit(1)
+		}
 	case "status":
 		// For front ends: is an iPod connected, in which mode, and can
 		// this user reach it (a quick check, nothing is claimed). ipods
@@ -371,16 +409,19 @@ func main() {
 		diskMode, dfu := device.Present()
 		access := platform.CheckUSBAccess()
 		ipods, several := flow.Attached()
-		video := false
-		for _, p := range ipods {
-			video = video || p.Kind == device.KindVideo
-		}
-		printJSON(map[string]any{"disk_mode": diskMode, "dfu": dfu,
-			// An iPod with video (5G/5.5G): wheelhouse can't install on it.
-			"ipod_video": video,
-			"ipods":      ipods, "ipods_error": several,
+		status := map[string]any{"disk_mode": diskMode, "dfu": dfu,
+			"ipods": ipods, "ipods_error": several,
 			"usb_access": access.OK, "usb_access_note": access.Reason,
-			"sandbox": platform.Sandbox()})
+			"sandbox": platform.Sandbox()}
+		if device.VideoSupport {
+			video := false
+			for _, p := range ipods {
+				video = video || p.Kind == device.KindVideo
+			}
+			// An iPod with video (5G/5.5G) is connected.
+			status["ipod_video"] = video
+		}
+		printJSON(status)
 	case "setup-usb":
 		fs := flag.NewFlagSet("setup-usb", flag.ExitOnError)
 		remove := fs.Bool("remove", false, "remove the udev rule instead")
@@ -463,12 +504,16 @@ func main() {
 		// For people, and (--json) for the GUIs' About.
 		recipes, n := bundle.RecipesVersion()
 		if len(os.Args) > 2 && os.Args[2] == "--json" {
-			printJSON(map[string]any{"version": version.String(), "recipes_version": recipes, "recipes": n})
+			printJSON(map[string]any{"version": version.String(), "recipes_version": recipes, "recipes": n,
+				"recipes_summary": bundle.RecipesSummary()})
 			return
 		}
 		fmt.Println("wheelhouse", version.String())
 		if n > 0 {
 			fmt.Printf("recipes: %d, built with bluewheel %s\n", n, recipes)
+			for _, line := range bundle.RecipesSummary() {
+				fmt.Printf("  %s\n", line)
+			}
 		} else {
 			fmt.Println("recipes: none embedded")
 		}
@@ -495,6 +540,9 @@ type videoOpts struct {
 }
 
 func videoFlags(fs *flag.FlagSet) videoOpts {
+	if !device.VideoSupport {
+		return videoOpts{disk: new(string), ipsw: new(string), dryRun: new(bool)}
+	}
 	return videoOpts{
 		disk:   fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)"),
 		ipsw:   fs.String("ipsw", "", "--fw 1.3: Apple's iPod_25.1.3.ipsw (default: download into the cache)"),

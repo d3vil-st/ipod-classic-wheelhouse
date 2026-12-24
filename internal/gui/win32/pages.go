@@ -51,7 +51,7 @@ func (w *window) welcomePage() *page {
 		call(procSetTextColor, hdc, uintptr(cText.rgb()))
 		w.drawText(hdc, fTitle, "WheelHouse", rect{x, y, r.Right, r.Bottom})
 		call(procSetTextColor, hdc, uintptr(cDim.rgb()))
-		w.drawText(hdc, fBody, "Custom firmware for the iPod Classic and iPod with video", rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
+		w.drawText(hdc, fBody, device.Tagline, rect{x, y + int32(th+s(2)), r.Right, r.Bottom})
 	}
 	p.row(8, header)
 
@@ -187,7 +187,7 @@ func aboutText() string {
 	if n == 0 {
 		return text + " · no recipes embedded"
 	}
-	return fmt.Sprintf("%s · %d recipes, bluewheel %s", text, n, recipes)
+	return fmt.Sprintf("%s · %s · bluewheel %s", text, strings.Join(bundle.RecipesSummary(), " · "), recipes)
 }
 
 // details shows the iPod in people's words (flow.Summarize, as the other
@@ -448,15 +448,18 @@ func (p *page) truncate(n int) {
 // featureChooser offers the features of fw, as bluewheel's manifest
 // combines them: one choice per group (Bluetooth: off, audio, or audio
 // with the phone companion), a switch for each other feature, and the
-// demo module where Bluetooth is on. Every valid combination is an
-// embedded recipe; it starts on what the iPod runs, else on everything.
+// demo module where Bluetooth is on and this build has it. Every valid
+// combination installs: on the Classic as plugins of one base firmware
+// (bundle.UsesPlugins), on 1.3 as an embedded feature set. It starts on
+// what the iPod runs, else on everything.
 //
 // info is the iPod read in disk mode (nil in DFU): then an update, which
 // keeps the iPod's bootloader patch and skips DFU, is offered too, and
 // chosen up front for an iPod that runs custom firmware.
 func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 	m := bundle.Features()
-	features := m.Choosable(fw)
+	features := bundle.InstallFeatures(fw)
+	offered := bundle.InstallVariants(fw) // the demo module, where this build has it
 	if len(features) == 0 || len(bundle.EmbeddedProfiles(fw)) == 0 {
 		p.text(18, "This build of WheelHouse has nothing to install on firmware "+fw+".")
 		return
@@ -569,7 +572,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 			addChoice(f.Name, f.Title, f.Description)
 		}
 		// Variants that need this group (the demo module).
-		for v, spec := range m.Variants {
+		for v, spec := range offered {
 			if !slices.ContainsFunc(spec.NeedsAny, func(f string) bool { return inGroup[f] == g }) {
 				continue
 			}
@@ -657,7 +660,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 			}
 		}
 		// Variants show where what they need is chosen.
-		for v, spec := range m.Variants {
+		for v, spec := range offered {
 			t, ok := switches["+"+v]
 			if !ok {
 				continue
@@ -672,7 +675,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 			}
 		}
 		names, variants := selection()
-		err := m.Check(fw, names, variants)
+		err := bundle.CheckInstall(fw, names, variants)
 		profile := bundle.Name(names, variants)
 		switch {
 		case err != nil:
@@ -693,7 +696,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 
 	next.onClick = func() {
 		names, variants := selection()
-		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		name, what := bundle.Name(names, variants), summary(fw, names, variants)
 		if fw == device.VideoFirmware {
 			w.push(w.confirmVideoInstallPage(name, what))
 			return
@@ -716,9 +719,9 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 const caption = 22
 
 // summary names a selection for people: "Bluetooth audio, Additional formats".
-func summary(m *bundle.Manifest, names, variants []string) string {
+func summary(fw string, names, variants []string) string {
 	var parts []string
-	for _, f := range m.Features {
+	for _, f := range bundle.InstallFeatures(fw) { // the manifest's order, the opt-in plugins last
 		if slices.Contains(names, f.Name) {
 			parts = append(parts, f.Title)
 		}

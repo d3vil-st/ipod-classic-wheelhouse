@@ -337,9 +337,14 @@ func assembleLongName(parts map[int]string) string {
 }
 
 // shortName returns the 11-byte 8.3 alias (base.ext, each space-padded)
-// Windows would pick for `name` (names here are plain ASCII). Direct
+// Windows would pick for `name` (names here are plain ASCII), ~1. Direct
 // port of `_short_name()`.
-func shortName(name string) [11]byte {
+func shortName(name string) [11]byte { return shortNameN(name, 1) }
+
+// shortNameN is shortName with ~`number` (bluewheel's
+// `_short_name(name, number)`), for the next names of a directory that
+// share a head. A name without a dot (a directory) is all base.
+func shortNameN(name string, number int) [11]byte {
 	upper := strings.ToUpper(name)
 	i := strings.LastIndexByte(upper, '.')
 	var base, ext string
@@ -361,10 +366,11 @@ func shortName(name string) [11]byte {
 		}
 	}
 	base = sb.String()
-	if len(base) > 6 {
-		base = base[:6]
+	tail := fmt.Sprintf("~%d", number)
+	if len(base) > 8-len(tail) {
+		base = base[:8-len(tail)]
 	}
-	base = base + "~1"
+	base += tail
 	// 8 bytes base (space-padded) + 3 bytes extension (space-padded).
 	var out [11]byte
 	for i := 0; i < 11; i++ {
@@ -435,9 +441,15 @@ func longNameEntries(name string, short [11]byte) [][]byte {
 // `firstCluster` with `size`. Timestamps are left zero, matching the
 // Python reference.
 func shortEntry(short [11]byte, firstCluster uint16, size uint32) []byte {
+	return shortEntryAttr(short, firstCluster, size, 0x20) // archive
+}
+
+// shortEntryAttr is shortEntry with its attribute byte (0x10: a
+// directory).
+func shortEntryAttr(short [11]byte, firstCluster uint16, size uint32, attributes byte) []byte {
 	e := make([]byte, 32)
 	copy(e[:11], short[:])
-	e[11] = 0x20 // archive
+	e[11] = attributes
 	binary.LittleEndian.PutUint16(e[26:28], firstCluster)
 	binary.LittleEndian.PutUint32(e[28:32], size)
 	return e

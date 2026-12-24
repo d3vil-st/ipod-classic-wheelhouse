@@ -14,6 +14,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -115,16 +116,13 @@ func BuildBundleStock(lr *LoadedRecipe, stock *Stock, donor DonorBytes) ([]byte,
 	}
 
 	if lr.MSE.CJKGlyphs != nil {
-		for _, ppem := range lr.MSE.CJKGlyphs.Ppems {
-			path := strings.ReplaceAll(lr.MSE.CJKGlyphs.FontTemplate, "{ppem}",
-				fmt.Sprintf("%d", ppem))
-			pp := ppem
-			if err := PatchRsrcFile(mse, path, func(b []byte) ([]byte, error) {
-				return PatchCJK(b, pp)
-			}); err != nil {
-				return nil, fmt.Errorf("PatchRsrcFile %s: %w", path, err)
-			}
+		if err := patchGlyphs(mse, lr.MSE.CJKGlyphs); err != nil {
+			return nil, err
 		}
+	}
+
+	if lr.Plugins != nil {
+		return buildPlugins(lr, mse)
 	}
 
 	if lr.BundleHashV2 {
@@ -155,6 +153,63 @@ func BuildBundleStock(lr *LoadedRecipe, stock *Stock, donor DonorBytes) ([]byte,
 
 	if err := checkSHA("bundle MSE", mse, lr.FirmwareMseSHA256); err != nil {
 		return nil, err
+	}
+	return mse, nil
+}
+
+// patchGlyphs is the cjk_glyphs op: the signal meter's glyphs into each
+// ppem's CJK font.
+func patchGlyphs(mse []byte, g *MSECJKGlyphs) error {
+	for _, ppem := range g.Ppems {
+		path := strings.ReplaceAll(g.FontTemplate, "{ppem}", fmt.Sprintf("%d", ppem))
+		pp := ppem
+		if err := PatchRsrcFile(mse, path, func(b []byte) ([]byte, error) {
+			return PatchCJK(b, pp)
+		}); err != nil {
+			return fmt.Errorf("PatchRsrcFile %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// buildPlugins finishes a base's bundle: the base is checked against the
+// recipe's golden (bluewheel records the base with no plugin in it), then
+// the selected plugins' files go into the rsrc volume (each checked by its
+// sha256 when the recipe loaded, and read back here), the glyphs their
+// plugins need into the CJK fonts, and the stamp over the result, as
+// bluewheel's build.py base --plugins builds it.
+func buildPlugins(lr *LoadedRecipe, mse []byte) ([]byte, error) {
+	if !lr.BundleHashV2 {
+		return nil, fmt.Errorf("a base recipe has schema v2")
+	}
+	sum := sha512.Sum512_256(mse)
+	if got, want := hex.EncodeToString(sum[:]), lr.BundleSHA512256; want != "" && got != want {
+		return nil, fmt.Errorf("base bundle sha512/256 = %s (before its plugins); recipe pins %s", got, want)
+	}
+	selected := lr.Selected
+	if selected == nil {
+		var err error
+		if selected, err = lr.Plugins.Select(nil); err != nil {
+			return nil, err
+		}
+	}
+	glyphs, err := lr.Plugins.applyPlugins(mse, selected)
+	if err != nil {
+		return nil, err
+	}
+	var done []string
+	for _, g := range glyphs {
+		if key := fmt.Sprint(g.FontTemplate, g.Ppems); !slices.Contains(done, key) {
+			done = append(done, key)
+			if err := patchGlyphs(mse, g); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if lr.MSE.StampHash {
+		if _, _, _, err := StampBundle(mse); err != nil {
+			return nil, fmt.Errorf("StampBundle: %w", err)
+		}
 	}
 	return mse, nil
 }

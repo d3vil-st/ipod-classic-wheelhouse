@@ -24,3 +24,6 @@ func attachedOnBus() ([]AttachedIPod, bool) {
 	}
 	return list, ok
 }
+
+// productsOnBus: here USBDeviceMode asks libusb.
+var productsOnBus func(pids ...uint16) (map[uint16]bool, bool)

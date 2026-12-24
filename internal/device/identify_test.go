@@ -4,6 +4,7 @@ package device
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,8 @@ func TestIPodVideoIsRefused(t *testing.T) {
 			if err == nil || !errors.Is(err, ErrIPodVideo) {
 				t.Fatalf("family %d, --fw %q: got %q, %v", fam, requested, fw, err)
 			}
-			if !strings.Contains(err.Error(), "restore --fw 1.3") {
+			if VideoSupport && !strings.Contains(err.Error(), "restore --fw 1.3") ||
+				!VideoSupport && strings.Contains(err.Error(), "video") {
 				t.Fatalf("family %d: the refusal doesn't say what is possible: %v", fam, err)
 			}
 		}
@@ -115,7 +117,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 		{"v0.1.2+272+dev-1b4e264", "clicker+sysinfo", "v0.1.2+dev-1b4e264", "1b4e264"},
 		{"v0.1.2+4414+dev-1b4e264-dirty", "albumyear+ble+clicker+clock24+formats+sysinfo+demo",
 			"v0.1.2+dev-1b4e264-dirty", "1b4e264-dirty"},
-		{"v0.2.0+1048848", "clicker+sysinfo+bit20", "v0.2.0", ""}, // 0x110 | 1<<20
+		{"v0.2.0+536871184", "clicker+sysinfo+bit29", "v0.2.0", ""}, // 0x110 | 1<<29
 		{"v0.2.0", "unknown", "v0.2.0", ""},                       // no mask
 		{"v0.2.0+-1", "unknown", "", ""},
 		{"v0.2.0+272+rc1", "unknown", "", ""},
@@ -129,6 +131,29 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 			t.Errorf("Bluewheel %q: got %q %q %q; want %q %q %q", c.value, info.BluewheelProfile,
 				info.BluewheelVersion, info.BluewheelCommit, c.profile, c.version, c.commit)
 		}
+	}
+	// The plugins' base: the sysinfo plugin's BluewheelInstalled names the
+	// plugins on the iPod; the Bluewheel key's mask the loaded ones and
+	// lba48, built in.
+	loaded := 1<<18 | 1<<8 | 1<<0 | 1<<4 | 1<<7 | 1<<20     // plugins sysinfo bt clicker lba48 usbmode
+	installed := 1<<18 | 1<<8 | 1<<0 | 1<<4 | 1<<15 | 1<<20 // ... usbdac (switched off), no lba48
+	info := ParseSysInfo(sysInfo("<key>UpdaterFamilyID</key>\n\t<integer>25</integer>\n" +
+		"\t<key>Bluewheel</key>\n\t<string>v0.9.0+" + strconv.Itoa(loaded) + "</string>\n" +
+		"\t<key>BluewheelInstalled</key>\n\t<string>" + strconv.Itoa(installed) + "</string>"))
+	if !info.BluewheelPlugins || info.BluewheelProfile != "base+lba48+bt+clicker+plugins+usbdac" ||
+		info.BluewheelIdle != "usbdac" || info.BluewheelVersion != "v0.9.0" {
+		t.Errorf("base: %v %q idle %q %q", info.BluewheelPlugins, info.BluewheelProfile,
+			info.BluewheelIdle, info.BluewheelVersion)
+	}
+	// base+demo: the demo bit is the base's, built in.
+	demo := ParseSysInfo(sysInfo("<key>Bluewheel</key>\n\t<string>v0.9.0+" +
+		strconv.Itoa(1<<18|1<<8|1<<0|1<<12) + "</string>\n\t<key>BluewheelInstalled</key>\n\t<string>" +
+		strconv.Itoa(1<<18|1<<8|1<<0) + "</string>"))
+	if demo.BluewheelProfile != "base+demo+bt+plugins" {
+		t.Errorf("base+demo: %q", demo.BluewheelProfile)
+	}
+	if info := ParseSysInfo(key("v0.2.0+272")); info.BluewheelPlugins || info.BluewheelIdle != "" {
+		t.Errorf("a feature set reads as a base: %+v", info)
 	}
 	if info := ParseSysInfo(sysInfo("")); info.BluewheelProfile != "" {
 		t.Errorf("Apple's plist: profile %q", info.BluewheelProfile)

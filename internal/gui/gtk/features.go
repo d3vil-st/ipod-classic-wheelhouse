@@ -18,9 +18,11 @@ import (
 // featureChooser lets the user combine the features of firmware fw
 // (bluewheel's manifest): one choice per group (Bluetooth: off, audio, or
 // audio with the phone companion), a switch for each other feature, and
-// the demo module where Bluetooth is on. Every valid combination is an
-// embedded recipe; it starts on the default (Manifest.DefaultFor: the
-// "default" preset on the Classic, "full" on 1.3).
+// the demo module where Bluetooth is on and this build has it. Every
+// valid combination installs: on the Classic as plugins of one base
+// firmware (bundle.UsesPlugins), on 1.3 as an embedded feature set. It
+// starts on the default (Manifest.DefaultFor: the "default" preset on the
+// Classic, "full" on 1.3).
 //
 // info is the iPod read in disk mode (nil in DFU): then an update, which
 // keeps the iPod's bootloader patch and skips DFU, is offered too, and
@@ -28,7 +30,8 @@ import (
 func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter {
 	m := bundle.Features()
 	box := ui.NewBox(ui.OrientationVertical, 18)
-	features := m.Choosable(fw)
+	features := bundle.InstallFeatures(fw)
+	offered := bundle.InstallVariants(fw) // the demo module, where this build has it
 	if len(features) == 0 || len(bundle.EmbeddedProfiles(fw)) == 0 {
 		box.Append(label("This build of WheelHouse has nothing to install on firmware " + fw + "."))
 		return box
@@ -140,7 +143,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 			}
 		}
 		// Variants that need this group (the demo module).
-		for v, spec := range m.Variants {
+		for v, spec := range offered {
 			if !slices.ContainsFunc(spec.NeedsAny, func(f string) bool { return inGroup[f] == g }) {
 				continue
 			}
@@ -236,7 +239,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 			}
 		}
 		// Variants show where what they need is chosen.
-		for v, spec := range m.Variants {
+		for v, spec := range offered {
 			row, ok := switches["+"+v]
 			if !ok {
 				continue
@@ -248,7 +251,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 			}
 		}
 		names, variants := selection()
-		err := m.Check(fw, names, variants)
+		err := bundle.CheckInstall(fw, names, variants)
 		profile := bundle.Name(names, variants)
 		switch {
 		case err != nil:
@@ -269,7 +272,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 
 	next.ConnectClicked(func() {
 		names, variants := selection()
-		name, what := bundle.Name(names, variants), summary(m, names, variants)
+		name, what := bundle.Name(names, variants), summary(fw, names, variants)
 		if fw == device.VideoFirmware {
 			w.nav.Push(w.confirmVideoInstallPage(name, what))
 			return
@@ -289,9 +292,9 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 }
 
 // summary names a selection for people: "Bluetooth audio, Additional formats".
-func summary(m *bundle.Manifest, names, variants []string) string {
+func summary(fw string, names, variants []string) string {
 	var parts []string
-	for _, f := range m.Features {
+	for _, f := range bundle.InstallFeatures(fw) { // the manifest's order, the opt-in plugins last
 		if slices.Contains(names, f.Name) {
 			parts = append(parts, f.Title)
 		}

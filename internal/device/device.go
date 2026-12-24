@@ -381,7 +381,7 @@ func ResolveFirmware(requested string) (string, error) {
 			return fw, nil
 		}
 	}
-	if requested == VideoFirmware {
+	if VideoSupport && requested == VideoFirmware {
 		return "", fmt.Errorf("firmware %s is the iPod with video's (supported here: %v); on a "+
 			"5.5G, install and restore take it explicitly, from the command line: "+
 			"`wheelhouse install --fw %s` (custom firmware), `wheelhouse restore --fw %s` (Apple's)",

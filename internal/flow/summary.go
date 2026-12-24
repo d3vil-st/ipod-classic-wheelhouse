@@ -78,13 +78,17 @@ func orFirmware(info device.DeviceInfo) string {
 // status is Summary's row 2.
 func status(info device.DeviceInfo) (title, note string, warning bool) {
 	fw := device.VideoFirmware // the 5.5G: bluewheel's 1.3 port
-	if info.Platform() != device.PlatformPP502x || info.UpdaterFamilyID != device.Video13.UpdaterFamilyID {
+	if !device.VideoSupport || info.Platform() != device.PlatformPP502x ||
+		info.UpdaterFamilyID != device.Video13.UpdaterFamilyID {
 		var err error
 		if fw, err = device.ResolveDetected("", info); err != nil {
 			// device.SupportedFirmwares' models (1.1.2, 2.0.4, 2.0.5) and the 5.5G:
 			// keep in step.
-			return "Custom firmware isn't available for this iPod yet",
-				"WheelHouse supports the iPod classic 2007 and late 2009, and the iPod with video 5.5G", false
+			note := "WheelHouse supports the iPod classic 2007 and late 2009"
+			if device.VideoSupport {
+				note += ", and the iPod with video 5.5G"
+			}
+			return "Custom firmware isn't available for this iPod yet", note, false
 		}
 	}
 	if len(bundle.EmbeddedProfiles(fw)) == 0 {
@@ -128,7 +132,7 @@ func someFeatures(fw string) string {
 	var titles []string
 	n := 0
 	named := map[string]bool{} // groups
-	for _, f := range m.Choosable(fw) {
+	for _, f := range bundle.InstallFeatures(fw) {
 		if g := group[f.Name]; g != "" {
 			if named[g] {
 				continue // another choice of a group already named

@@ -16,24 +16,86 @@ Choose any combination in the app:
 - **Bluetooth audio** to headphones and speakers (needs the Bluetooth
   hardware mod described in bluewheel's
   [wiring guide](https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md))
-- **FLAC, Ogg Opus and Ogg Vorbis** playback (decoded on the iPod's audio DSP; FLAC only on
-  the iPod with video)
+- **FLAC, Ogg Opus and Ogg Vorbis** playback (decoded on the iPod's audio DSP)
 - **USB Mode › Audio**: the iPod becomes a USB sound card for your computer
 - **Album Year** in the album list
+- **Waveform seek bar**: Now Playing's position bar shows the track's
+  waveform (iPod classic)
 - **Clicker** settings, a **24-hour clock** on the idle screen, and a
-  **resampler lock** for bit-perfect 44.1 kHz output
+  **resampler lock** for bit-perfect 44.1 kHz output (on the iPod classic
+  it comes with Bluetooth audio)
 - **Disks above 128 GB** on the 2007 model, in the firmware and in button
   Disk Mode
 - **Simple iAP**: the iPod answers library and Now Playing requests from
   any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
+- **Format badge** (iPod classic): Now Playing names the track's format
+  and its bit rate, or its bits and sample rate
+- **Battery percent** (iPod classic): the status bar's battery shows its
+  percentage, with a bolt on external power
+- **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
+  iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
+  (in its menu), drawn as an iPod you work with the mouse, the keyboard or
+  a touchpad
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
 model). **full** is everything, Simple iAP included.
 
-On the iPod with video (5.5G) there are also a star **rating** and a
-simpler **Now Playing** screen.
+On the iPod classic each feature is a plugin: one base firmware, and a file
+for each feature you chose, which it loads at start. Choose the **Plugins
+menu** too (it is in **full**, as Battery percent is) to switch them on and off on the iPod, in
+**Settings › Plugins**; a change takes effect when the iPod restarts.
+
+## Screenshots
+
+From an iPod classic running WheelHouse 1.x, taken over Screen Sharing
+(`wheelhouse remote shot`).
+
+<table>
+<tr>
+<td><img src="docs/screenshots/waveform.png" width="320" alt="Now Playing: the waveform seek bar, played up to the playhead in blue; Album Year after the album; the battery percent in the status bar"></td>
+<td><img src="docs/screenshots/waveform-learning.png" width="320" alt="Now Playing: a track without a waveform learning it as it plays"></td>
+</tr>
+<tr>
+<td>Waveform seek bar, Album Year in Now Playing, Battery percent</td>
+<td>The waveform seek bar learns a track from its playback</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/album-year.png" width="320" alt="An artist's albums, each with its year"></td>
+<td><img src="docs/screenshots/flac.png" width="320" alt="Now Playing: a FLAC track from Bloc Party's Silent Alarm"></td>
+</tr>
+<tr>
+<td>Album Year in the album lists</td>
+<td>FLAC, Opus and Vorbis play as the iPod's own formats do</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/plugins.png" width="320" alt="Settings › Plugins: a check mark for each plugin on the iPod"></td>
+<td><img src="docs/screenshots/usb-mode.png" width="320" alt="Settings › USB Mode on Screen Sharing"></td>
+</tr>
+<tr>
+<td>Settings › Plugins: switch each one on or off</td>
+<td>USB Mode: Disk, Audio (the USB DAC) or Screen Sharing</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/bluetooth.png" width="320" alt="Settings with Bluetooth, the last device in the panel"></td>
+<td><img src="docs/screenshots/clicker.png" width="320" alt="Settings › Clicker on the headphones"></td>
+</tr>
+<tr>
+<td>Bluetooth audio</td>
+<td>Clicker: the click wheel's sound on the speaker, the headphones or both</td>
+</tr>
+</table>
+
+<p><img src="docs/screenshots/format-badge.png" width="660" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks"></p>
+
+Format badge: Now Playing names the track's format, with its bit rate, or its bits and
+sample rate (FLAC, ALAC, AAC, MP3, Opus, Vorbis).
+
+<p><img src="docs/screenshots/ipod-screen.png" width="220" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB"></p>
+
+Screen sharing: the iPod in WheelHouse's iPod Screen window, its click wheel worked
+with the mouse, the keyboard or a touchpad.
 
 ## Supported iPods
 
@@ -43,7 +105,6 @@ simpler **Now Playing** screen.
 | iPod classic (late 2009) | 2.0.4 | yes | yes |
 | iPod classic (late 2009, later units that came with 2.0.5) | 2.0.5 | yes | yes |
 | iPod classic (2008, 120 GB) | — | no | no |
-| iPod with video (5.5G) | 1.3 | yes | yes |
 
 ## Download
 
@@ -110,18 +171,6 @@ cached.
 Unlike iTunes or Finder, WheelHouse keeps your music when it can; it only
 reformats when the firmware doesn't fit, and asks before doing so.
 
-## iPod with video (5.5G)
-
-The app works the same way: it shows the iPod's details and the features,
-runs a check that writes nothing, then installs. The iPod is ejected at the
-end so it restarts. From the command line (as root or administrator):
-
-```sh
-sudo wheelhouse install --fw 1.3 --dry-run   # check everything, write nothing
-sudo wheelhouse install --fw 1.3             # install (keeps a backup)
-sudo wheelhouse restore --fw 1.3             # put Apple's firmware 1.3 back
-```
-
 ## Command line
 
 Every app also works as a command-line tool. The common commands:
@@ -135,6 +184,7 @@ Every app also works as a command-line tool. The common commands:
 | `wheelhouse profiles` | List the features and how they combine |
 | `wheelhouse status` | Show the connected iPod |
 | `wheelhouse sync-clock` | Set the iPod's clock to the computer's time |
+| `wheelhouse remote` | The iPod's screen and buttons over USB in Screen Sharing (`shot out.png`, `key menu`, `wheel 4`) |
 | `wheelhouse uninstall` | Remove WheelHouse's files from this computer |
 
 Run `wheelhouse --help` for everything else.
@@ -204,8 +254,8 @@ GPL-3.0-or-later; see [LICENSE](LICENSE).
   [wInd3x](https://github.com/freemyipod/wInd3x) (Serge "q3k" Bazanski,
   user890104, zizzy, d42; GPL-2.0-or-later); the ported files carry the
   full attribution.
-- iPod with video disk handling follows Rockbox's `ipodpatcher`
-  (GPL-2.0-or-later).
+- The firmware-partition disk handling in `internal/device` follows
+  Rockbox's `ipodpatcher` (GPL-2.0-or-later).
 - freeboot and bluewheel are GPL-3.0-or-later as well.
 
 ## Acknowledgements
@@ -226,6 +276,6 @@ real iPods before release. Commits with AI-assisted work carry a
 
 ## Trademark notice
 
-iPod, iPod classic and iPod with video are trademarks of Apple Inc., used
+iPod and iPod classic are trademarks of Apple Inc., used
 here only to describe the hardware this project works with. WheelHouse is
 not affiliated with, endorsed by, or sponsored by Apple Inc.
