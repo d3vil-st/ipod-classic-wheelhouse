@@ -165,7 +165,22 @@ enum Demo {
         }
         frame.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        save(windowServer(window) ?? cached(frame), url, name)
+        // The window server's picture, unless it comes back empty (newer
+        // macOS without screen recording permission): then AppKit's.
+        let composed = windowServer(window).flatMap { blank($0) ? nil : $0 }
+        save(composed ?? cached(frame), url, name)
+    }
+
+    /// blank: every pixel transparent, as CGWindowListCreateImage gives
+    /// where it may not read the screen.
+    @MainActor static func blank(_ rep: NSBitmapImageRep) -> Bool {
+        let step = 4
+        for y in stride(from: 0, to: rep.pixelsHigh, by: step) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: step) {
+                if let c = rep.colorAt(x: x, y: y), c.alphaComponent > 0 { return false }
+            }
+        }
+        return true
     }
 
     /// The view drawn by AppKit into a bitmap at twice its size.
