@@ -1,16 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # macOS build: the Go core and the SwiftUI app (scripts/macos-build.sh),
-# on Apple Silicon, on the getmac runner. Manual (Actions > macos > Run
-# workflow) and on release tags.
+# on Apple Silicon. Manual (Actions > macos > Run workflow) and on release
+# tags.
 #
-# Like ci.yml: SUBMODULES_TOKEN reads the private bluewheel submodule, and
 # recipes.yml and installer.yml build the recipes and the bootloader
 # installer it embeds.
 name: macos
 
-# Not GitHub's macOS runners: they are free only for public repositories,
-# and this one is private (the job is refused).
 on:
   workflow_dispatch:
   push:
@@ -22,30 +19,21 @@ permissions:
 jobs:
   recipes:
     uses: ./.github/workflows/recipes.yml
-    secrets: inherit
 
   installer:
     uses: ./.github/workflows/installer.yml
-    secrets: inherit
 
   macos:
     name: macOS (tests, core, SwiftUI app)
     needs: [recipes, installer]
-    runs-on: getmac
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel and d3vil-st/ipod-classic-freeboot)"
-            exit 1
-          fi
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel third_party/freeboot
+          git submodule update --init third_party/bluewheel third_party/freeboot
 
       - name: Embed this run's recipes
         uses: actions/download-artifact@v4

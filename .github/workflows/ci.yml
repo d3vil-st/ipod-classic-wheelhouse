@@ -9,12 +9,9 @@
 # and every build embeds them; other pushes build without them (the tests
 # don't need them).
 #
-# The submodules are private: set the repository secret SUBMODULES_TOKEN to
-# a fine-grained token with read-only Contents access to
-# d3vil-st/ipod-classic-bluewheel and d3vil-st/ipod-classic-freeboot, which
-# every build needs (bluewheel's firmware pins and freeboot's Disk Mode patch
-# definition are embedded; installer.yml builds freeboot's install.dfu).
-# packages.yml and macos.yml use it too.
+# Every build needs the submodules: bluewheel's firmware pins and freeboot's
+# Disk Mode patch definition are embedded; installer.yml builds freeboot's
+# install.dfu.
 #
 # Flatpak and snap: packages.yml. Both run on v* tags, and release.yml
 # publishes the tag's release from those two runs' artifacts. Every build's
@@ -36,12 +33,10 @@ jobs:
   recipes:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/recipes.yml
-    secrets: inherit
 
   installer:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/installer.yml
-    secrets: inherit
 
   linux:
     name: Linux (tests, CLI, GTK GUI)
@@ -61,21 +56,13 @@ jobs:
 
       # bluewheel and freeboot are embedded (bluewheel's firmware pins and
       # features, freeboot's Disk Mode patch definition; not freeboot's own
-      # Rockbox submodule). bluewheel is private, which the run's own token
-      # can't read: SUBMODULES_TOKEN is a read-only token for both.
+      # Rockbox submodule).
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel and d3vil-st/ipod-classic-freeboot)"
-            exit 1
-          fi
           # Containers run as another user than the checkout's owner.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel third_party/freeboot
+          git submodule update --init third_party/bluewheel third_party/freeboot
 
       - name: Restore the Go caches
         uses: actions/cache@v4
@@ -171,21 +158,13 @@ jobs:
 
       # bluewheel and freeboot are embedded (bluewheel's firmware pins and
       # features, freeboot's Disk Mode patch definition; not freeboot's own
-      # Rockbox submodule). bluewheel is private, which the run's own token
-      # can't read: SUBMODULES_TOKEN is a read-only token for both.
+      # Rockbox submodule).
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::bluewheel is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-bluewheel and d3vil-st/ipod-classic-freeboot)"
-            exit 1
-          fi
           # Containers run as another user than the checkout's owner.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel third_party/freeboot
+          git submodule update --init third_party/bluewheel third_party/freeboot
 
       - name: Embed this run's recipes
         if: needs.recipes.result == 'success'

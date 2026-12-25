@@ -10,9 +10,8 @@
 # any other hash, and so does the installer for whatever it embeds. Moving
 # the freeboot submodule means a new pin (README, "Moving freeboot").
 #
-# The freeboot submodule is private, as bluewheel is: SUBMODULES_TOKEN reads
-# it (ci.yml). Rockbox, its own submodule, is public: the script fetches the
-# one pinned commit.
+# Of Rockbox, freeboot's own submodule, the script fetches the one pinned
+# commit.
 #
 # Called by ci.yml (tags, manual runs), packages.yml and macos.yml;
 # install.dfu is this run's "installer" artifact.
@@ -36,20 +35,12 @@ jobs:
 
       - name: Fetch the freeboot submodule
         shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::freeboot is a private repo: add the repository secret SUBMODULES_TOKEN (a fine-grained token with read-only Contents on d3vil-st/ipod-classic-freeboot)"
-            exit 1
-          fi
           # Containers run as another user than the checkout's owner.
           git config --global --add safe.directory '*'
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/freeboot
+          git submodule update --init third_party/freeboot
           # Its tags, for the version the build names.
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            -C third_party/freeboot fetch --quiet --tags origin
+          git -C third_party/freeboot fetch --quiet --tags origin
 
       - name: Build install.dfu (the pinned build, or fail)
         run: |
