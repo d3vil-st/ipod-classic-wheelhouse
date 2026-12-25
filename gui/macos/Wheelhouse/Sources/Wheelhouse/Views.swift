@@ -258,14 +258,8 @@ struct ChooseView: View {
                 "Turn this on only if you know it's still there."
         }
         return GroupBox("How") {
-            Toggle(isOn: $update) {
-                VStack(alignment: .leading) {
-                    Text("Just update the firmware")
-                    Text(note).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(6)
+            SwitchRow(title: "Just update the firmware", note: note, isOn: $update)
+                .padding(6)
         }
     }
 
@@ -319,6 +313,26 @@ struct ChooseView: View {
     }
 }
 
+/// A switch with a title and a note. The text takes the row's whole width,
+/// so the switches of a list stand under each other at its end: a Toggle
+/// alone puts its switch right after its own text.
+struct SwitchRow: View {
+    let title: String
+    let note: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading) {
+                Text(title)
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+    }
+}
+
 struct FeaturesForm: View {
     let manifest: Manifest
     let firmware: String
@@ -350,13 +364,7 @@ struct FeaturesForm: View {
                         .pickerStyle(.radioGroup)
                         .labelsHidden()
                         if selection.demoAllowed(manifest), let v = manifest.variants["demo"] {
-                            Toggle(isOn: $selection.demo) {
-                                VStack(alignment: .leading) {
-                                    Text("Demo Bluetooth module")
-                                    Text(v.description).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .toggleStyle(.switch)
+                            SwitchRow(title: "Demo Bluetooth module", note: v.description, isOn: $selection.demo)
                         }
                     }
                     .padding(6)
@@ -367,17 +375,12 @@ struct FeaturesForm: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(available.filter { group(of: $0.name) == nil }) { f in
                     let by = selection.excluded(f.name, manifest)
-                    Toggle(isOn: featureBinding(f.name)) {
-                        VStack(alignment: .leading) {
-                            Text(f.title)
-                            Text(by.map { b in
-                                "Included with \(manifest.features.first { $0.name == b }?.title ?? b). " + f.description
-                            } ?? f.description)
-                            .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .disabled(by != nil)
+                    SwitchRow(title: f.title,
+                              note: by.map { b in
+                                  "Included with \(manifest.features.first { $0.name == b }?.title ?? b). " + f.description
+                              } ?? f.description,
+                              isOn: featureBinding(f.name))
+                        .disabled(by != nil)
                 }
             }
             .padding(6)
