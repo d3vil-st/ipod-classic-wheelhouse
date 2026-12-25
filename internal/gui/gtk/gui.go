@@ -208,7 +208,7 @@ func (w *window) about() {
 	d.SetComments(comments)
 	d.SetWebsite("https://github.com/d3vil-st/ipod-classic-wheelhouse")
 	d.SetIssueURL("https://github.com/d3vil-st/ipod-classic-wheelhouse/issues")
-	d.SetLicenseType(ui.LicenseGPL30_Only)
+	d.SetLicenseType(ui.LicenseGPL30)
 	d.SetDebugInfo(fmt.Sprintf("WheelHouse %s\nrecipes: %d, bluewheel %s\n%s\nsandbox: %s\n",
 		version.String(), n, recipes, strings.Join(bundle.RecipesSummary(), "\n"), platform.Sandbox()))
 	d.Present(w.win)

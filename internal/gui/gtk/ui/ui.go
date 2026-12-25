@@ -640,7 +640,8 @@ func (t *IconTheme) HasIcon(name string) bool {
 // License is GtkLicense.
 type License int
 
-const LicenseGPL30_Only License = C.GTK_LICENSE_GPL_3_0_ONLY
+// LicenseGPL30 is GPL-3.0-or-later (GTK names "only" apart).
+const LicenseGPL30 License = C.GTK_LICENSE_GPL_3_0
 
 // --- pictures -------------------------------------------------------------
 

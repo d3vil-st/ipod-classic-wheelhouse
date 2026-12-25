@@ -264,6 +264,8 @@ GPL-3.0-or-later; see [LICENSE](LICENSE).
 - The firmware-partition disk handling in `internal/device` follows
   Rockbox's `ipodpatcher` (GPL-2.0-or-later).
 - freeboot and bluewheel are GPL-3.0-or-later as well.
+- What else the downloads contain, and its licenses:
+  [licenses/README.md](licenses/README.md).
 
 ## Acknowledgements
 

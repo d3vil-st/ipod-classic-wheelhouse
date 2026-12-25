@@ -72,6 +72,7 @@ modules:
         "$(sh scripts/version.sh)"
       - install -Dm644 packaging/linux/io.github.d3vil_st.wheelhouse.svg
         /app/share/icons/hicolor/scalable/apps/io.github.d3vil_st.wheelhouse.svg
+      - install -Dm644 -t /app/share/licenses/io.github.d3vil_st.wheelhouse LICENSE licenses/*
     sources:
       - type: dir
         path: ../..

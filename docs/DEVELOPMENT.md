@@ -80,5 +80,8 @@ publishes one GitHub release with every platform's files and `SHA256SUMS`.
 The release notes are the tag's message (`git tag -a`): first line the
 title, the rest the text.
 
+Every download carries `LICENSE` and `licenses/`. A new dependency, or one that
+changes its license, needs its text and a row in `licenses/README.md`.
+
 CI clones the private submodules with the `SUBMODULES_TOKEN` repository
 secret (a fine-grained token with read access to both submodule repos).

@@ -127,6 +127,10 @@ cat >"$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+step "Copying the license texts"
+cp LICENSE "$app/Contents/Resources/"
+cp -R licenses "$app/Contents/Resources/"
+
 step "Making the icon"
 icon_tmp=$(mktemp -d)
 trap 'rm -rf "$icon_tmp"' EXIT

@@ -95,6 +95,7 @@ parts:
         "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml"
       sh scripts/stamp-metainfo.sh \
         "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.d3vil_st.wheelhouse.metainfo.xml" "$version"
+      install -Dm644 -t "$CRAFT_PART_INSTALL/usr/share/doc/wheelhouse" LICENSE licenses/*
     override-prime: |
       craftctl default
       # snapd installs meta/polkit/<plug>.*.policy when the polkit plug is
