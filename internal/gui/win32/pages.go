@@ -485,7 +485,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 	update, running := false, false
 	if info != nil && fw != device.VideoFirmware { // the 5.5G has no bootloader patch to keep
 		b, known := flow.KnownBootloader(*info)
-		if !known && w.demo {
+		if !known && w.demo && os.Getenv("WHEELHOUSE_GUI_DEMO") != "shots" { // (the screenshots show a first install)
 			b, known = flow.Bootloader{Patched: true, How: "install", Since: time.Now()}, true
 		}
 		running = known && b.How == "running"

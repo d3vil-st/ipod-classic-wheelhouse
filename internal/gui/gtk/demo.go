@@ -6,6 +6,8 @@ package gtk
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -199,6 +201,65 @@ func (w *window) autoplay() {
 			b.Activate()
 		}
 	})
+}
+
+// autoplayShots is autoplay for the homepage's screenshots
+// (WHEELHOUSE_GUI_DEMO=shots): at each page it saves the window, at twice
+// its size, as <WHEELHOUSE_GUI_SHOTS>/<name>-<WHEELHOUSE_GUI_SCHEME>.png
+// (scripts/screenshots-linux.py runs it), and quits after the last. The
+// Windows and macOS apps save the same pages under the same names.
+func (w *window) autoplayShots() {
+	at := func(seconds uint, f func()) {
+		ui.TimeoutSecondsAdd(seconds, func() bool { f(); return false })
+	}
+	dir, scheme := os.Getenv("WHEELHOUSE_GUI_SHOTS"), os.Getenv("WHEELHOUSE_GUI_SCHEME")
+	if dir == "" {
+		dir = "."
+	}
+	if scheme != "dark" {
+		scheme = "light"
+	}
+	// A page that keeps redrawing (the progress) has no finished frame
+	// between a redraw request and the next frame: tries again for a second.
+	shotOf := func(win *ui.ApplicationWindow, name string) {
+		if win == nil {
+			fmt.Println("shot", name+": no window")
+			return
+		}
+		path := filepath.Join(dir, name+"-"+scheme+".png")
+		tries := 0
+		ui.TimeoutAdd(20, func() bool {
+			err := os.MkdirAll(dir, 0o755)
+			if err == nil {
+				err = win.SavePNG(path, 2)
+			}
+			if tries++; err != nil && tries < 50 {
+				return true
+			}
+			if err != nil {
+				fmt.Println("shot", name+":", err)
+			} else {
+				fmt.Println("shot", name, path)
+			}
+			return false
+		})
+	}
+	shot := func(name string) { shotOf(w.win, name) }
+	at(2, func() { shot("welcome") })
+	at(3, func() { w.nav.Push(w.detectPage()) })
+	at(9, func() { shot("choose") })
+	at(12, func() { w.nav.Push(w.confirmInstallPage("2.0.4", "full", "everything", demoInfo().FireWireGUID)) })
+	at(14, func() { shot("confirm") })
+	at(16, func() {
+		if b := findButton(w.nav.VisiblePage().Child(), "Install"); b != nil {
+			b.Activate()
+		}
+	})
+	at(28, func() { shot("progress") }) // flashing, about 70%
+	at(36, func() { shot("done") })
+	at(37, func() { w.openScreen() }) // the iPod Screen, on the demo's pretend iPod
+	at(40, func() { shotOf(w.screen, "screen") })
+	at(42, func() { w.win.Application().Quit() })
 }
 
 // findButton finds a button labelled text in a widget tree.

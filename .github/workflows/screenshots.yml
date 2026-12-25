@@ -1,0 +1,196 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# TEMPORARY: the homepage's Windows and macOS screenshots, by hand only
+# (Actions minutes are scarce: run it once the pages are right locally):
+# push a tag shots-<n> (both), shots-windows-<n> or shots-macos-<n> on the
+# commit to take them from (a workflow that is only on this branch can't be
+# started by workflow_dispatch). Delete the tag afterwards.
+# Each app runs its screenshot demo (WHEELHOUSE_GUI_DEMO=shots: a
+# simulated iPod, clicked through the install) and saves its window at
+# each page as <platform>/<page>-<light|dark>.png:
+#
+#   Windows: the Win32 app (internal/gui/win32/shots.go); light only
+#            (Win32's controls have no dark style). GitHub's runner.
+#   macOS:   the SwiftUI app (Demo.swift), light and dark, as the window
+#            server composes it, at the screen's scale. The self-hosted Mac.
+#
+# The demos show what the embedded recipes hold: the latest successful
+# packages run's, not built again (Actions keeps them a day: after that,
+# run packages first). The Linux screenshots and the homepage are made
+# locally, with the recipes a local build has:
+#
+#   scripts/gtk-build.sh -o dist/wheelhouse-gtk ./cmd/wheelhouse
+#   scripts/screenshots-linux.py --out shots/linux --scheme light -- dist/wheelhouse-gtk  (and dark)
+#   gh run download <this run's id> -D shots   (shots/windows, shots/macos)
+#   scripts/site-build.sh --shots shots --serve
+name: screenshots
+
+on:
+  push:
+    tags: ["shots-*"]
+
+permissions:
+  contents: read
+  actions: read # the latest packages run's recipes
+
+jobs:
+  windows:
+    name: Windows (Win32)
+    if: ${{ !contains(github.ref_name, 'macos') }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version: the newest release's, which the homepage offers (the
+      # Windows start page shows it; scripts/version.sh would take the
+      # shots-* tag).
+      - name: The version
+        shell: bash
+        run: |
+          git fetch --quiet --depth=1 origin 'refs/tags/v*:refs/tags/v*'
+          v=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+          echo "version $v"
+          echo "WHEELHOUSE_VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Fetch the bluewheel and freeboot submodules
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel third_party/freeboot
+
+      - name: Find the latest recipes
+        id: recipes
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          run=$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/packages.yml/runs?status=success&per_page=1" |
+            grep -o '"id": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+          echo "packages run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Embed them
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+          run-id: ${{ steps.recipes.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install MinGW gcc, libusb and pkg-config (MSYS2 UCRT64)
+        run: >
+          C:\msys64\usr\bin\bash.exe -lc
+          "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-pkgconf"
+
+      - name: Build wheelhouse.exe
+        run: ./scripts/windows-build.ps1 -SkipInstall
+
+      - name: Screenshots
+        run: |
+          $out = "$PWD\shots\windows"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $env:WHEELHOUSE_GUI_DEMO = 'shots'
+          $env:WHEELHOUSE_GUI_SHOTS = $out
+          $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
+          Get-ChildItem $out
+          # The app's own log (internal/gui/win32/diag.go): the shots, or why not.
+          Get-Content "$env:LOCALAPPDATA\WheelHouse\wheelhouse.log" -Tail 40 -ErrorAction SilentlyContinue
+          if (-not (Test-Path "$out\done-light.png")) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: shots/windows/
+
+  macos:
+    name: macOS (SwiftUI)
+    if: ${{ !contains(github.ref_name, 'windows') }}
+    runs-on: getmac
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version: the newest release's, which the homepage offers (the
+      # Windows start page shows it; scripts/version.sh would take the
+      # shots-* tag).
+      - name: The version
+        shell: bash
+        run: |
+          git fetch --quiet --depth=1 origin 'refs/tags/v*:refs/tags/v*'
+          v=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+          echo "version $v"
+          echo "WHEELHOUSE_VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Fetch the bluewheel and freeboot submodules
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: |
+          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
+            submodule update --init third_party/bluewheel third_party/freeboot
+
+      - name: Find the latest recipes
+        id: recipes
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          run=$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/packages.yml/runs?status=success&per_page=1" |
+            grep -o '"id": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+          echo "packages run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Embed them
+        uses: actions/download-artifact@v4
+        with:
+          name: recipes
+          path: assets/payloads/recipes
+          run-id: ${{ steps.recipes.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install libusb and pkg-config
+        run: brew install libusb pkg-config
+
+      - name: Build the core and the app
+        env:
+          GOTOOLCHAIN: local
+        run: scripts/macos-build.sh
+
+      - name: Screenshots
+        shell: bash
+        run: |
+          app=dist/macos/Wheelhouse.app/Contents/MacOS/Wheelhouse
+          for scheme in light dark; do
+            WHEELHOUSE_GUI_DEMO=shots WHEELHOUSE_GUI_SHOTS="$PWD/shots/macos" WHEELHOUSE_GUI_SCHEME=$scheme \
+              "$app" & pid=$!
+            # (no timeout(1) on macOS)
+            ( sleep 90; kill "$pid" 2>/dev/null ) & guard=$!
+            wait "$pid" || true
+            kill "$guard" 2>/dev/null || true
+          done
+          ls -l shots/macos
+          test -f shots/macos/done-light.png && test -f shots/macos/done-dark.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos
+          path: shots/macos/

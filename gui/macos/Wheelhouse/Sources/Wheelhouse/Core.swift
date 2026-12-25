@@ -162,7 +162,8 @@ enum Core {
 
     /// Runs a command whose stdout is one JSON value; nil on failure.
     static func json<T: Decodable>(_ type: T.Type, _ args: String...) async -> T? {
-        await Task.detached {
+        if let canned = Demo.json(args) { return try? decoder.decode(T.self, from: canned) }
+        return await Task.detached {
             let (p, out, _) = process(args)
             do { try p.run() } catch { return nil }
             let data = out.fileHandleForReading.readDataToEndOfFile()
@@ -182,6 +183,7 @@ enum Core {
     @MainActor static var control: FileHandle?
 
     @MainActor static func stop() {
+        if Demo.on { Demo.stopRequested = true }
         try? control?.write(contentsOf: Data("abort\n".utf8))
     }
 
@@ -192,6 +194,7 @@ enum Core {
     }
 
     static func flow(_ args: [String], onEvent: @escaping @MainActor (FlowEvent) -> Void) async -> String? {
+        if Demo.on { return await Demo.flow(args, onEvent: onEvent) }
         let (p, out, err) = process(args)
         let input = Pipe()
         p.standardInput = input

@@ -56,7 +56,9 @@ const backID = 1000
 // Run opens the window and runs the message loop until it closes. It
 // returns the process exit code.
 //
-// WHEELHOUSE_GUI_DEMO=1 runs it against a simulated iPod (demo.go).
+// WHEELHOUSE_GUI_DEMO=1 runs it against a simulated iPod (demo.go); =shots
+// also clicks through the install, saving the homepage's screenshots
+// (shots.go).
 func Run() int {
 	runtime.LockOSThread() // windows belong to the thread that made them
 	openDiag()
@@ -123,6 +125,9 @@ func Run() int {
 	call(procShowWindow, w.hwnd, swShowNormal)
 	call(procSetForegroundWindow, w.hwnd)
 	diag("window shown (dpi %d)", w.dpi)
+	if os.Getenv("WHEELHOUSE_GUI_DEMO") == "shots" {
+		w.autoplayShots()
+	}
 
 	var m msg
 	for {

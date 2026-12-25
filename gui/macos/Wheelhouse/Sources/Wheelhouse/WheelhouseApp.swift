@@ -14,7 +14,11 @@ struct WheelhouseApp: App {
         Window("WheelHouse", id: "main") {
             ContentView()
                 .environmentObject(model)
-                .onAppear { model.start(); delegate.model = model }
+                .onAppear {
+                    model.start()
+                    delegate.model = model
+                    if Demo.mode == "shots" { Demo.autoplayShots(model) }
+                }
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
