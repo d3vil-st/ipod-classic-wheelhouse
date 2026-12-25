@@ -74,7 +74,7 @@ commit the submodule and the pin together.
 ## Releases
 
 Versions come from git tags (`scripts/version.sh`: tag `v1.2.0` → `1.2.0`).
-Pushing a `v*` tag runs `ci`, `packages` and `macos`; when all three succeed, `release.yml`
+Pushing a `v*` tag runs `ci`, `packages` and `macos` (on a `getmac` runner); when all three succeed, `release.yml`
 publishes one GitHub release with every platform's files and `SHA256SUMS`.
 The release notes are the tag's message (`git tag -a`): first line the
 title, the rest the text.

@@ -8,7 +8,8 @@
 #   Windows: the Win32 app (internal/gui/win32/shots.go); light only
 #            (Win32's controls have no dark style).
 #   macOS:   the SwiftUI app (Demo.swift), light and dark, as the window
-#            server composes it, at the screen's scale.
+#            server composes it, at the screen's scale. On a getmac runner,
+#            as macos.yml.
 #
 # The demos show what the embedded recipes hold: the latest successful
 # packages run's, not built again. Then, to put them in the homepage:
@@ -110,7 +111,7 @@ jobs:
 
   macos:
     name: macOS (SwiftUI)
-    runs-on: macos-latest
+    runs-on: getmac
     steps:
       - uses: actions/checkout@v4
 
