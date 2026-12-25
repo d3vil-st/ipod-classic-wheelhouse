@@ -131,3 +131,49 @@ func TestBootloaderNote(t *testing.T) {
 		t.Errorf("user: %q", got)
 	}
 }
+
+// TestSummarizeFailures: a plugin that failed, as sysinfo's BluewheelFailed
+// has it, and the bootloader's disk mode, are what row 2 says first.
+func TestSummarizeFailures(t *testing.T) {
+	if len(bundle.EmbeddedProfiles("1.1.2")) == 0 {
+		t.Skip("no embedded 1.1.2 recipes in this build")
+	}
+	running := device.DeviceInfo{UpdaterFamilyID: 24, Model: device.FamilyFirmware[24].Model, Firmware: "1.1.2",
+		VisibleBuildID: "1.1.2", BluewheelProfile: "base+lba48+badge+clicker+plugins", BluewheelVersion: "v1.2.3"}
+	without := running
+	without.BluewheelProfile = "base+lba48+badge+clicker"
+	for _, c := range []struct {
+		info         device.DeviceInfo
+		failed       string
+		status, note string
+	}{
+		{running, "4:init", "Clicker stopped the iPod's last start",
+			"All features are off for now. Switch it off in Settings › Plugins, or install without it"},
+		{without, "4:ready", "Clicker stopped the iPod's last start", "All features are off for now. Install without it"},
+		{running, "4d:ready", "Clicker (its debug part) stopped the iPod's last start",
+			"All features are off for now. Switch it off in Settings › Plugins, or install without it"},
+		{running, "23:refused-10,4:refused-6", "Not started: Format badge, Clicker",
+			"The iPod's other features work. Try updating the firmware"},
+		{running, "unknown", "The iPod's last start failed", "Its features are off for now. Restart it to try them " +
+			"again; if that fails too, update the firmware with fewer of them"},
+	} {
+		c.info.BluewheelFailed = c.failed
+		// also through the helper's JSON, as the apps get it
+		for _, info := range []device.DeviceInfo{c.info, DeviceFromJSON(DeviceToJSON(c.info))} {
+			if s := Summarize(info); s.Status != c.status || s.StatusNote != c.note || !s.Warning {
+				t.Errorf("%s: %q %q %v", c.failed, s.Status, s.StatusNote, s.Warning)
+			}
+		}
+	}
+	if s := Summarize(running); s.Warning {
+		t.Errorf("nothing failed: %+v", s)
+	}
+	onb := device.DeviceInfo{UpdaterFamilyID: 24, Firmware: "1.1.2", BootloaderDisk: true}
+	if s := Summarize(DeviceFromJSON(DeviceToJSON(onb))); s.Status != "In the bootloader's disk mode" ||
+		s.Subtitle != "Firmware 1.1.2" || s.Warning {
+		t.Errorf("the bootloader's disk mode: %+v", s)
+	}
+	if err := checkStarted(onb, nil, ""); err == nil || !strings.Contains(err.Error(), "Menu + Select") {
+		t.Errorf("after a flash, in the bootloader's disk mode: %v", err)
+	}
+}

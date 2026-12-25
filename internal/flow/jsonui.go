@@ -233,8 +233,13 @@ type DeviceJSON struct {
 	RunningVersion     string `json:"running_version,omitempty"`
 	RunningDevelopment bool   `json:"running_development,omitempty"`
 	RunningCommit      string `json:"running_commit,omitempty"`
-	Update             string `json:"update,omitempty"`
-	AvailableVersion   string `json:"available_version,omitempty"`
+	// running_failed: sysinfo's BluewheelFailed as the iPod sends it;
+	// bootloader_disk: it is in its bootloader's own disk mode. Summary
+	// says both in words.
+	RunningFailed    string `json:"running_failed,omitempty"`
+	BootloaderDisk   bool   `json:"bootloader_disk,omitempty"`
+	Update           string `json:"update,omitempty"`
+	AvailableVersion string `json:"available_version,omitempty"`
 	// The welcome page's "This iPod" group, in people's words (Summarize).
 	Summary *SummaryJSON `json:"summary,omitempty"`
 }
@@ -280,6 +285,7 @@ func DeviceToJSON(info device.DeviceInfo) DeviceJSON {
 	bs := CheckBuild(info, info.Firmware)
 	d.RunningProfile, d.RunningVersion = bs.Profile, bs.Version
 	d.RunningDevelopment, d.RunningCommit = info.BluewheelDevelopment(), info.BluewheelCommit
+	d.RunningFailed, d.BootloaderDisk = info.BluewheelFailed, info.BootloaderDisk
 	d.Update, d.AvailableVersion = bs.Update, bs.Available
 	sum := Summarize(info)
 	d.Summary = &SummaryJSON{Title: sum.Title, Subtitle: sum.Subtitle, Status: sum.Status,
@@ -301,6 +307,7 @@ func DeviceFromJSON(d DeviceJSON) device.DeviceInfo {
 		// The custom firmware the iPod says it runs: its own word on
 		// its bootloader patch (KnownBootloader), and the update status.
 		BluewheelProfile: d.RunningProfile, BluewheelVersion: d.RunningVersion, BluewheelCommit: d.RunningCommit,
+		BluewheelFailed: d.RunningFailed, BootloaderDisk: d.BootloaderDisk,
 	}
 }
 

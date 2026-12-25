@@ -118,7 +118,7 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 		{"v0.1.2+4414+dev-1b4e264-dirty", "albumyear+ble+clicker+clock24+formats+sysinfo+demo",
 			"v0.1.2+dev-1b4e264-dirty", "1b4e264-dirty"},
 		{"v0.2.0+536871184", "clicker+sysinfo+bit29", "v0.2.0", ""}, // 0x110 | 1<<29
-		{"v0.2.0", "unknown", "v0.2.0", ""},                       // no mask
+		{"v0.2.0", "unknown", "v0.2.0", ""},                         // no mask
 		{"v0.2.0+-1", "unknown", "", ""},
 		{"v0.2.0+272+rc1", "unknown", "", ""},
 		{"clicker+sysinfo", "unknown", "", ""}, // not version+mask
@@ -151,6 +151,10 @@ func TestParseSysInfoBluewheel(t *testing.T) {
 		strconv.Itoa(1<<18|1<<8|1<<0) + "</string>"))
 	if demo.BluewheelProfile != "base+demo+bt+plugins" {
 		t.Errorf("base+demo: %q", demo.BluewheelProfile)
+	}
+	if failed := ParseSysInfo(sysInfo("<key>Bluewheel</key>\n<string>v1.2.3+262528</string>\n" +
+		"<key>BluewheelFailed</key>\n<string>4:init</string>")); failed.BluewheelFailed != "4:init" {
+		t.Errorf("BluewheelFailed: %q", failed.BluewheelFailed)
 	}
 	if info := ParseSysInfo(key("v0.2.0+272")); info.BluewheelPlugins || info.BluewheelIdle != "" {
 		t.Errorf("a feature set reads as a base: %+v", info)
@@ -246,5 +250,24 @@ func TestUnsupportedClassics(t *testing.T) {
 	// The 2.0.4 models still resolve to 2.0.4.
 	if fw, err := ResolveDetected("", ParseSysInfo(plist("35", "2.0.4"))); err != nil || fw != "2.0.4" {
 		t.Fatalf("family 35 running 2.0.4: %q, %v", fw, err)
+	}
+}
+
+// TestBootloaderDisk: the bootloader's own disk mode is told from the
+// running firmware's by three keys it lacks, all of them, on a Classic.
+func TestBootloaderDisk(t *testing.T) {
+	const family = "<key>UpdaterFamilyID</key>\n<integer>24</integer>\n"
+	for plist, want := range map[string]bool{
+		family: true,
+		family + "<key>Language</key>\n<string>en-US</string>":          false,
+		family + "<key>BuiltInGames</key>\n<array></array>":             false,
+		family + "<key>rbsync</key>\n<data></data>":                     false,
+		family + "<key>Bluewheel</key>\n<string>v1.2.3+262528</string>": false,
+		"<key>UpdaterFamilyID</key>\n<integer>25</integer>\n":           false, // the iPod with video
+		"<key>UpdaterFamilyID</key>\n<integer>99</integer>\n":           false,
+	} {
+		if got := ParseSysInfo([]byte(plist)).BootloaderDisk; got != want {
+			t.Errorf("%q: %v, want %v", plist, got, want)
+		}
 	}
 }

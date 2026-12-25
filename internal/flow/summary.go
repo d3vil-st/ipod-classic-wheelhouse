@@ -44,6 +44,8 @@ func Summarize(info device.DeviceInfo) Summary {
 	switch fw := orFirmware(info); {
 	case info.BluewheelProfile != "":
 		s.Subtitle = "Custom firmware, " + BluewheelName(info.BluewheelVersion)
+	case info.BootloaderDisk && fw != "": // whose it is, Apple's or custom, can't be told there
+		s.Subtitle = "Firmware " + fw
 	case fw != "":
 		s.Subtitle = "Apple's firmware " + fw
 	default:
@@ -98,6 +100,13 @@ func status(info device.DeviceInfo) (title, note string, warning bool) {
 	if info.CorruptData {
 		return "This iPod reports errors in its storage", "Restore it before installing anything", true
 	}
+	if info.BootloaderDisk {
+		return "In the bootloader's disk mode", "If it stopped while starting, hold Menu + Select for 8 seconds " +
+			"and connect it again: WheelHouse may then say why", false
+	}
+	if title, note := failed(info, fw); title != "" {
+		return title, note, true
+	}
 	if info.BluewheelProfile == "" {
 		return "Ready for custom firmware", "Add " + someFeatures(fw), false
 	}
@@ -116,6 +125,40 @@ func status(info device.DeviceInfo) (title, note string, warning bool) {
 		return "A different build", features, false
 	}
 	return "Features", features, false
+}
+
+// failed is Summary's row 2 for an iPod that reports a plugin that failed
+// (bundle.ParseFailures), "" when it reports none. The one that stopped the
+// last start comes first: its start left every feature out.
+func failed(info device.DeviceInfo, fw string) (title, note string) {
+	failures := bundle.ParseFailures(info.BluewheelFailed)
+	if len(failures) == 0 {
+		return "", ""
+	}
+	names, _ := bundle.Features().Split(info.BluewheelProfile)
+	switchOff := "Install without it" // Settings › Plugins is there only when it was chosen
+	if slices.Contains(names, "plugins") {
+		switchOff = "Switch it off in Settings › Plugins, or install without it"
+	}
+	if first := failures[0]; !first.Refused {
+		if first.Plugin == "" {
+			return "The iPod's last start failed", "Its features are off for now. Restart it to try them again; " +
+				"if that fails too, update the firmware with fewer of them"
+		}
+		title = bundle.PluginTitle(fw, first.Plugin) + " stopped the iPod's last start"
+		if first.Debug {
+			title = bundle.PluginTitle(fw, first.Plugin) + " (its debug part) stopped the iPod's last start"
+		}
+		return title, "All features are off for now. " + switchOff
+	}
+	var titles []string
+	for _, f := range failures {
+		if t := bundle.PluginTitle(fw, f.Plugin); f.Refused && !slices.Contains(titles, t) {
+			titles = append(titles, t)
+		}
+	}
+	return "Not started: " + strings.Join(titles, ", "),
+		"The iPod's other features work. Try updating the firmware"
 }
 
 // someFeatures names the first three of fw's features people choose from,

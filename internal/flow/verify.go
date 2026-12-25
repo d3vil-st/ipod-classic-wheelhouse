@@ -85,6 +85,10 @@ const (
 // from another commit's. restore says how to put Apple's firmware back.
 func checkStarted(info device.DeviceInfo, lr *bundle.LoadedRecipe, restore string) error {
 	switch {
+	case info.BootloaderDisk:
+		return errors.New("the iPod stopped while it started the custom firmware, and is in its bootloader's " +
+			"disk mode. Hold Menu + Select for 8 seconds and connect it again: WheelHouse may then say " +
+			"what stopped it. " + restore)
 	case info.BluewheelProfile == "":
 		return errors.New("the iPod came back on Apple's firmware: the custom firmware didn't " +
 			"start. " + restore)

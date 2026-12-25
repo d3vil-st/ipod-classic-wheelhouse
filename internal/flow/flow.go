@@ -1271,6 +1271,12 @@ func printClassic(out io.Writer, info device.DeviceInfo) {
 	} else if b, ok := KnownBootloader(info); ok {
 		fmt.Fprintf(out, "    bootloader: patch %s\n", recordSays(b))
 	}
+	if title, note := failed(info, info.Firmware); title != "" {
+		fmt.Fprintf(out, "    FAILED:     %s. %s\n", title, note)
+	}
+	if info.BootloaderDisk {
+		fmt.Fprintln(out, "    disk mode:  the bootloader's own: if the iPod stopped while starting, hold Menu+Select")
+	}
 	if info.CorruptData {
 		fmt.Fprintln(out, "    WARNING:    the iPod reports its data partition as corrupt; restore it first")
 	}

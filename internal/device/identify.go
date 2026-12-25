@@ -49,6 +49,14 @@ type DeviceInfo struct {
 	// ("" for none).
 	BluewheelPlugins bool
 	BluewheelIdle    string
+	// BluewheelFailed is sysinfo's key of that name as the iPod sends it
+	// (bundle.ParseFailures): the plugin that stopped its last start, or
+	// that this one left out. "" when all is well.
+	BluewheelFailed string
+	// BootloaderDisk: the iPod is in its bootloader's own disk mode (the
+	// buttons', or where a firmware that crashes as it starts leaves it),
+	// where nothing of the firmware runs, custom or Apple's.
+	BootloaderDisk bool
 }
 
 // BluewheelDevelopment reports whether the iPod runs a bluewheel
@@ -232,6 +240,9 @@ func readSysInfo(inquiry func(page uint8) ([]byte, error)) ([]byte, error) {
 var (
 	bluewheelKey = regexp.MustCompile(`<key>Bluewheel</key>`)
 	installedKey = regexp.MustCompile(`^\d{1,10}$`)
+	// What the running firmware's plist has and the bootloader's lacks (a
+	// 1.1.2 iPod in each).
+	runningKeys = regexp.MustCompile(`<key>(Language|BuiltInGames|rbsync)</key>`)
 )
 
 // ParseSysInfo pulls the fields wheelhouse needs out of a SysInfoExtended
@@ -273,6 +284,7 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 		info.BluewheelProfile = "unknown"
 		if version, mask, hasMask, ok := bundle.ParseSysInfoKey(field("Bluewheel")); ok {
 			info.BluewheelVersion = version
+			info.BluewheelFailed = field("BluewheelFailed")
 			info.BluewheelCommit, _ = bundle.DevCommit(version)
 			if hasMask {
 				info.BluewheelProfile = bundle.Features().DecodeProfile(mask)
@@ -289,6 +301,8 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 	}
 	if fam, ok := FamilyFirmware[info.UpdaterFamilyID]; ok {
 		info.Model, info.Firmware = fam.Model, fam.Firmware
+		info.BootloaderDisk = info.Platform() == PlatformClassic && info.BluewheelProfile == "" &&
+			!runningKeys.Match(plist)
 		// The later late-2009 hardware that ships with 2.0.5 (bluewheel's
 		// ClassicC; its recovery mode is 05ac:1250) can report family 35
 		// too, which 2.0.4 doesn't boot on: then only the firmware it
