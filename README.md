@@ -37,7 +37,7 @@ Choose any combination in the app:
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
   (Linux: in the app's menu; macOS: **Window › iPod Screen**; Windows: on the
   start page), drawn as an iPod you work with the mouse, the keyboard or a
-  touchpad
+  touchpad. So far the window has been used with an iPod on Linux only
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
@@ -125,6 +125,17 @@ page:
 - **macOS (Apple Silicon):** a `.dmg`
 
 Each download is a single program; nothing else needs to be installed.
+
+The apps aren't signed with a paid developer certificate, so the first start
+needs a confirmation:
+
+- **macOS** says it can't check the app: open **System Settings › Privacy &
+  Security** and choose **Open Anyway** (before macOS 15, right-click the app
+  and choose **Open**).
+- **Windows** may show SmartScreen's "Windows protected your PC": choose
+  **More info › Run anyway**.
+
+`SHA256SUMS` on the release page has every file's checksum.
 
 ## Installing custom firmware
 
