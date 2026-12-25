@@ -132,7 +132,7 @@ func TestTableWrittenLast(t *testing.T) {
 	}
 }
 
-// The plan for the iPod on bee-q (2026-11-11): 62,450,625 blocks of 4 KiB,
+// The plan for a working iPod's disk (2026-11-11): 62,450,625 blocks of 4 KiB,
 // no disk written. The bytes are checked on a 4 GiB disk: an image of the
 // iPod's size takes minutes (and real space where files aren't sparse).
 func TestFAT32Layout(t *testing.T) {
@@ -206,7 +206,7 @@ func TestFAT32Fsck(t *testing.T) {
 	}
 }
 
-// The plan for the iPod on this PC (2026-11-11): 125,124,545 blocks of
+// The plan for another iPod's disk (2026-11-11): 125,124,545 blocks of
 // 4 KiB, what mkfs.hfsplus -b 16384 gives a volume of that size; no disk
 // written. The map and the volume headers are checked on a 4 GiB disk
 // (TestHFSPlusAgainstMkfs compares whole volumes with mkfs.hfsplus).

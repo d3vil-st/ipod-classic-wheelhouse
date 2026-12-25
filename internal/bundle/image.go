@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Go port of bluewheel/toolkit/image.go (GPL-3.0-or-later).
+// Go port of bluewheel/toolkit/image.py (GPL-3.0-or-later).
 // Original authors: see bluewheel COPYING and git history.
 
 package bundle
