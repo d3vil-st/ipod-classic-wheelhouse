@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
+      actions: write # its builds' artifacts, and starting pages.yml
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
@@ -184,3 +184,8 @@ jobs:
           body_path: notes.md
           generate_release_notes: true
           files: out/*
+
+      # A release made with the run's own token starts no workflow by itself.
+      - name: Update the homepage's download links
+        if: steps.check.outputs.skip != 'true'
+        run: gh workflow run pages.yml --repo "$REPO"

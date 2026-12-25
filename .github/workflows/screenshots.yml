@@ -1,33 +1,32 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# TEMPORARY: the homepage's Windows and macOS screenshots, by hand only
-# (Actions minutes are scarce: run it once the pages are right locally):
-# push a tag shots-<n> (both), shots-windows-<n> or shots-macos-<n> on the
-# commit to take them from (a workflow that is only on this branch can't be
-# started by workflow_dispatch). Delete the tag afterwards.
-# Each app runs its screenshot demo (WHEELHOUSE_GUI_DEMO=shots: a
-# simulated iPod, clicked through the install) and saves its window at
-# each page as <platform>/<page>-<light|dark>.png:
+# The homepage's Windows and macOS screenshots (site/img), by hand:
+# Actions > screenshots > Run workflow. Each app runs its screenshot demo
+# (WHEELHOUSE_GUI_DEMO=shots: a simulated iPod, clicked through the install)
+# and saves its window at each page as <platform>/<page>-<light|dark>.png:
 #
 #   Windows: the Win32 app (internal/gui/win32/shots.go); light only
-#            (Win32's controls have no dark style). GitHub's runner.
+#            (Win32's controls have no dark style).
 #   macOS:   the SwiftUI app (Demo.swift), light and dark, as the window
-#            server composes it, at the screen's scale. The self-hosted Mac.
+#            server composes it, at the screen's scale.
 #
 # The demos show what the embedded recipes hold: the latest successful
-# packages run's, not built again (Actions keeps them a day: after that,
-# run packages first). The Linux screenshots and the homepage are made
-# locally, with the recipes a local build has:
+# packages run's, not built again. Then, to put them in the homepage:
 #
-#   scripts/gtk-build.sh -o dist/wheelhouse-gtk ./cmd/wheelhouse
-#   scripts/screenshots-linux.py --out shots/linux --scheme light -- dist/wheelhouse-gtk  (and dark)
 #   gh run download <this run's id> -D shots   (shots/windows, shots/macos)
-#   scripts/site-build.sh --shots shots --serve
+#   cp shots/windows/* site/img/windows/; cp shots/macos/* site/img/macos/
+#
+# The Linux ones are made locally:
+#
+#   scripts/flatpak-build.sh
+#   scripts/screenshots-linux.py --out site/img/linux --scheme light --flatpak build-flatpak/build  (and dark)
+#
+# but for site/img/linux/screen-*.png: the iPod Screen window with a real
+# iPod in Screen Sharing.
 name: screenshots
 
 on:
-  push:
-    tags: ["shots-*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,7 +35,6 @@ permissions:
 jobs:
   windows:
     name: Windows (Win32)
-    if: ${{ !contains(github.ref_name, 'macos') }}
     runs-on: windows-latest
     defaults:
       run:
@@ -45,8 +43,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # The version: the newest release's, which the homepage offers (the
-      # Windows start page shows it; scripts/version.sh would take the
-      # shots-* tag).
+      # Windows start page shows it).
       - name: The version
         shell: bash
         run: |
@@ -57,11 +54,7 @@ jobs:
 
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
-        run: |
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel third_party/freeboot
+        run: git submodule update --init third_party/bluewheel third_party/freeboot
 
       - name: Find the latest recipes
         id: recipes
@@ -117,14 +110,12 @@ jobs:
 
   macos:
     name: macOS (SwiftUI)
-    if: ${{ !contains(github.ref_name, 'windows') }}
-    runs-on: getmac
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
       # The version: the newest release's, which the homepage offers (the
-      # Windows start page shows it; scripts/version.sh would take the
-      # shots-* tag).
+      # Windows start page shows it).
       - name: The version
         shell: bash
         run: |
@@ -135,11 +126,7 @@ jobs:
 
       - name: Fetch the bluewheel and freeboot submodules
         shell: bash
-        env:
-          TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
-        run: |
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/" \
-            submodule update --init third_party/bluewheel third_party/freeboot
+        run: git submodule update --init third_party/bluewheel third_party/freeboot
 
       - name: Find the latest recipes
         id: recipes

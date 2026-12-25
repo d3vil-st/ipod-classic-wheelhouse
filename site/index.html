@@ -11,7 +11,12 @@
   <meta name="color-scheme" content="light dark">
   <meta property="og:title" content="WheelHouse">
   <meta property="og:description" content="Custom firmware for the iPod classic, in one guided app.">
-  <meta property="og:image" content="img/linux/welcome-light.png">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://@PAGES@/">
+  <meta property="og:image" content="https://@PAGES@/img/ipod/format-badge.png">
+  <meta property="og:image:alt" content="Six Now Playing screens of an iPod classic with WheelHouse's firmware">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://@PAGES@/">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -121,12 +126,13 @@
           </ol>
           <p class="note">Drag round the wheel or scroll to move through a list; click the wheel's buttons or the
             centre. The arrows are the wheel's four buttons, <kbd>Enter</kbd> the centre. While it shares its screen
-            the iPod is no disk: set <em>USB Mode</em> back to <em>Disk</em> to sync or install.</p>
+            the iPod is no disk: set <em>USB Mode</em> back to <em>Disk</em> to sync or install. So far the window
+            has been used with an iPod on Linux only.</p>
         </div>
         <figure class="shot screen-shot" data-page="screen">
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="img/linux/screen-dark.png">
-            <img src="img/linux/screen-light.png" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB" loading="lazy" width="440" height="768">
+            <img src="img/linux/screen-light.png" alt="WheelHouse's iPod Screen window: the iPod drawn around its screen, shared over USB" loading="lazy" width="439" height="878">
           </picture>
         </figure>
       </div>
@@ -206,7 +212,8 @@
         <article data-os="windows">
           <h3>Windows</h3>
           <a class="button primary" href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-windows-x64.exe">Download for Windows</a>
-          <p class="small">64-bit. It asks for administrator rights to reach the iPod.</p>
+          <p class="small">64-bit. It asks for administrator rights to reach the iPod. If SmartScreen says
+            "Windows protected your PC", choose <em>More info › Run anyway</em>: the app isn't signed.</p>
           <ul class="other">
             <li><a href="@REPO@/releases/download/@VERSION@/wheelhouse-cli-@VERSION@-windows-x64.exe">Command line</a></li>
           </ul>
@@ -214,7 +221,9 @@
         <article data-os="macos">
           <h3>macOS</h3>
           <a class="button primary" href="@REPO@/releases/download/@VERSION@/wheelhouse-@VERSION@-macos-arm64.dmg">Download for Mac</a>
-          <p class="small">Apple Silicon. It asks for your administrator password to reach the iPod.</p>
+          <p class="small">Apple Silicon. It asks for your administrator password to reach the iPod. The app isn't
+            notarized: the first time, allow it in <em>System Settings › Privacy &amp; Security › Open Anyway</em>
+            (before macOS 15, right-click it and choose <em>Open</em>).</p>
         </article>
       </div>
       <p class="small center"><a href="@REPO@/releases">All releases</a> · <a href="@REPO@/releases/download/@VERSION@/SHA256SUMS">SHA256SUMS</a></p>

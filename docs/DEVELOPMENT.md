@@ -79,5 +79,10 @@ publishes one GitHub release with every platform's files and `SHA256SUMS`.
 The release notes are the tag's message (`git tag -a`): first line the
 title, the rest the text.
 
+The [homepage](https://d3vil-st.github.io/ipod-classic-wheelhouse/) is `site/`,
+published by `pages.yml` when it changes and after each release. Preview it with
+`scripts/site-build.sh --serve`; its screenshots of the apps are in `site/img`
+(`screenshots.yml` says how to take them again).
+
 Every download carries `LICENSE` and `licenses/`. A new dependency, or one that
 changes its license, needs its text and a row in `licenses/README.md`.

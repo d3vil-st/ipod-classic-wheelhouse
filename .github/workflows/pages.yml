@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The homepage, https://d3vil-st.github.io/ipod-classic-wheelhouse/: site/
+# and docs/screenshots, put together by scripts/site-build.sh with the
+# download links of the newest release. Published when they change, and by
+# release.yml after each release; by hand: Actions > pages > Run workflow.
+name: pages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "site/**"
+      - "docs/screenshots/**"
+      - "scripts/site-build.sh"
+      - "packaging/linux/io.github.d3vil_st.wheelhouse.svg"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the page for the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          scripts/site-build.sh --version "$tag"
+          # Every file it offers is in that release.
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].browser_download_url' | sort > /tmp/have
+          grep -o 'href="[^"]*/releases/download/[^"]*"' dist/site/index.html | cut -d'"' -f2 | sort -u > /tmp/want
+          missing=$(comm -13 /tmp/have /tmp/want)
+          [ -z "$missing" ] || { echo "::error::not in the release: $missing"; exit 1; }
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/site
+
+      - uses: actions/deploy-pages@v4
+        id: deploy
