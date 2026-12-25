@@ -13,6 +13,12 @@ and gains new features.
 
 ## Features
 
+- **Native Bluetooth:** a module inside the iPod takes the digital sound from
+  its I2S line, and *Settings › Bluetooth* on the iPod does the rest.
+- **FLAC, Opus and Vorbis on the audio DSP**, where the iPod decodes its own
+  formats, with a badge that says what is playing.
+- **Your firmware version stays:** 1.1.2, 2.0.4 or 2.0.5, each patched as it is.
+
 Choose any combination in the app:
 
 - **Bluetooth audio** to headphones and speakers (needs the Bluetooth

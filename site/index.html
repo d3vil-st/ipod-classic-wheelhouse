@@ -54,14 +54,47 @@
       </figure>
     </section>
 
+    <section id="highlights">
+      <h2>Part of the iPod, not on top of it</h2>
+      <p class="section-lede">The new features live in Apple's own firmware: its menus, its player, its Now Playing.</p>
+      <div class="highlights">
+        <article>
+          <img src="img/ipod/bluetooth.png" alt="Settings › Bluetooth, with the connected headphones in the panel" width="640" height="480" loading="lazy">
+          <h3>Native Bluetooth</h3>
+          <p>A Bluetooth module inside the iPod takes the digital sound on its way to the headphone chip (I²S), before it
+            is ever analog. The rest is the iPod's own: search, connect and forget devices in <em>Settings › Bluetooth</em>,
+            in all 20 of its languages, a status-bar icon, the iPod's volume for the headphones, and their buttons for
+            playback.</p>
+          <p class="small">Needs soldering: the boards and the steps are in bluewheel's
+            <a href="https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md">wiring guide</a>.</p>
+        </article>
+        <article>
+          <img src="img/ipod/opus.png" alt="Now Playing an Opus track, with its format badge" width="640" height="480" loading="lazy">
+          <h3>FLAC, Opus and Vorbis on the audio processor</h3>
+          <p>All three are decoded where the iPod decodes its own formats: on its audio DSP, by programs written for it.
+            They play as any other track does, with seeking and gapless albums, and a badge in Now Playing says what
+            is playing.</p>
+          <p class="small">FLAC up to 24-bit and 48 kHz (16 bits come out, all the iPod plays), Ogg Opus as encoders make
+            it for music, Ogg Vorbis up to 48 kHz.</p>
+        </article>
+        <article>
+          <div class="versions" role="img" aria-label="Firmware 1.1.2, 2.0.4 and 2.0.5 each stay at their version">
+            <span><b>1.1.2</b> stays 1.1.2</span><span><b>2.0.4</b> stays 2.0.4</span><span><b>2.0.5</b> stays 2.0.5</span>
+          </div>
+          <h3>Your firmware version stays</h3>
+          <p>The features are made for each of Apple's versions, so the iPod keeps the one that belongs to it, with no
+            move to another model's firmware.</p>
+          <p class="small">WheelHouse reads the model and gets the matching firmware from Apple by itself.</p>
+        </article>
+      </div>
+    </section>
+
     <section id="features">
       <h2>What it adds</h2>
       <p class="section-lede">Choose any combination in the app. Apple's firmware stays underneath, and Restore puts it back at any time.</p>
       <ul class="features">
-        <li><h3>Bluetooth audio</h3><p>To headphones and speakers, with a status-bar icon. Needs the Bluetooth hardware mod in bluewheel's
-          <a href="https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md">wiring guide</a>.</p></li>
-        <li><h3>FLAC, Opus and Vorbis</h3><p>FLAC, Ogg Opus and Ogg Vorbis play next to your AAC and MP3s, seeking included,
-          decoded on the iPod's audio processor.</p></li>
+        <li><h3>Bluetooth audio</h3><p>To headphones and speakers, from the iPod's own Settings. Needs the hardware mod.</p></li>
+        <li><h3>FLAC, Opus and Vorbis</h3><p>Next to your AAC and MP3s, decoded on the iPod's audio processor.</p></li>
         <li><h3>Waveform seek bar</h3><p>Now Playing's position bar shows the track's waveform, played up to the playhead.
           A track without one learns it as it plays.</p></li>
         <li><h3>Album Year</h3><p>The release year next to each album in the album lists and in Now Playing.</p></li>
