@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # macOS build: the Go core and the SwiftUI app (scripts/macos-build.sh),
-# on Apple Silicon, on a getmac runner: GitHub's own have no free Mac for
-# hours at times. Manual (Actions > macos > Run workflow) and on release
+# on Apple Silicon, on a getmac runner: GitHub's own at times have no free
+# Mac for over an hour. Manual (Actions > macos > Run workflow) and on release
 # tags; never for pull requests.
 #
 # recipes.yml and installer.yml build the recipes and the bootloader
