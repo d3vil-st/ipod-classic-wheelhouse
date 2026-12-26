@@ -117,7 +117,7 @@ jobs:
           (Get-Item dist\windows\wheelhouse.exe).Length
           Get-ChildItem $out
           # The app's own log (internal/gui/win32/diag.go): the shots, or why not.
-          Get-Content "$env:LOCALAPPDATA\WheelHouse\wheelhouse.log" -Tail 40 -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\WheelHouse\wheelhouse.log" -ErrorAction SilentlyContinue | Select-String 'check:|shot |crash|panic|failed'
           if (-not (Test-Path "$out\done-light.png")) { exit 1 }
 
       - uses: actions/upload-artifact@v4

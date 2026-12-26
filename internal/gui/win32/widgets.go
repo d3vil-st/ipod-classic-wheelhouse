@@ -112,8 +112,14 @@ func (c *control) bg() uint32 {
 
 // dress gives the parts Windows draws the theme's colours.
 func (c *control) dress() {
-	if c.kind == kLog {
+	const setMargins, both = 0x00D3, 3 // EM_SETMARGINS, left and right
+	switch c.kind {
+	case kLog:
 		dressScroll(c.hwnd)
+		m := uintptr(app.s(12))
+		sendMessage(c.hwnd, setMargins, both, m|m<<16)
+	case kField:
+		sendMessage(c.hwnd, setMargins, both, 0) // in line with the labels
 	}
 }
 

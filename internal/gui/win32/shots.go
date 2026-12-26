@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/remote"
 )
 
 // The homepage's screenshots (WHEELHOUSE_GUI_DEMO=shots): the demo, clicked
@@ -73,10 +76,31 @@ func (w *window) autoplayShots() {
 	// Top left, so the whole window is on a small screen (a CI runner's).
 	call(procSetWindowPos, w.hwnd, 0, 0, 0, 0, 0, swpNoSize|swpNoZOrder)
 	plan := map[int]func(){
-		2:  func() { shot("welcome") },
-		3:  func() { w.push(w.detectPage()) },
-		9:  func() { shot("choose") },
-		10: func() { w.press("Advanced"); w.post(func() { w.post(func() { w.top().scrollTo(1 << 20) }) }) },
+		2: func() { shot("welcome") },
+		3: func() { w.push(w.detectPage()) },
+		9: func() { shot("choose") },
+		// With the keyboard, as a user would: Tab to a switch, Space turns it.
+		8: func() {
+			call(procSetForegroundWindow, w.hwnd)
+			call(procSetFocusTo, w.top().ctls[3].hwnd)
+			go keys(vkTab)
+		},
+		10: func() {
+			shot("x-focus")
+			c := byHwnd[call(procGetFocus)]
+			if c == nil || c.kind != kSwitch {
+				diag("check: FAILED: Tab reached no switch (%+v)", c)
+			} else {
+				was := c.checked()
+				go func() {
+					keys(vkSpace)
+					w.post(func() { diag("check: Space on %q: %v -> %v", c.text, was, c.checked()) })
+					keys(vkSpace)
+				}()
+			}
+			w.press("Advanced")
+			w.post(func() { w.post(func() { w.top().scrollTo(1 << 20) }) })
+		},
 		11: func() { shot("x-advanced") },
 		12: func() { w.confirmInstall("2.0.4", "full", "everything", demoInfo().FireWireGUID) },
 		14: func() { shot("confirm") },
@@ -100,17 +124,34 @@ func (w *window) autoplayShots() {
 			}
 		},
 		45: func() { shotOf(screenWin, "screen-help") },
-		46: func() {
-			if screenWin != nil {
-				call(procPostMessageW, screenWin.hwnd, wmClose, 0, 0)
+		46: func() { // the ring dragged with the real mouse, a quarter turn: 24 steps
+			if s := screenWin; s != nil {
+				s.help = false
+				s.sent = 0
+				s.invalidate()
+				go s.dragRing(-90, 0, func() { shotOf(s, "x-drag") })
 			}
 		},
-		47: func() { w.popToRoot() },
-		49: func() { w.press("About this iPod") },
-		50: func() { shot("x-about") },
-		51: func() { w.about() },
-		52: func() { shot("x-version") },
-		53: func() {
+		48: func() {
+			if s := screenWin; s != nil {
+				diag("check: a quarter turn of the ring sent %d steps (24 are right)", s.sent)
+				s.sent = 0
+				go keys(vkDown, vkDown)
+			}
+		},
+		49: func() {
+			if s := screenWin; s != nil {
+				diag("check: Down twice sent %d steps (8 are right)", s.sent)
+				call(procPostMessageW, s.hwnd, wmClose, 0, 0)
+			}
+		},
+		50: func() { w.popToRoot() },
+		51: func() { w.press("About this iPod") },
+		52: func() { shot("x-about") },
+		53: func() { w.about() },
+		54: func() { shot("x-version"); call(procSetForegroundWindow, w.hwnd); go keys(vkEscape) },
+		55: func() {
+			diag("check: Escape closed the dialog: %v", w.dialog == nil)
 			w.closeDialog()
 			w.runFlow("Installing", flow.Stages["install"], func(ui flow.UI) error {
 				ui.Step(1, 8, "Read the iPod")
@@ -118,9 +159,9 @@ func (w *window) autoplayShots() {
 				return flow.WithOutcome(errors.New("the iPod stopped answering (demo)"), true, "")
 			})
 		},
-		54: func() { w.press("Details") },
-		55: func() { shot("x-failed") },
-		56: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
+		56: func() { w.press("Details") },
+		57: func() { shot("x-failed") },
+		58: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
 	}
 	t := 0
 	w.every(shotsTimer, 1000, func() {
@@ -129,6 +170,54 @@ func (w *window) autoplayShots() {
 			f()
 		}
 	})
+}
+
+const (
+	vkTab    = 0x09
+	vkEscape = 0x1B
+	vkSpace  = 0x20
+	vkDown   = 0x28
+)
+
+var (
+	procKeybdEvent     = user32.NewProc("keybd_event")
+	procMouseEvent     = user32.NewProc("mouse_event")
+	procSetCursorPos   = user32.NewProc("SetCursorPos")
+	procClientToScreen = user32.NewProc("ClientToScreen")
+)
+
+// keys types keys, as a keyboard does.
+func keys(codes ...uintptr) {
+	for _, k := range codes {
+		call(procKeybdEvent, k, 0, 0, 0)
+		time.Sleep(30 * time.Millisecond)
+		call(procKeybdEvent, k, 0, 2, 0)
+		time.Sleep(60 * time.Millisecond)
+	}
+}
+
+// dragRing drags the drawn ring between two angles (degrees, clockwise from
+// the right) as a mouse does; halfway is called on the way.
+func (s *screenWindow) dragRing(from, to float64, halfway func()) {
+	const down, up, n = 0x2, 0x4, 40
+	call(procSetForegroundWindow, s.hwnd)
+	l := s.layout
+	for i := range n + 1 {
+		sin, cos := math.Sincos((from + (to-from)*float64(i)/n) * math.Pi / 180)
+		r := (remote.WheelRadius + remote.CenterRadius) / 2 * l.Scale
+		pt := point{int32(l.X + remote.WheelX*l.Scale + r*cos), int32(l.Y + remote.WheelY*l.Scale + r*sin)}
+		call(procClientToScreen, s.hwnd, ptr(&pt))
+		call(procSetCursorPos, uintptr(pt.X), uintptr(pt.Y))
+		time.Sleep(15 * time.Millisecond)
+		switch i {
+		case 0:
+			call(procMouseEvent, down, 0, 0, 0, 0)
+		case n / 2:
+			app.post(halfway)
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	call(procMouseEvent, up, 0, 0, 0, 0)
 }
 
 // press clicks the top page's control labelled text.

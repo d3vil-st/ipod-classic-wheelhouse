@@ -1152,7 +1152,7 @@ func (pr *progress) finish(err error) {
 	case err != nil:
 		pr.appendLog("error: " + err.Error())
 		title, state = "Failed", "failed"
-		pr.outcome.setBanner("Something went wrong", err.Error()+"\n\n"+flow.OutcomeNote(err), cError)
+		pr.outcome.setBanner("Something went wrong", strings.TrimSpace(upperFirst(err.Error())+"\n\n"+flow.OutcomeNote(err)), cError)
 		next = again()
 		if written {
 			next = &action{"Restore Apple's firmware…", w.confirmRestore}

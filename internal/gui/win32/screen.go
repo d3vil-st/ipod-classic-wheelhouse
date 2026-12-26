@@ -87,6 +87,7 @@ type screenWindow struct {
 	coach   bool               // the bubble that points at the ring: the first time only
 	help    bool               // the "?" is open
 	onHelp  bool               // the pointer is over the "?"
+	sent    int                // the wheel's steps so far (for the demo's checks)
 
 	frame            *image.RGBA // the iPod's last picture
 	message, caption string      // with no picture, what its screen says; the details under it
@@ -224,6 +225,7 @@ func (s *screenWindow) invalidate() { call(procInvalidateRect, s.hwnd, 0, 0) }
 
 // send hands an event to the session (dropped if the iPod is behind).
 func (s *screenWindow) send(e remote.Event) {
+	s.sent += e.Steps
 	select {
 	case s.events <- e:
 	default:

@@ -250,6 +250,7 @@ func (w *window) firstFace(faces ...string) string {
 func (w *window) setFonts() {
 	for _, c := range byHwnd {
 		sendMessage(c.hwnd, wmSetFont, w.fonts[c.font], 1)
+		c.dress() // the margins go with the font
 	}
 }
 
