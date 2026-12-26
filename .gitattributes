@@ -1,4 +1,4 @@
-# The web app's files are embedded and compared as they are: the same bytes
-# from a checkout on Windows.
+# Files that are embedded and compared as they are: the same bytes from a
+# checkout on Windows.
 internal/web/assets/* text eol=lf
-packaging/linux/*.svg text eol=lf
+*.svg text eol=lf
