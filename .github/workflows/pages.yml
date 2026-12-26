@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The homepage, https://d3vil-st.github.io/ipod-classic-wheelhouse/: site/
-# and docs/screenshots, put together by scripts/site-build.sh with the
+# The homepage, https://d3vil-st.github.io/ipod-classic-wheelhouse/: site/,
+# docs/screenshots and the web app with its pretend iPod (try/), put together by scripts/site-build.sh with the
 # download links of the newest release. Published when they change, and by
 # release.yml after each release; by hand: Actions > pages > Run workflow.
 name: pages
@@ -12,6 +12,7 @@ on:
     paths:
       - "site/**"
       - "docs/screenshots/**"
+      - "internal/web/assets/**"
       - "scripts/site-build.sh"
       - "packaging/linux/io.github.d3vil_st.wheelhouse.svg"
       - ".github/workflows/pages.yml"

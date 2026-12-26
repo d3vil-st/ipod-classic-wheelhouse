@@ -43,9 +43,8 @@ Choose any combination in the app:
   percentage, with a bolt on external power
 - **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
-  (Linux: in the app's menu; macOS: **Window › iPod Screen**; Windows: on the
-  start page), drawn as an iPod you work with the mouse, the keyboard or a
-  touchpad
+  (on the app's start page), drawn as an iPod you work with the mouse, the
+  keyboard or a touchpad
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
@@ -111,6 +110,24 @@ menu** too (it is in **full**, as Battery percent is) to switch them on and off 
 </table>
 
 </details>
+
+## In a browser
+
+`wheelhouse web` (or `wheelhouse --serve`) is WheelHouse as a web page: the
+iPod is connected to the computer it runs on, a home server say, and you
+install, restore and use the iPod Screen from a browser.
+[Try it with a pretend iPod.](https://d3vil-st.github.io/ipod-classic-wheelhouse/try/)
+
+```sh
+wheelhouse web                          # this computer only
+wheelhouse web --listen 0.0.0.0:8470    # your network, too
+```
+
+It prints the address to open. The address has a key in it, new at every
+start, and without it the page answers nobody. The connection isn't
+encrypted: use it on a network you trust, not on the internet. On Linux the
+computer needs access to the iPod: `wheelhouse setup-usb` once, or run it with
+`sudo`. On Windows it is in the command-line download.
 
 ## Supported iPods
 

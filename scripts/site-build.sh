@@ -35,6 +35,9 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 cp site/index.html site/style.css site/site.js "$OUT/"
 cp packaging/linux/io.github.d3vil_st.wheelhouse.svg "$OUT/icon.svg"
+# Try it: the app's own page (wheelhouse web) with its pretend iPod.
+mkdir -p "$OUT/try"
+cp internal/web/assets/* "$OUT/try/"
 platforms=""
 if [ -n "$shots" ]; then
 	mkdir -p "$OUT/img"

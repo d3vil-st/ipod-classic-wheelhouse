@@ -350,11 +350,14 @@ $("menu").onclick = () => {
 function note(text) { $("note").hidden = !text; $("note").textContent = text ?? ""; }
 
 info = await api.info();
-if (!live) note("Demo with a pretend iPod: nothing is installed.");
-start();
+if (!live) {
+  note("Demo with a pretend iPod: nothing is installed.");
+  if (location.pathname.endsWith("/try/")) $("note").append(" ", el("a", { href: "../" }, "Homepage"));
+}
+if (location.hash === "#screen") screenPage(); else start();
 api.connect((e) => {
   switch (e.event) {
-    case "online": note(live ? "" : $("note").textContent); break;
+    case "online": note(""); break;
     case "offline": note("WheelHouse is not answering. Is it still running?"); break;
     case "state": status = e.status; ipod = e.ipod; if (route === "start") start(); break;
     default: flowEvent(e);
