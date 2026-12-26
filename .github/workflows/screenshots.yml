@@ -11,6 +11,9 @@
 #            server composes it, at the screen's scale. On a getmac runner,
 #            as macos.yml.
 #
+# The iPod Screen window shows docs/screenshots/album-year.png, taken from an
+# iPod: there is none on the runners.
+#
 # The demos show what the embedded recipes hold: the latest successful
 # packages run's, not built again. Then, to put them in the homepage:
 #
@@ -96,6 +99,7 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $env:WHEELHOUSE_GUI_DEMO = 'shots'
           $env:WHEELHOUSE_GUI_SHOTS = $out
+          $env:WHEELHOUSE_GUI_DEMO_SCREEN = "$PWD\docs\screenshots\album-year.png"
           $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
           Get-ChildItem $out
@@ -168,6 +172,7 @@ jobs:
           app=dist/macos/Wheelhouse.app/Contents/MacOS/Wheelhouse
           for scheme in light dark; do
             WHEELHOUSE_GUI_DEMO=shots WHEELHOUSE_GUI_SHOTS="$PWD/shots/macos" WHEELHOUSE_GUI_SCHEME=$scheme \
+              WHEELHOUSE_GUI_DEMO_SCREEN="$PWD/docs/screenshots/album-year.png" \
               "$app" & pid=$!
             # (no timeout(1) on macOS)
             ( sleep 90; kill "$pid" 2>/dev/null ) & guard=$!

@@ -3,6 +3,7 @@
 package remote
 
 import (
+	"bytes"
 	"errors"
 	"image"
 	"math"
@@ -157,5 +158,22 @@ func TestScroll(t *testing.T) {
 	}
 	if n := s.Add(-1, false); n != -WheelStep {
 		t.Fatalf("back a notch: %d", n)
+	}
+}
+
+// TestDemoScreen: a screen grab in place of the demo's list; anything else
+// leaves the list.
+func TestDemoScreen(t *testing.T) {
+	list := NewDemo().picture()
+	t.Setenv(DemoScreen, "../../docs/screenshots/album-year.png")
+	grab := NewDemo().picture()
+	if len(grab) != len(list) || bytes.Equal(grab, list) {
+		t.Errorf("the grab: %d bytes, the list %d, same %v", len(grab), len(list), bytes.Equal(grab, list))
+	}
+	for _, other := range []string{"../../docs/screenshots/format-badge.png", "nothing.png", "demo.go"} {
+		t.Setenv(DemoScreen, other)
+		if !bytes.Equal(NewDemo().picture(), list) {
+			t.Errorf("%s: not the list", other)
+		}
 	}
 }

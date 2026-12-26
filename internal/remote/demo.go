@@ -5,6 +5,9 @@ package remote
 import (
 	"encoding/binary"
 	"errors"
+	"image"
+	_ "image/png" // DemoScreen's
+	"os"
 	"sync"
 	"time"
 )
@@ -20,7 +23,14 @@ type Demo struct {
 	steps    int // the wheel's steps since the last row
 	selected map[int]bool
 	pending  [][]byte
+	screen   []byte // a picture in place of the list (DemoScreen)
 }
+
+// DemoScreen names the environment variable with a PNG for the demo to show
+// in place of its list: a screen grab of an iPod (320x240, or a multiple,
+// as in docs/screenshots), for the homepage's pictures of the apps, which
+// are taken where there is no iPod.
+const DemoScreen = "WHEELHOUSE_GUI_DEMO_SCREEN"
 
 // The demo's endpoints.
 const (
@@ -34,7 +44,38 @@ const (
 )
 
 // NewDemo is a Demo at the top of its list.
-func NewDemo() *Demo { return &Demo{state: 1, selected: map[int]bool{}} }
+func NewDemo() *Demo {
+	return &Demo{state: 1, selected: map[int]bool{}, screen: demoPicture(os.Getenv(DemoScreen))}
+}
+
+// demoPicture reads a PNG as the demo's layer; nil without one that fits.
+func demoPicture(path string) []byte {
+	if path == "" {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil
+	}
+	b := img.Bounds()
+	scale := b.Dx() / demoColumns
+	if scale == 0 || b.Dx() != demoColumns*scale || b.Dy() != demoRows*scale {
+		return nil
+	}
+	px := make([]byte, 0, demoColumns*demoRows*2)
+	for y := range demoRows {
+		for x := range demoColumns {
+			r, g, bl, _ := img.At(b.Min.X+x*scale, b.Min.Y+y*scale).RGBA() // 16 bits each
+			px = binary.LittleEndian.AppendUint16(px, uint16(r>>11<<11|g>>10<<5|bl>>11))
+		}
+	}
+	return px
+}
 
 func (d *Demo) move(rows int) {
 	d.row = max(0, min(demoListRows-1, d.row+rows))
@@ -43,6 +84,9 @@ func (d *Demo) move(rows int) {
 
 // picture draws the screen: a title bar, the rows, the highlighted one blue.
 func (d *Demo) picture() []byte {
+	if d.screen != nil {
+		return d.screen
+	}
 	px := make([]byte, demoColumns*demoRows*2)
 	rgb := func(r, g, b uint8) uint16 { return uint16(r>>3)<<11 | uint16(g>>2)<<5 | uint16(b>>3) }
 	put := func(x, y int, c uint16) { binary.LittleEndian.PutUint16(px[2*(y*demoColumns+x):], c) }
