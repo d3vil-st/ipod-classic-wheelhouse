@@ -251,8 +251,10 @@ struct Selection: Equatable {
     /// Whether this build has the demo variant for the firmware.
     var demoBuilt = true
 
+    /// Where a first install starts (bundle.Manifest.DefaultFor): the
+    /// default preset, or everything on a firmware without one.
     static func preset(_ m: Manifest, _ fw: String, alwaysOn: [String]) -> Selection {
-        Selection(chosen: Set(m.presets["full"]?[fw] ?? []), alwaysOn: alwaysOn)
+        Selection(chosen: Set(m.presets["default"]?[fw] ?? m.presets["full"]?[fw] ?? []), alwaysOn: alwaysOn)
     }
 
     /// What the iPod runs now, from the name it reports ("bt+formats+sysinfo+demo").

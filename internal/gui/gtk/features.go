@@ -74,7 +74,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo) ui.Widgetter
 		box.Append(group)
 	}
 
-	// Start from what the iPod runs (it names its build), else everything.
+	// Start from what the iPod runs (it names its build), else the default.
 	chosen := map[string]bool{}
 	demo := false
 	if info != nil && info.BluewheelProfile != "" {

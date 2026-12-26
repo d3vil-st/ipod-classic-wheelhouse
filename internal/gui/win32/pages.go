@@ -509,7 +509,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 		sw.onClick = func() { update = sw.checked() }
 	}
 
-	// Start from what the iPod runs (it names its build), else everything.
+	// Start from what the iPod runs (it names its build), else the default.
 	chosen := map[string]bool{}
 	demo := false
 	if info != nil && info.BluewheelProfile != "" {

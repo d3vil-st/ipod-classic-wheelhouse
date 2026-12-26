@@ -295,7 +295,7 @@ struct ChooseView: View {
         reset()
     }
 
-    /// Start from what the iPod runs (it names its build), else everything.
+    /// Start from what the iPod runs (it names its build), else the default.
     func reset() {
         guard let info = model.features, !firmware.isEmpty else { return }
         let always = info.alwaysOn ?? []
