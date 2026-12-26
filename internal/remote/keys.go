@@ -62,11 +62,11 @@ type Help struct {
 func Controls(ctrl, enter, touchpad string) []Help {
 	return []Help{
 		{"Mouse or " + touchpad, [][2]string{
-			{"Move through a list", "Scroll, or drag the ring or the screen"},
+			{"Move, or change the volume", "Scroll, or drag the ring or the screen"},
 			{"Press a button", "Click it"},
 		}},
 		{"Keyboard", [][2]string{
-			{"Move", "↑  ↓"},
+			{"Move, or change the volume", "↑  ↓"},
 			{"Open", "→  or  " + enter},
 			{"Back", "←  or  Esc"},
 			{"Play or pause", "Space"},

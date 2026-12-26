@@ -7,6 +7,8 @@ package gtk
 import (
 	"image"
 	"math"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -20,13 +22,22 @@ import (
 // wheel working with the mouse. Its own goroutine owns the USB interface
 // (remote.Session).
 
-// screenKeys are the keys for the iPod's buttons, as remote.py has them:
-// the arrows are the click wheel's four buttons as it lies.
-var screenKeys = map[uint]string{
-	ui.KeyUp: "menu", ui.KeyEscape: "menu", ui.KeyBackSpace: "menu",
-	ui.KeyDown: "play", ui.KeySpace: "play",
-	ui.KeyLeft: "previous", ui.KeyRight: "next",
-	ui.KeyReturn: "select", ui.KeyKPEnter: "select",
+// screenKeys are the keys the window takes (remote.KeyRows, KeyButton).
+var screenKeys = map[uint]remote.Key{
+	ui.KeyUp: remote.KeyUp, ui.KeyDown: remote.KeyDown, ui.KeyLeft: remote.KeyLeft, ui.KeyRight: remote.KeyRight,
+	ui.KeyReturn: remote.KeyEnter, ui.KeyKPEnter: remote.KeyEnter, ui.KeyEscape: remote.KeyEscape,
+	ui.KeyBackSpace: remote.KeyEscape, ui.KeySpace: remote.KeySpace,
+	ui.KeyPageUp: remote.KeyPageUp, ui.KeyPageDown: remote.KeyPageDown,
+}
+
+// ringSeen is a file that is there once the user has turned the drawn wheel:
+// the bubble that points at it is for the first time only.
+func ringSeen() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "wheelhouse", "ring-seen")
 }
 
 // ipodView is the drawn iPod: its picture, what is pressed, and where the
@@ -38,6 +49,10 @@ type ipodView struct {
 	blocks  int
 	layout  remote.Layout
 	pressed string // "select", a ring button, or "" (drawn pressed)
+	// What shows that the ring turns: the bubble (coach), arrows with the
+	// pointer over it (hover), a thumb while it is dragged, at an angle.
+	coach, hover, turning bool
+	angle                 float64
 	// message is said on the screen while there is no picture: why there is
 	// none ("No iPod connected", "No screen sharing", …).
 	message string
@@ -54,7 +69,7 @@ func (w *window) openScreen() {
 	// The iPod at its screen's own size (one window pixel for each of the
 	// screen's: sharp, two device pixels each on a display of scale 2), with
 	// the window's header, the demo's banner and the two captions below it.
-	extra := 200
+	extra := 100
 	if w.demo {
 		extra += 40
 	}
@@ -62,7 +77,12 @@ func (w *window) openScreen() {
 		int(math.Ceil((remote.BodyHeight+4)*320/remote.ScreenWidth))+extra)
 	w.screen = win
 
-	view := &ipodView{message: "Looking for the iPod…"}
+	view := &ipodView{message: "Looking for the iPod…", coach: !w.shots}
+	if seen := ringSeen(); seen != "" {
+		if _, err := os.Stat(seen); err == nil {
+			view.coach = false
+		}
+	}
 	view.area = ui.NewCanvas(view.draw)
 	view.area.SetHExpand(true)
 	view.area.SetVExpand(true)
@@ -71,10 +91,6 @@ func (w *window) openScreen() {
 	status.SetVisible(false)
 	status.SetHAlign(ui.AlignCenter)
 	status.SetXAlign(0.5)
-	hint := label("Click or drag the wheel, or the mouse wheel or touchpad · arrows and Enter: the buttons",
-		"dim-label", "caption")
-	hint.SetHAlign(ui.AlignCenter)
-	hint.SetXAlign(0.5)
 	access := button("USB access…", "pill")
 	access.SetVisible(false)
 	access.ConnectClicked(func() {
@@ -88,8 +104,7 @@ func (w *window) openScreen() {
 	box.Append(view.area)
 	box.Append(status)
 	box.Append(access)
-	box.Append(hint)
-	win.SetContent(w.chrome(box))
+	win.SetContent(w.chromeWith(box, controlsButton()))
 
 	events := make(chan remote.Event, 256)
 	stop := make(chan struct{})
@@ -110,21 +125,29 @@ func (w *window) openScreen() {
 	}
 
 	// The keyboard.
-	held := map[string]bool{}
-	win.OnKey(func(key uint, down bool) bool {
-		switch key {
-		case ui.KeyPageUp, ui.KeyPageDown:
+	held := map[uint]string{}
+	win.OnKey(func(key uint, down, ctrl bool) bool {
+		k, ok := screenKeys[key]
+		if !ok {
+			return false
+		}
+		if rows := remote.KeyRows(k); rows != 0 {
 			if down {
-				send(remote.Event{Steps: map[uint]int{ui.KeyPageUp: -1, ui.KeyPageDown: 1}[key] * remote.WheelStep})
+				send(remote.Event{Steps: rows * remote.WheelStep, Keys: true})
 			}
 			return true
 		}
-		button, ok := screenKeys[key]
-		if !ok || held[button] == down { // not ours, or the key's auto-repeat
-			return ok
+		if !down {
+			if button, ok := held[key]; ok {
+				delete(held, key)
+				press(button, false)
+			}
+			return true
 		}
-		held[button] = down
-		press(button, down)
+		if _, repeat := held[key]; !repeat {
+			held[key] = remote.KeyButton(k, ctrl)
+			press(held[key], true)
+		}
 		return true
 	})
 
@@ -138,19 +161,46 @@ func (w *window) openScreen() {
 		return true
 	})
 
-	// The mouse on the drawn iPod: the centre button; the ring, a click of
-	// the button under it or, dragged round, the wheel turned.
+	// The mouse on the drawn iPod (remote.Gesture): the centre button; the
+	// ring, clicked or dragged round; the screen, dragged up and down.
 	var (
 		gesture        remote.Gesture
 		startX, startY float64
 	)
-	pointer := func(f func()) { // view.pressed follows the gesture's
+	pointer := func(f func()) { // the view follows the gesture
 		f()
-		if view.pressed != gesture.Pressed {
-			view.pressed = gesture.Pressed
+		if gesture.Turning && view.coach {
+			view.coach = false
+			if seen := ringSeen(); seen != "" {
+				if os.MkdirAll(filepath.Dir(seen), 0o755) == nil {
+					_ = os.WriteFile(seen, nil, 0o644)
+				}
+			}
+		}
+		if view.pressed != gesture.Pressed || gesture.Turning || view.turning {
+			view.pressed, view.turning, view.angle = gesture.Pressed, gesture.Turning, gesture.Angle
 			view.area.QueueDraw()
 		}
 	}
+	cursor := ""
+	view.area.OnMotion(func(x, y float64, in bool) {
+		part := remote.PartNone
+		if in {
+			part, _ = remote.HitTest(view.layout.ToMM(x, y))
+		}
+		if hover := part == remote.PartRing; hover != view.hover {
+			view.hover = hover
+			view.area.QueueDraw()
+		}
+		c := map[remote.Part]string{remote.PartRing: "grab", remote.PartScreen: "ns-resize", remote.PartCenter: "pointer"}[part]
+		if view.turning {
+			c = "grabbing"
+		}
+		if c != cursor {
+			cursor = c
+			view.area.SetCursor(c)
+		}
+	})
 	view.area.OnDrag(func(phase int, x, y float64) {
 		switch phase {
 		case ui.DragBegin:
@@ -327,12 +377,97 @@ func (v *ipodView) draw(s *ui.Snapshot, width, height int) {
 	bar(bx+icon*0.75, by)
 	bar(bx+icon*1.55, by)
 
+	v.drawCue(s, wx, wy, mm)
+
 	// The centre button.
 	s.FillCircleGradient(wx, wy, mm(remote.CenterRadius), c.centreTop, c.centreBottom)
 	s.BorderCircle(wx, wy, mm(remote.CenterRadius), math.Max(1, mm(0.25)), c.ringEdge)
 	if v.pressed == "select" {
 		s.FillCircle(wx, wy, mm(remote.CenterRadius), ui.RGBA{R: 0, G: 0, B: 0, A: .12})
 	}
+}
+
+// cueBlue is what shows that the ring turns.
+var cueBlue = ui.RGBA{R: .10, G: .45, B: .91, A: 1}
+
+// drawCue draws on the ring that it can be turned: arrows both ways while
+// the pointer is over it, a thumb and its trail while it is, and the first
+// time a bubble above it says so.
+func (v *ipodView) drawCue(s *ui.Snapshot, wx, wy float64, mm func(float64) float64) {
+	at := func(deg, r float64) (float64, float64) {
+		sin, cos := math.Sincos(deg * math.Pi / 180)
+		return wx + mm(r)*cos, wy + mm(r)*sin
+	}
+	band := func(from, to, r, width float64, c ui.RGBA) { // a part of a ring
+		var xy []float64
+		const n = 24
+		for i := range n + 1 {
+			x, y := at(from+(to-from)*float64(i)/n, r+width/2)
+			xy = append(xy, x, y)
+		}
+		for i := range n + 1 {
+			x, y := at(to-(to-from)*float64(i)/n, r-width/2)
+			xy = append(xy, x, y)
+		}
+		s.FillPolygon(xy, c)
+	}
+	if v.turning {
+		deg, r := v.angle*180/math.Pi, (remote.WheelRadius+remote.CenterRadius)/2
+		trail := cueBlue
+		trail.A = .25
+		band(deg-50, deg, r, 7, trail)
+		x, y := at(deg, r)
+		s.FillCircle(x, y, mm(4), cueBlue)
+		return
+	}
+	if (!v.hover || v.pressed != "") && !v.coach {
+		return
+	}
+	const r = 16.3
+	for _, a := range [][3]float64{{-62, -26, 1}, {-118, -154, -1}} {
+		band(a[0], a[1], r, .9, cueBlue)
+		x1, y1 := at(a[1]+a[2]*7, r)
+		x2, y2 := at(a[1]-a[2]*1, r-1.6)
+		x3, y3 := at(a[1]-a[2]*1, r+1.6)
+		s.FillPolygon([]float64{x1, y1, x2, y2, x3, y3}, cueBlue)
+	}
+	if v.coach {
+		top := wy - mm(remote.WheelY-49.5)
+		s.FillRounded(wx-mm(22.5), top, mm(45), mm(8.5), mm(2), cueBlue)
+		s.FillPolygon([]float64{wx - mm(2), top + mm(8.4), wx + mm(2), top + mm(8.4), wx, top + mm(10.6)}, cueBlue)
+		s.TextCentred(v.area, "Drag round the ring to scroll", wx, top+mm(4.25), mm(2.4), ui.RGBA{R: 1, G: 1, B: 1, A: 1})
+	}
+}
+
+// controlsButton is the header's "?": how to work the drawn iPod.
+func controlsButton() *ui.MenuButton {
+	box := ui.NewBox(ui.OrientationVertical, 6)
+	box.SetMarginTop(12)
+	box.SetMarginBottom(12)
+	box.SetMarginStart(12)
+	box.SetMarginEnd(12)
+	for i, h := range remote.Controls("Ctrl", "Enter", "touchpad") {
+		title := label(h.Title, "heading")
+		if i > 0 {
+			title.SetMarginTop(10)
+		}
+		box.Append(title)
+		for _, row := range h.Rows {
+			line := ui.NewBox(ui.OrientationHorizontal, 24)
+			what, how := label(row[0]), label(row[1], "dim-label")
+			what.SetHExpand(true)
+			what.SetWrap(false)
+			how.SetWrap(false)
+			line.Append(what)
+			line.Append(how)
+			box.Append(line)
+		}
+	}
+	b := ui.NewMenuButton()
+	b.SetLabel("?")
+	b.SetTooltipText("Controls")
+	b.SetPopover(box)
+	return b
 }
 
 // blocks makes each pixel of img a k x k block.

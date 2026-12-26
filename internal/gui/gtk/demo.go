@@ -195,12 +195,14 @@ func (w *window) autoplay() {
 	}
 	// Welcome (0s) -> detect + profiles (3s) -> confirm (12s) -> install (16s).
 	at(3, func() { w.nav.Push(w.detectPage()) })
-	at(12, func() { w.nav.Push(w.confirmInstallPage("2.0.4", "full", "everything", demoInfo().FireWireGUID)) })
-	at(16, func() {
-		if b := findButton(w.nav.VisiblePage().Child(), "Install"); b != nil {
-			b.Activate()
-		}
-	})
+	at(12, func() { w.confirmInstall("2.0.4", "full", "everything", demoInfo().FireWireGUID) })
+	at(16, w.sayYes)
+}
+
+// sayYes answers the open confirmation, for autoplay.
+func (w *window) sayYes() {
+	w.confirming.ForceClose()
+	w.confirmed()
 }
 
 // autoplayShots is autoplay for the homepage's screenshots
@@ -248,32 +250,12 @@ func (w *window) autoplayShots() {
 	at(2, func() { shot("welcome") })
 	at(3, func() { w.nav.Push(w.detectPage()) })
 	at(9, func() { shot("choose") })
-	at(12, func() { w.nav.Push(w.confirmInstallPage("2.0.4", "full", "everything", demoInfo().FireWireGUID)) })
+	at(12, func() { w.confirmInstall("2.0.4", "full", "everything", demoInfo().FireWireGUID) })
 	at(14, func() { shot("confirm") })
-	at(16, func() {
-		if b := findButton(w.nav.VisiblePage().Child(), "Install"); b != nil {
-			b.Activate()
-		}
-	})
+	at(16, w.sayYes)
 	at(28, func() { shot("progress") }) // flashing, about 70%
 	at(36, func() { shot("done") })
 	at(37, func() { w.openScreen() }) // the iPod Screen, on the demo's pretend iPod
 	at(40, func() { shotOf(w.screen, "screen") })
 	at(42, func() { w.win.Application().Quit() })
-}
-
-// findButton finds a button labelled text in a widget tree.
-func findButton(root *ui.Widget, text string) *ui.Button {
-	if root == nil {
-		return nil
-	}
-	if b, ok := root.AsButton(); ok && b.Label() == text {
-		return b
-	}
-	for c := root.FirstChild(); c != nil; c = c.NextSibling() {
-		if b := findButton(c, text); b != nil {
-			return b
-		}
-	}
-	return nil
 }

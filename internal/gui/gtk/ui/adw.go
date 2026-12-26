@@ -79,6 +79,11 @@ func (t *ToolbarView) SetContent(w Widgetter) { C.adw_toolbar_view_set_content(t
 
 type HeaderBar struct{ Widget }
 
+// AddBottomBar puts w under the content, which scrolls above it.
+func (t *ToolbarView) AddBottomBar(w Widgetter) {
+	C.adw_toolbar_view_add_bottom_bar((*C.AdwToolbarView)(t.p), wid(w))
+}
+
 func NewHeaderBar() *HeaderBar { return &HeaderBar{widget(C.adw_header_bar_new())} }
 func (h *HeaderBar) PackEnd(w Widgetter) {
 	C.adw_header_bar_pack_end((*C.AdwHeaderBar)(h.p), wid(w))
@@ -205,6 +210,24 @@ func (r *SwitchRow) SetActive(v bool) {
 	C.adw_switch_row_set_active((*C.AdwSwitchRow)(r.p), gbool(v))
 }
 
+// ComboRow is a row with a menu of texts.
+type ComboRow struct{ ActionRow }
+
+func NewComboRow(items []string) *ComboRow {
+	list := C.gtk_string_list_new(nil)
+	for _, i := range items {
+		cstr(i, func(c *C.char) { C.gtk_string_list_append(list, c) })
+	}
+	r := &ComboRow{ActionRow{PreferencesRow{widget(C.adw_combo_row_new())}}}
+	C.adw_combo_row_set_model((*C.AdwComboRow)(r.p), (*C.GListModel)(unsafe.Pointer(list)))
+	C.g_object_unref(C.gpointer(unsafe.Pointer(list)))
+	return r
+}
+func (r *ComboRow) Selected() int { return int(C.adw_combo_row_get_selected((*C.AdwComboRow)(r.p))) }
+func (r *ComboRow) SetSelected(i int) {
+	C.adw_combo_row_set_selected((*C.AdwComboRow)(r.p), C.guint(i))
+}
+
 type ExpanderRow struct{ PreferencesRow }
 
 func NewExpanderRow() *ExpanderRow {
@@ -287,6 +310,16 @@ func (d *AlertDialog) SetResponseDestructive(id string) {
 		C.adw_alert_dialog_set_response_appearance(d.ad(), i, C.ADW_RESPONSE_DESTRUCTIVE)
 	})
 }
+
+// SetResponseSuggested styles a response's button as the one to go on with.
+func (d *AlertDialog) SetResponseSuggested(id string) {
+	cstr(id, func(i *C.char) {
+		C.adw_alert_dialog_set_response_appearance(d.ad(), i, C.ADW_RESPONSE_SUGGESTED)
+	})
+}
+
+// ForceClose closes the dialog.
+func (d *Dialog) ForceClose() { C.adw_dialog_force_close((*C.AdwDialog)(d.p)) }
 
 // ConnectResponse runs f with the ID of the response chosen (the close
 // response when the dialog is dismissed).

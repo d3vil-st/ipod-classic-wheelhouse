@@ -41,13 +41,23 @@ static void connectBool(gpointer o, const char *s, guintptr h) {
 static void idleAdd(guintptr h) { g_idle_add(tSource, (gpointer)h); }
 static void timeoutAdd(guint ms, guintptr h) { g_timeout_add(ms, tSource, (gpointer)h); }
 
-extern gboolean goKey(guintptr, guint, gboolean);
+extern gboolean goKey(guintptr, guint, gboolean, gboolean);
+extern void goMotion(guintptr, double, double, gboolean);
+static void tMotion(GtkEventControllerMotion *c, double x, double y, gpointer d) { goMotion((guintptr)d, x, y, TRUE); }
+static void tLeave(GtkEventControllerMotion *c, gpointer d) { goMotion((guintptr)d, 0, 0, FALSE); }
+static void addMotion(GtkWidget *w, guintptr h) {
+	GtkEventController *c = gtk_event_controller_motion_new();
+	g_signal_connect_data(c, "enter", G_CALLBACK(tMotion), (gpointer)h, NULL, 0);
+	g_signal_connect_data(c, "motion", G_CALLBACK(tMotion), (gpointer)h, NULL, 0);
+	g_signal_connect_data(c, "leave", G_CALLBACK(tLeave), (gpointer)h, NULL, 0);
+	gtk_widget_add_controller(w, c);
+}
 extern gboolean goScroll(guintptr, double, double, gboolean);
 static gboolean tKeyPressed(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
-	return goKey((guintptr)d, keyval, TRUE);
+	return goKey((guintptr)d, keyval, TRUE, (s & GDK_CONTROL_MASK) != 0);
 }
 static void tKeyReleased(GtkEventControllerKey *c, guint keyval, guint code, GdkModifierType s, gpointer d) {
-	goKey((guintptr)d, keyval, FALSE);
+	goKey((guintptr)d, keyval, FALSE, (s & GDK_CONTROL_MASK) != 0);
 }
 static void addKeyController(GtkWidget *w, guintptr h) {
 	GtkEventController *c = gtk_event_controller_key_new();
@@ -180,8 +190,8 @@ func IdleAdd(f func()) {
 }
 
 //export goKey
-func goKey(h C.guintptr, keyval C.guint, down C.gboolean) C.gboolean {
-	return gbool(cgo.Handle(h).Value().(func(uint, bool) bool)(uint(keyval), down != 0))
+func goKey(h C.guintptr, keyval C.guint, down, ctrl C.gboolean) C.gboolean {
+	return gbool(cgo.Handle(h).Value().(func(uint, bool, bool) bool)(uint(keyval), down != 0, ctrl != 0))
 }
 
 //export goScroll
@@ -190,8 +200,9 @@ func goScroll(h C.guintptr, dx, dy C.double, surface C.gboolean) C.gboolean {
 }
 
 // OnKey runs f for each key pressed (down) and released on the widget (and,
-// on a window, its children); f returns true when it took a press.
-func (w *Widget) OnKey(f func(keyval uint, down bool) bool) {
+// on a window, its children), and whether Ctrl is held; f returns true when
+// it took a press.
+func (w *Widget) OnKey(f func(keyval uint, down, ctrl bool) bool) {
 	C.addKeyController(w.w(), C.guintptr(cgo.NewHandle(f)))
 }
 
@@ -519,6 +530,16 @@ func NewMenuButton() *MenuButton { return &MenuButton{widget(C.gtk_menu_button_n
 func (m *MenuButton) SetIconName(n string) {
 	cstr(n, func(s *C.char) { C.gtk_menu_button_set_icon_name((*C.GtkMenuButton)(m.p), s) })
 }
+func (m *MenuButton) SetLabel(l string) {
+	cstr(l, func(s *C.char) { C.gtk_menu_button_set_label((*C.GtkMenuButton)(m.p), s) })
+}
+
+// SetPopover makes the button open child in a popover.
+func (m *MenuButton) SetPopover(child Widgetter) {
+	p := C.gtk_popover_new()
+	C.gtk_popover_set_child((*C.GtkPopover)(unsafe.Pointer(p)), wid(child))
+	C.gtk_menu_button_set_popover((*C.GtkMenuButton)(m.p), p)
+}
 func (m *MenuButton) SetMenuModel(menu *Menu) {
 	C.gtk_menu_button_set_menu_model((*C.GtkMenuButton)(m.p), (*C.GMenuModel)(menu.p))
 }
@@ -731,6 +752,25 @@ const (
 // widget (a click is a drag that does not move).
 func (w *Widget) OnDrag(f func(phase int, x, y float64)) {
 	C.addDrag(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+//export goMotion
+func goMotion(h C.guintptr, x, y C.double, in C.gboolean) {
+	cgo.Handle(h).Value().(func(float64, float64, bool))(float64(x), float64(y), in != 0)
+}
+
+// OnMotion runs f as the pointer moves over the widget, and with in false
+// when it leaves.
+func (w *Widget) OnMotion(f func(x, y float64, in bool)) {
+	C.addMotion(w.w(), C.guintptr(cgo.NewHandle(f)))
+}
+
+// SetCursor sets the pointer over the widget by its CSS name ("": the usual).
+func (w *Widget) SetCursor(name string) {
+	if name == "" {
+		name = "default"
+	}
+	cstr(name, func(n *C.char) { C.gtk_widget_set_cursor_from_name(w.w(), n) })
 }
 
 // Dark reports whether the application's style is dark now.
