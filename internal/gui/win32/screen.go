@@ -33,6 +33,7 @@ var (
 	procSetCapture         = user32.NewProc("SetCapture")
 	procReleaseCapture     = user32.NewProc("ReleaseCapture")
 	procKillTimer          = user32.NewProc("KillTimer")
+	procGetKeyState        = user32.NewProc("GetKeyState")
 )
 
 const (
@@ -48,14 +49,14 @@ const (
 	screenWatchdog = 1 // the screen window's timer
 )
 
-// screenKeys are the keys for the iPod's buttons, as remote.py has them:
-// the arrows are the click wheel's four buttons as it lies.
-var screenKeys = map[uintptr]string{
-	0x26: "menu", 0x1B: "menu", 0x08: "menu", // Up, Escape, Backspace
-	0x28: "play", 0x20: "play", // Down, Space
-	0x25: "previous", 0x27: "next", // Left, Right
-	0x0D: "select", // Enter
+// screenKeys are the keys the window takes (remote.KeyRows, KeyButton).
+var screenKeys = map[uintptr]remote.Key{
+	0x26: remote.KeyUp, 0x28: remote.KeyDown, 0x25: remote.KeyLeft, 0x27: remote.KeyRight,
+	0x0D: remote.KeyEnter, 0x1B: remote.KeyEscape, 0x08: remote.KeyEscape, // Escape, Backspace
+	0x20: remote.KeySpace, 0x21: remote.KeyPageUp, 0x22: remote.KeyPageDown,
 }
+
+const vkControl = 0x11
 
 // screenWindow is the open iPod Screen window (one at a time).
 type screenWindow struct {
@@ -65,8 +66,8 @@ type screenWindow struct {
 	alive   atomic.Int64 // when the iPod last answered (UnixNano)
 	gesture remote.Gesture
 	scroll  remote.Scroll
-	held    map[string]bool
-	pressed string // drawn pressed: the gesture's or a key's
+	held    map[uintptr]string // the button each key held down presses
+	pressed string             // drawn pressed: the gesture's or a key's
 
 	frame            *image.RGBA // the iPod's last picture
 	message, caption string      // with no picture, what its screen says; the details under it
@@ -95,7 +96,7 @@ func (w *window) openScreen() {
 		return
 	}
 	s := &screenWindow{events: make(chan remote.Event, 256), stop: make(chan struct{}),
-		held: map[string]bool{}, fonts: map[int32]uintptr{}, message: "Looking for the iPod…"}
+		held: map[uintptr]string{}, fonts: map[int32]uintptr{}, message: "Looking for the iPod…"}
 	// The iPod at its screen's own size (a pixel for each of the screen's
 	// at 100%), and the two captions below it.
 	r := rect{0, 0, int32(w.s(int(math.Ceil((remote.BodyWidth + 4) * 320 / remote.ScreenWidth)))),
@@ -238,27 +239,29 @@ func (s *screenWindow) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		return 0, true
 	case wmKeyDown, wmKeyUp:
 		down := m == wmKeyDown
-		switch wp {
-		case 0x21, 0x22: // Page Up, Page Down
-			if down {
-				s.send(remote.Event{Steps: map[uintptr]int{0x21: -1, 0x22: 1}[wp] * remote.WheelStep})
-			}
-			return 0, true
-		}
-		button, ok := screenKeys[wp]
+		k, ok := screenKeys[wp]
 		if !ok {
 			return 0, false
 		}
-		if s.held[button] == down { // the key's auto-repeat
+		if rows := remote.KeyRows(k); rows != 0 {
+			if down {
+				s.send(remote.Event{Steps: rows * remote.WheelStep, Keys: true})
+			}
 			return 0, true
 		}
-		s.held[button] = down
-		s.send(remote.Event{Button: button, Down: down})
+		button, held := s.held[wp]
+		if held == down { // the key's auto-repeat, or a key let go that wasn't pressed here
+			return 0, true
+		}
 		if down {
-			s.pressed = button
+			ctrl := int16(call(procGetKeyState, vkControl)) < 0
+			button = remote.KeyButton(k, ctrl)
+			s.held[wp], s.pressed = button, button
 		} else {
+			delete(s.held, wp)
 			s.pressed = ""
 		}
+		s.send(remote.Event{Button: button, Down: down})
 		s.invalidate()
 		return 0, true
 	case wmTimer:
@@ -403,7 +406,7 @@ func (s *screenWindow) paint(hdc uintptr) {
 	cap := int32(app.s(12))
 	call(procSelectObject, dc, s.font(cap, 400))
 	bottom := int32(H) - int32(app.s(6))
-	hint := "Click or drag the wheel, or the mouse wheel or touchpad · arrows and Enter: the buttons"
+	hint := "Drag round the wheel's ring, or scroll\n↑ ↓ move   → open   ← back   Space play"
 	text(dc, hint, rect{int32(app.s(8)), bottom - 2*cap - int32(app.s(4)), int32(W - app.s(8)), bottom}, dtCenter|dtWordBreak)
 	if s.caption != "" {
 		text(dc, s.caption, rect{int32(app.s(8)), bottom - 4*cap - int32(app.s(8)), int32(W - app.s(8)),

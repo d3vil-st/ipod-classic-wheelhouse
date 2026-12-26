@@ -20,6 +20,7 @@ enum Front {
     static let wheelX = bodyWidth / 2, wheelY = 75.5, wheelRadius = 19.3, centerRadius = 7.6
     static let stepsPerTurn = 96.0
     static let rowSteps = 4 // the wheel's steps that move a list by a row
+    static let screenRow = screenHeight * 24.5 / 240 // a row's height in the iPod's menus
     static let ringClickTurn = 0.12 // radians: less is a click, not a turn
     static let touchpadPointsPerStep = 4.0
 
@@ -204,23 +205,30 @@ final class ScreenSession: ObservableObject {
 
     func wheel(_ steps: Int) { if steps != 0 { send("wheel \(steps)") } }
 
-    // The keyboard: the arrows are the click wheel's four buttons as it
-    // lies; Return the centre; Page Up and Down a row of the wheel.
+    // The keyboard (internal/remote/keys.go): the arrows move through the
+    // iPod's menus, Up and Down a row (or the volume), again for each repeat.
+    private static let rows: [UInt16: Int] = [126: -1, 125: 1, 116: -8, 121: 8] // up, down, page up, page down
     private static let keys: [UInt16: String] = [
-        126: "menu", 53: "menu", 51: "menu", // up, escape, delete
-        125: "play", 49: "play", // down, space
-        123: "previous", 124: "next", // left, right
-        36: "select", 76: "select", // return, keypad enter
+        123: "menu", 53: "menu", 51: "menu", // left, escape, delete
+        124: "select", 36: "select", 76: "select", // right, return, keypad enter
+        49: "play", // space
     ]
+    private static let commandKeys: [UInt16: String] = [123: "previous", 124: "next"]
 
     private func key(_ e: NSEvent) -> Bool {
         let down = e.type == .keyDown
-        if e.keyCode == 116 || e.keyCode == 121 { // page up, page down
-            if down { wheel((e.keyCode == 116 ? -1 : 1) * Front.rowSteps) }
+        if e.modifierFlags.contains(.command) {
+            // macOS sends no key up for a key let go with Command held.
+            guard let name = Self.commandKeys[e.keyCode] else { return false }
+            if down && !e.isARepeat { button(name, down: true); button(name, down: false) }
+            return true
+        }
+        if let n = Self.rows[e.keyCode] {
+            if down { send("rows \(n)") }
             return true
         }
         guard let name = Self.keys[e.keyCode] else { return false }
-        if down && (e.isARepeat || held.contains(name)) { return true }
+        if down == held.contains(name) { return true } // a repeat, or a key not pressed here
         if down { held.insert(name) } else { held.remove(name) }
         button(name, down: down)
         pressed = down ? name : ""
@@ -238,14 +246,16 @@ final class ScreenSession: ObservableObject {
     }
 
     // The mouse on the drawn iPod: the centre button; the ring, a click of
-    // the button under it or, dragged round, the wheel turned.
+    // the button under it or, dragged round, the wheel turned; the screen,
+    // dragged up or down, the wheel too: the highlight follows the pointer.
     private var grabbed = Front.Part.none
-    private var angle = 0.0, turned = 0.0, at = 0.0
+    private var angle = 0.0, turned = 0.0, at = 0.0, lastY = 0.0
 
     func begin(_ x: Double, _ y: Double) {
         (grabbed, angle) = Front.hit(x, y)
         turned = 0
         at = 0
+        lastY = y
         switch grabbed {
         case .center: pressed = "select"; button("select", down: true)
         case .ring: pressed = Front.ringButton(angle)
@@ -254,6 +264,14 @@ final class ScreenSession: ObservableObject {
     }
 
     func move(_ x: Double, _ y: Double) {
+        if grabbed == .screen {
+            at += (y - lastY) / Front.screenRow * Double(Front.rowSteps)
+            lastY = y
+            let steps = Int(at)
+            at -= Double(steps)
+            wheel(steps)
+            return
+        }
         guard grabbed == .ring else { return }
         let now = atan2(y - Front.wheelY, x - Front.wheelX)
         let d = Front.turned(angle, now)
@@ -328,7 +346,7 @@ struct ScreenView: View {
             if !session.caption.isEmpty {
                 Text(session.caption).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
-            Text("Click or drag the wheel, or the mouse wheel or trackpad · arrows and Return: the buttons")
+            Text("Drag round the wheel's ring, or scroll\n↑ ↓ move   → open   ← back   Space play")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding([.horizontal, .bottom], 12)
