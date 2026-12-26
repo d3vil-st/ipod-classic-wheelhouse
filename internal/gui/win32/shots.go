@@ -78,15 +78,15 @@ func (w *window) autoplayShots() {
 	plan := map[int]func(){
 		2: func() { shot("welcome") },
 		3: func() { w.push(w.detectPage()) },
-		9: func() { shot("choose") },
-		// With the keyboard, as a user would: Tab to a switch, Space turns it.
-		8: func() {
+		9: func() {
+			shot("choose")
+			// Then with the keyboard, as a user would: Tab to a switch.
 			call(procSetForegroundWindow, w.hwnd)
 			call(procSetFocusTo, w.top().ctls[3].hwnd)
 			go keys(vkTab)
 		},
 		10: func() {
-			shot("x-focus")
+			shot("x-focus") // Space turns it
 			c := byHwnd[call(procGetFocus)]
 			if c == nil || c.kind != kSwitch {
 				diag("check: FAILED: Tab reached no switch (%+v)", c)
