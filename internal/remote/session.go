@@ -14,11 +14,14 @@ import (
 // whenever the iPod shows a new frame, and sends the buttons and the wheel
 // the window takes.
 
-// Event is a button down or up, or the click wheel turned by steps.
+// Event is a button down or up, or the click wheel turned by steps
+// (WheelStep a row). Keys: the steps are the Up and Down keys', which are
+// the volume's too, up being louder.
 type Event struct {
 	Button string // a Buttons name
 	Down   bool
 	Steps  int
+	Keys   bool
 }
 
 // Device is the interface a session talks to: the iPod's
@@ -35,10 +38,11 @@ const (
 	// RingClickTurn: a press on the ring that turns less than this (radians)
 	// is a click of the button under it, not a turn of the wheel.
 	RingClickTurn = 0.12
-	// WheelPace: the click wheel's turns go to the iPod at most this often,
-	// as remote.py sends them (turns the iPod's UI has not read yet count as
-	// one), each of at most 32 steps.
-	WheelPace = 20 * time.Millisecond
+	// WheelPace: rows go to the iPod at most this often (wheelQueue).
+	WheelPace = 15 * time.Millisecond
+	// ScreenRow: a drag up or down the drawn screen moves a row for this
+	// much (millimetres): a row's height in the iPod's menus.
+	ScreenRow = ScreenHeight * 24.5 / 240
 	// QuietAfter: a window whose iPod has answered nothing for this long
 	// says so, even if a USB call never returns.
 	QuietAfter = 3 * time.Second
@@ -105,7 +109,7 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 	defer frames.Stop()
 	wheel := time.NewTicker(WheelPace)
 	defer wheel.Stop()
-	shown, steps := time.Time{}, 0
+	shown, turns := time.Time{}, wheelQueue{}
 	for {
 		select {
 		case <-stop:
@@ -114,7 +118,7 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 			code, known := Buttons[e.Button]
 			switch {
 			case e.Steps != 0:
-				steps += e.Steps // sent at the wheel's pace
+				turns.add(e.Steps, e.Keys) // sent at the wheel's pace
 			case known && (e.Down || down[e.Button]):
 				kind := uint32(InputUp)
 				if e.Down {
@@ -128,10 +132,8 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 				}
 			}
 		case <-wheel.C:
-			if steps != 0 {
-				part := max(-32, min(32, steps))
-				steps -= part
-				err = c.Input(InputWheel, int32(part))
+			if input, value, ok := turns.next(time.Now()); ok {
+				err = c.Input(input, value)
 			}
 		case <-frames.C:
 			fresh, ferr := screen.Fresh()
@@ -145,6 +147,7 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 				if perr != nil {
 					return perr
 				}
+				turns.see(screenKind(img), time.Now())
 				s.Show(img)
 				shown = time.Now()
 			}
@@ -157,40 +160,50 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 
 // Gesture follows a pointer on the drawn iPod: on the centre button, a
 // press of Select; on the ring, a click of the button under it or, dragged
-// round, the wheel turned. Points are in millimetres of the front
-// (Layout.ToMM). Pressed is the button to draw pressed ("" for none).
+// round, the wheel turned; on the screen, dragged up or down, the wheel too,
+// so the highlight follows the pointer. Points are in millimetres of the
+// front (Layout.ToMM). Pressed is the button to draw pressed ("" for none);
+// Turning, that the ring is being dragged, with the pointer at Angle: the
+// front draws a thumb there.
 type Gesture struct {
 	Pressed string
+	Turning bool
+	Angle   float64
 
-	grabbed           Part
-	angle, turned, at float64
+	grabbed       Part
+	turned, at, y float64
 }
 
 // Begin is the pointer going down at (x, y).
 func (g *Gesture) Begin(x, y float64, send func(Event)) {
-	g.grabbed, g.angle = HitTest(x, y)
-	g.turned, g.at, g.Pressed = 0, 0, ""
+	g.grabbed, g.Angle = HitTest(x, y)
+	g.turned, g.at, g.y, g.Pressed, g.Turning = 0, 0, y, "", false
 	switch g.grabbed {
 	case PartCenter:
 		g.Pressed = "select"
 		send(Event{Button: "select", Down: true})
 	case PartRing:
-		g.Pressed = RingButton(g.angle)
+		g.Pressed = RingButton(g.Angle)
 	}
 }
 
 // Move is the pointer, held down, at (x, y).
 func (g *Gesture) Move(x, y float64, send func(Event)) {
-	if g.grabbed != PartRing {
+	switch g.grabbed {
+	case PartRing:
+		now := math.Atan2(y-WheelY, x-WheelX)
+		d := Turned(g.Angle, now)
+		g.Angle, g.turned = now, g.turned+math.Abs(d)
+		if g.turned >= RingClickTurn {
+			g.Pressed, g.Turning = "", true // a turn, not a click
+		}
+		g.at += d / (2 * math.Pi) * WheelStepsPerTurn
+	case PartScreen:
+		g.at += (y - g.y) / ScreenRow * WheelStep
+		g.y = y
+	default:
 		return
 	}
-	now := math.Atan2(y-WheelY, x-WheelX)
-	d := Turned(g.angle, now)
-	g.angle, g.turned = now, g.turned+math.Abs(d)
-	if g.turned >= RingClickTurn {
-		g.Pressed = "" // a turn, not a click
-	}
-	g.at += d / (2 * math.Pi) * WheelStepsPerTurn
 	if steps := int(g.at); steps != 0 {
 		g.at -= float64(steps)
 		send(Event{Steps: steps})
@@ -206,7 +219,7 @@ func (g *Gesture) End(send func(Event)) {
 		send(Event{Button: g.Pressed, Down: true})
 		send(Event{Button: g.Pressed, Down: false})
 	}
-	g.grabbed, g.Pressed = PartNone, ""
+	g.grabbed, g.Pressed, g.Turning = PartNone, "", false
 }
 
 // Scroll turns scrolling into the wheel's steps: a mouse wheel's notch

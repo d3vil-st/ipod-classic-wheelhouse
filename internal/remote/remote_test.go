@@ -255,7 +255,7 @@ func TestDemo(t *testing.T) {
 	if err != nil || s.Columns != 320 || s.Rows != 240 {
 		t.Fatalf("NewScreen: %v", err)
 	}
-	blue := color.RGBA{40 &^ 7, 120 &^ 3, 230 &^ 7, 255}
+	blue := color.RGBA{(9 - 1) &^ 7, (0xA4 - 3*60/26) &^ 3, (0xE1 - 3*13/26) &^ 7, 255}
 	expand := func(c color.RGBA) color.RGBA { // the 5-6-5 round trip
 		return color.RGBA{c.R | c.R>>5, c.G | c.G>>6, c.B | c.B>>5, 255}
 	}

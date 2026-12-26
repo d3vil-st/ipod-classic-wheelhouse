@@ -82,6 +82,12 @@ func (d *Demo) move(rows int) {
 	d.state++
 }
 
+// demoHighlight is the iPod's own highlight (screenKind), at y of a row.
+func demoHighlight(y int) uint16 {
+	r, g, b := 9-y/3, 0xA4-y*60/26, 0xE1-y*13/26
+	return uint16(r>>3)<<11 | uint16(g>>2)<<5 | uint16(b>>3)
+}
+
 // picture draws the screen: a title bar, the rows, the highlighted one blue.
 func (d *Demo) picture() []byte {
 	if d.screen != nil {
@@ -100,7 +106,7 @@ func (d *Demo) picture() []byte {
 					c = rgb(60, 60, 70)
 				}
 			case row < demoListRows && row == d.row:
-				c = rgb(40, 120, 230)
+				c = demoHighlight((y - 22) % 27)
 			case row < demoListRows && y%27 == 21:
 				c = rgb(225, 225, 230) // between rows
 			}
@@ -155,9 +161,9 @@ func (d *Demo) BulkOut(endpoint uint8, data []byte, _ time.Duration) (int, error
 		switch a {
 		case InputPress, InputDown:
 			switch b {
-			case Buttons["next"]:
+			case Buttons["next"], keyListDown:
 				d.move(1)
-			case Buttons["previous"]:
+			case Buttons["previous"], keyListUp:
 				d.move(-1)
 			case Buttons["menu"]:
 				d.move(-demoListRows)

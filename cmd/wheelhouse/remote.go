@@ -195,8 +195,8 @@ func scaleUp(img *image.RGBA, n int) image.Image {
 //	{"event":"frame","columns":320,"rows":240,"png":"<base64>"}
 //
 // and its buttons and wheel as lines on stdin: "down select", "up select"
-// (menu, play, previous, next, select), "wheel 4" (steps, 96 a turn;
-// negative: back). It stops at the end of stdin. It opens the iPod only in
+// (menu, play, previous, next, select), "wheel 4" (steps, 96 a turn, 4 a
+// row; negative: back), "rows -1" (the Up key: a row up, or louder). It stops at the end of stdin. It opens the iPod only in
 // Screen Sharing (device.OpenScreenSharing), never as a disk, so it needs
 // no administrator rights. --demo: the pretend iPod.
 func remoteServe(args []string) error {
@@ -268,8 +268,11 @@ func parseRemoteInput(line string) (remote.Event, bool) {
 		if _, ok := remote.Buttons[f[1]]; ok {
 			return remote.Event{Button: f[1], Down: f[0] == "down"}, true
 		}
-	case "wheel":
+	case "wheel", "rows": // rows: the Up and Down keys'
 		if n, err := strconv.Atoi(f[1]); err == nil && n != 0 {
+			if f[0] == "rows" {
+				return remote.Event{Steps: n * remote.WheelStep, Keys: true}, true
+			}
 			return remote.Event{Steps: n}, true
 		}
 	}
