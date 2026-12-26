@@ -220,6 +220,10 @@ Run `wheelhouse --help` for everything else.
 - **One iPod at a time.** With more than one iPod connected, WheelHouse
   refuses to start. During an install, keep the iPod on the same USB port:
   in DFU mode that is the only way to tell it is still the same iPod.
+- **If the iPod stops while it starts** and sits in disk mode: hold
+  **Menu + Select** for about 8 seconds, before you flash anything. It then
+  starts without its plugins, and WheelHouse names the one that stopped it.
+  The iPod keeps a list too, in `iPod_Control/Device/Bluewheel.log`.
 - **Linux USB access.** The standalone app asks for your password the first
   time it needs the iPod. To avoid that, choose *Always allow*
   (`wheelhouse setup-usb`). The snap needs its `raw-usb`,
