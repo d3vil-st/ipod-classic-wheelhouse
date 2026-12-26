@@ -146,7 +146,7 @@ page:
 
 - **Linux:** a `.tar.gz` (app and command line), a Flatpak or a snap
 - **Windows:** `wheelhouse-…-windows-x64.exe` (the app) or the
-  `wheelhouse-cli-…` command line
+  `…-cli-only.exe` command line
 - **macOS (Apple Silicon):** a `.dmg`
 
 Each download is a single program; nothing else needs to be installed.

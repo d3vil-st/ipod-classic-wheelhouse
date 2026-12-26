@@ -3,7 +3,7 @@
 # One GitHub release per new v* tag, with every platform's builds:
 #   - wheelhouse-<tag>-linux-x86_64.tar.gz     (GTK GUI + CLI)  from ci.yml
 #   - wheelhouse-<tag>-windows-x64.exe         (the app)        from ci.yml
-#   - wheelhouse-cli-<tag>-windows-x64.exe     (the CLI)        from ci.yml
+#   - wheelhouse-<tag>-windows-x64-cli-only.exe (the CLI)       from ci.yml
 #   - wheelhouse-<tag>-x86_64.flatpak and the .snap             from packages.yml
 #   - wheelhouse-<tag>-macos-<arch>.dmg        (the app)        from macos.yml
 #   - wheelhouse-<tag>-licenses.zip            (LICENSE, licenses/)
@@ -120,7 +120,7 @@ jobs:
           cp -r LICENSE licenses "stage/${linux}/"
           tar -C stage -czf "out/${linux}.tar.gz" "${linux}"
           cp "$(one -path '*/wheelhouse-windows-x64/wheelhouse.exe')" "out/wheelhouse-${TAG}-windows-x64.exe"
-          cp "$(one -path '*/wheelhouse-windows-x64/wheelhouse-cli.exe')" "out/wheelhouse-cli-${TAG}-windows-x64.exe"
+          cp "$(one -path '*/wheelhouse-windows-x64/wheelhouse-cli.exe')" "out/wheelhouse-${TAG}-windows-x64-cli-only.exe"
           cp "$(one -name '*.flatpak')" "out/wheelhouse-${TAG}-x86_64.flatpak"
           # macOS: named by the runner's architecture (scripts/macos-build.sh).
           mac=$(one -name 'wheelhouse-macos-*.dmg')
@@ -166,7 +166,7 @@ jobs:
 
           | | |
           |---|---|
-          | Windows | \`wheelhouse-${TAG}-windows-x64.exe\`, the app (asks for administrator rights); \`wheelhouse-cli-${TAG}-windows-x64.exe\`, the command line |
+          | Windows | \`wheelhouse-${TAG}-windows-x64.exe\`, the app (asks for administrator rights); \`wheelhouse-${TAG}-windows-x64-cli-only.exe\`, the command line |
           | macOS | \`wheelhouse-${TAG}-macos-*.dmg\` |
           | Linux | \`wheelhouse-${TAG}-x86_64.flatpak\` (\`flatpak install --user\` it), the snap (\`sudo snap install --dangerous\` it), or \`wheelhouse-${TAG}-linux-x86_64.tar.gz\`: the app and the command line, for a system with GTK 4 and libadwaita |
 
