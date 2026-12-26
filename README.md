@@ -198,9 +198,9 @@ the disk is fixed without losing anything, also after asking.
 ### Changing features or updating
 
 To change features or move to a newer build, install again: on an iPod
-that runs custom firmware the app starts with **Update only** (Windows and
-macOS: **Just update the firmware**; `wheelhouse update` on the command
-line). This skips the bootloader step, and DFU mode too once your iPod's firmware is
+that runs custom firmware the app starts with **Update only** (macOS:
+**Just update the firmware**; `wheelhouse update` on the command line).
+This skips the bootloader step, and DFU mode too once your iPod's firmware is
 cached.
 
 ## Restoring Apple's firmware
