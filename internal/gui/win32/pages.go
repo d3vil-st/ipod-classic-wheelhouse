@@ -1256,7 +1256,7 @@ func (w *window) uninstallPage() *page {
 }
 
 // exeName is the file name the program runs as (the release names it
-// wheelhouse-<version>-windows-x64.exe).
+// wheelhouse-<version>-windows-x64-app.exe).
 func exeName() string {
 	if exe, err := os.Executable(); err == nil {
 		return filepath.Base(exe)

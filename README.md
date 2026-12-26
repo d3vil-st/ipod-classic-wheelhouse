@@ -145,7 +145,7 @@ Get the latest build from the
 page:
 
 - **Linux:** a `.tar.gz` (app and command line), a Flatpak or a snap
-- **Windows:** `wheelhouse-…-windows-x64.exe` (the app) or the
+- **Windows:** `wheelhouse-…-windows-x64-app.exe` (the app) or the
   `…-cli-only.exe` command line
 - **macOS (Apple Silicon):** a `.dmg`
 
