@@ -108,6 +108,12 @@ jobs:
             $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
             if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
           }
+          # Once more as on a display of 150 %.
+          $env:WHEELHOUSE_GUI_SCHEME = 'light'
+          $env:WHEELHOUSE_GUI_DPI = '144'
+          $env:WHEELHOUSE_GUI_SHOTS = "$out\dpi150"
+          $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
           (Get-Item dist\windows\wheelhouse.exe).Length
           Get-ChildItem $out
           # The app's own log (internal/gui/win32/diag.go): the shots, or why not.

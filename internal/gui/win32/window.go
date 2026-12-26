@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"strconv"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -33,6 +34,7 @@ type window struct {
 	hwnd     uintptr
 	instance uintptr
 	dpi      int
+	asDPI    int // the demo: this DPI, whatever the display\'s
 	fonts    [nFonts]uintptr
 	icons    []uintptr // the window's icons, freed on a DPI change
 	back     *control
@@ -100,6 +102,9 @@ func Run() int {
 
 	// 600 x 720 dip: fits a laptop screen; longer pages scroll.
 	dpi := int(call(procGetDpiForSystem))
+	if d, err := strconv.Atoi(os.Getenv("WHEELHOUSE_GUI_DPI")); demo && err == nil {
+		dpi, w.asDPI = d, d // for the screenshots: as on a display of this scale
+	}
 	r := rect{0, 0, int32(600 * dpi / 96), int32(720 * dpi / 96)}
 	call(procAdjustWindowRectExForDpi, ptr(&r), wsOverlappedWindow, 0, 0, uintptr(dpi))
 	w.hwnd = call(procCreateWindowExW, wsExControlParent,
@@ -111,6 +116,9 @@ func Run() int {
 		return 1
 	}
 	w.dpi = int(call(procGetDpiForWindow, w.hwnd))
+	if w.asDPI != 0 {
+		w.dpi = w.asDPI
+	}
 	w.makeFonts()
 	dressFrame(w.hwnd)
 	w.back = w.addTo(w.hwnd, kGlyph, "Back", fIcon, cText)
@@ -191,7 +199,6 @@ func (w *window) makeFonts() {
 	// than its usual 12 (Settings › Accessibility › Text size).
 	scale := max(float64(-ncm.MessageFont.Height)*96/12/float64(w.dpi), 1)
 	base := logFont{Weight: 400, CharSet: 1, Quality: 5} // ClearType
-	face := w.firstFace("Segoe UI Variable Text", "Segoe UI")
 	icons := w.firstFace("Segoe Fluent Icons", "Segoe MDL2 Assets")
 	mk := func(dip float64, weight int32, face string) uintptr {
 		lf := base
@@ -200,10 +207,10 @@ func (w *window) makeFonts() {
 		copy(lf.FaceName[:31], syscall.StringToUTF16(face))
 		return call(procCreateFontIndirectW, ptr(&lf))
 	}
-	w.fonts[fBody] = mk(14, 400, face)
-	w.fonts[fBold] = mk(14, 600, face)
-	w.fonts[fHeading] = mk(20, 600, face)
-	w.fonts[fCaption] = mk(12, 400, face)
+	w.fonts[fBody] = mk(14, 400, "Segoe UI")
+	w.fonts[fBold] = mk(14, 600, "Segoe UI Semibold")
+	w.fonts[fHeading] = mk(20, 600, "Segoe UI Semibold")
+	w.fonts[fCaption] = mk(12, 400, "Segoe UI")
 	w.fonts[fMono] = mk(13, 400, "Consolas")
 	w.fonts[fIcon] = mk(16, 400, icons)
 
@@ -431,6 +438,9 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 	case wmGetMinMaxInfo:
 		mm := at[minMaxInfo](lp)
 		mm.MinTrackSize = point{int32(w.s(440)), int32(w.s(420))}
+		if w.asDPI != 0 {
+			mm.MaxTrackSize = point{8000, 8000} // larger than the runner's screen
+		}
 		return 0, true
 	case wmDpiChanged:
 		old := w.dpi

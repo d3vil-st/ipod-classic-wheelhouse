@@ -9,8 +9,7 @@ import (
 	"unsafe"
 )
 
-// The widgets: Windows' own controls (STATIC, BUTTON, EDIT, the progress
-// bar), the buttons drawn here in Windows 11's look (custom draw: they stay
+// The widgets: Windows' own controls (STATIC, BUTTON, EDIT), the buttons drawn here in Windows 11's look (custom draw: they stay
 // what they are to the keyboard and to a screen reader), and a few painted
 // ones. Pages lay them out: a scrolling column of rows, each row one or more
 // controls side by side. Sizes are in device-independent pixels (dip),
@@ -71,7 +70,6 @@ const (
 	kExpander // more rows below
 	kLog
 	kField
-	kProgress
 	kPaint
 )
 
@@ -97,7 +95,7 @@ type control struct {
 	line    string // a card's second line
 	value   string // a tool's or a menu's, at the right
 	open    bool   // an expander's
-	height  int    // dip: a log's or a progress bar's
+	height  int    // dip: a log's
 	page    *page  // nil: the window's own
 	onClick func()
 	// Painted controls: their height for a width, and their drawing.
@@ -114,12 +112,8 @@ func (c *control) bg() uint32 {
 
 // dress gives the parts Windows draws the theme's colours.
 func (c *control) dress() {
-	switch c.kind {
-	case kLog:
+	if c.kind == kLog {
 		dressScroll(c.hwnd)
-	case kProgress:
-		sendMessage(c.hwnd, pbmSetBarColour, 0, uintptr(theme.accent))
-		sendMessage(c.hwnd, pbmSetBkColour, 0, uintptr(theme.track))
 	}
 }
 
@@ -230,7 +224,7 @@ func (w *window) newPageIn(parent uintptr, title string, style uintptr) *page {
 	p := &page{w: w, title: title}
 	p.hwnd = call(procCreateWindowExW, wsExControlParent,
 		uintptr(unsafe.Pointer(utf16(pageClass))), 0,
-		wsChild|wsClipChildren|style, 0, 0, 0, 0, parent, 0, w.instance, 0)
+		wsChild|wsClipChildren|wsClipSiblings|style, 0, 0, 0, 0, parent, 0, w.instance, 0)
 	pages[p.hwnd] = p
 	dressScroll(p.hwnd)
 	return p
@@ -284,7 +278,7 @@ func (p *page) add(k kind, text string, font fontRole, color colorRole) *control
 
 func (w *window) addTo(parent uintptr, k kind, text string, font fontRole, color colorRole) *control {
 	class := "STATIC"
-	style := uintptr(wsChild)
+	style := uintptr(wsChild | wsClipSiblings) // a dialog may be over it
 	switch k {
 	case kLabel:
 		style |= ssLeft | ssNoPrefix
@@ -300,8 +294,6 @@ func (w *window) addTo(parent uintptr, k kind, text string, font fontRole, color
 		class, style = "EDIT", style|esMultiLine|esReadOnly|esAutoVScroll|wsVScroll|wsTabStop
 	case kField:
 		class, style = "EDIT", style|esReadOnly|esAutoHScroll
-	case kProgress:
-		class, style = "msctls_progress32", style|pbsSmooth
 	case kPaint:
 		class = paintClass
 	}
@@ -315,10 +307,6 @@ func (w *window) addTo(parent uintptr, k kind, text string, font fontRole, color
 	case kLog:
 		sendMessage(c.hwnd, emSetLimit, 0, 0)
 		c.height = 180
-	case kProgress:
-		call(procSetWindowTheme, c.hwnd, ptrString(""), ptrString("")) // flat, in our colours
-		sendMessage(c.hwnd, pbmSetRange32, 0, 1000)
-		c.height = 4
 	}
 	c.dress()
 	controls[c.id] = c
@@ -805,7 +793,7 @@ func (w *window) height(hdc uintptr, c *control, width int) int {
 		return w.cardHeight(hdc, c, width)
 	case kField:
 		return w.textHeight(hdc, c.font, "Ag", 1<<15) + s(2)
-	case kLog, kProgress:
+	case kLog:
 		return s(c.height)
 	case kPaint:
 		return c.measure(hdc, width)

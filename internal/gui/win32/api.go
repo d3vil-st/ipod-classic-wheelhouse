@@ -138,13 +138,6 @@ const (
 	emScrollCaret = 0x00B7
 	emReplaceSel  = 0x00C2
 	emSetLimit    = 0x00C5
-
-	pbmSetPos     = 0x0402
-	pbmSetRange32 = 0x0406
-
-	pbmSetBarColour = 0x0409
-	pbmSetBkColour  = 0x2001
-	pbsSmooth       = 0x1
 )
 
 // Scrolling, showing, positioning, drawing.

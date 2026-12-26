@@ -5,6 +5,7 @@
 package win32
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -12,12 +13,15 @@ import (
 	"path/filepath"
 	"syscall"
 	"unsafe"
+
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/flow"
 )
 
 // The homepage's screenshots (WHEELHOUSE_GUI_DEMO=shots): the demo, clicked
 // through on a timer as the GTK app's autoplayShots, saving the window at
 // each page as <WHEELHOUSE_GUI_SHOTS>/<name>-<light|dark>.png
-// (WHEELHOUSE_GUI_SCHEME).
+// (WHEELHOUSE_GUI_SCHEME); the x- ones are for looking at, not for the
+// homepage.
 
 var (
 	dwmapi = syscall.NewLazyDLL("dwmapi.dll")
@@ -72,11 +76,12 @@ func (w *window) autoplayShots() {
 		2:  func() { shot("welcome") },
 		3:  func() { w.push(w.detectPage()) },
 		9:  func() { shot("choose") },
-		10: func() { w.top().scrollTo(1 << 20) },
-		11: func() { shot("choose2") },
+		10: func() { w.press("Advanced"); w.post(func() { w.post(func() { w.top().scrollTo(1 << 20) }) }) },
+		11: func() { shot("x-advanced") },
 		12: func() { w.confirmInstall("2.0.4", "full", "everything", demoInfo().FireWireGUID) },
 		14: func() { shot("confirm") },
 		16: func() { w.click("Install") },
+		18: func() { shot("x-instruct") },
 		28: func() { shot("progress") }, // flashing
 		36: func() { shot("done") },
 		37: func() { w.openScreen() }, // the iPod Screen, on the demo's pretend iPod
@@ -100,7 +105,22 @@ func (w *window) autoplayShots() {
 				call(procPostMessageW, screenWin.hwnd, wmClose, 0, 0)
 			}
 		},
-		47: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
+		47: func() { w.popToRoot() },
+		49: func() { w.press("About this iPod") },
+		50: func() { shot("x-about") },
+		51: func() { w.about() },
+		52: func() { shot("x-version") },
+		53: func() {
+			w.closeDialog()
+			w.runFlow("Installing", flow.Stages["install"], func(ui flow.UI) error {
+				ui.Step(1, 8, "Read the iPod")
+				ui.Step(6, 8, "Flash the custom firmware")
+				return flow.WithOutcome(errors.New("the iPod stopped answering (demo)"), true, "")
+			})
+		},
+		54: func() { w.press("Details") },
+		55: func() { shot("x-failed") },
+		56: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
 	}
 	t := 0
 	w.every(shotsTimer, 1000, func() {
@@ -109,6 +129,17 @@ func (w *window) autoplayShots() {
 			f()
 		}
 	})
+}
+
+// press clicks the top page's control labelled text.
+func (w *window) press(text string) {
+	for _, c := range w.top().ctls {
+		if c.text == text && c.onClick != nil {
+			c.onClick()
+			return
+		}
+	}
+	diag("shots: no %q", text)
 }
 
 // click presses the open dialog's button labelled text.

@@ -851,11 +851,13 @@ type progress struct {
 	note        string // the last thing the flow said
 	writing     bool   // it can't be stopped now
 	ended       bool
+	last        string // then the hint
 	head        *control
 	list        *control
 	instruct    *control
 	instructRow *row
-	bar         *control
+	bar         *control // painted: at is its part done
+	at          float64
 	barRow      *row
 	barText     *control
 	barTextRow  *row
@@ -894,7 +896,17 @@ func (w *window) runFlowEnd(title string, stages []string, run func(flow.UI) err
 	pr.instructRow = p.row(16, pr.instruct).hide()
 	pr.outcome = p.banner("", "", cSuccess)
 	pr.outRow = p.row(16, pr.outcome).hide()
-	pr.bar = p.add(kProgress, "", fBody, cText)
+	pr.bar = p.add(kPaint, "", fBody, cText)
+	pr.bar.measure = func(uintptr, int) int { return w.s(4) }
+	pr.bar.paint = func(hdc uintptr, r rect) {
+		width, height := float64(r.Right), float64(r.Bottom)
+		g := newGfx(hdc)
+		g.round(0, height/4, width, height/2, height/4, theme.track)
+		if done := width * pr.at; done >= height {
+			g.round(0, 0, done, height, height/2, theme.accent)
+		}
+		g.close()
+	}
 	pr.barRow = p.row(20, pr.bar).hide()
 	pr.barText = p.label("", fCaption, cDim)
 	pr.barTextRow = p.row(6, pr.barText).hide()
@@ -942,7 +954,7 @@ func (w *window) runFlowEnd(title string, stages []string, run func(flow.UI) err
 func (pr *progress) hint() string {
 	switch {
 	case pr.ended:
-		return ""
+		return pr.last
 	case pr.writing:
 		return keepConnected + " This step can't be stopped."
 	case pr.note != "":
@@ -1062,7 +1074,8 @@ func (pr *progress) Progress(label string, fraction float64) {
 			pr.barRow.hidden, pr.barTextRow.hidden = false, false
 			pr.p.relayout()
 		}
-		sendMessage(pr.bar.hwnd, pbmSetPos, uintptr(fraction*1000), 0)
+		pr.at = fraction
+		call(procInvalidateRect, pr.bar.hwnd, 0, 0)
 		pr.barText.set(fmt.Sprintf("%s %.0f%%", label, fraction*100))
 	})
 }
@@ -1151,13 +1164,13 @@ func (pr *progress) finish(err error) {
 			w.pop()
 			pr.end.next()
 		}}
-	default:
-		pr.outcome.setBanner("Done", "You can disconnect the iPod once it shows its menu.", cSuccess)
+	default: // the heading says it, no notice too
+		pr.last = "You can disconnect the iPod once it shows its menu."
 	}
 	pr.stage(max(pr.current, 0), state)
 	pr.step = title
 	pr.refreshHead()
-	pr.outRow.hidden = false
+	pr.outRow.hidden = pr.last != ""
 	p.buttons(func(f *page) []*control {
 		out := []*control{f.button("Back to start", next == nil, w.popToRoot)}
 		if next != nil {
