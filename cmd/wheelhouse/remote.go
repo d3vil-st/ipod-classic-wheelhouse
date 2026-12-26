@@ -229,9 +229,25 @@ func remoteServe(args []string) error {
 			}
 		}
 	}()
-	s := remote.Session{
+	screenSession(*demo, func(img *image.RGBA) {
+		var b bytes.Buffer
+		if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img); err != nil {
+			return
+		}
+		emit(map[string]any{"event": "frame", "columns": img.Rect.Dx(), "rows": img.Rect.Dy(),
+			"png": base64.StdEncoding.EncodeToString(b.Bytes())})
+	}, func(screen, caption string, needsAccess bool) {
+		emit(map[string]any{"event": "state", "screen": screen, "caption": caption, "access": needsAccess})
+	}).Run(events, stop)
+	return nil
+}
+
+// screenSession is a session with the iPod in Screen Sharing, or with the
+// demo's pretend one.
+func screenSession(demo bool, show func(*image.RGBA), say func(screen, caption string, needsAccess bool)) remote.Session {
+	return remote.Session{
 		Open: func() (remote.Device, uint8, uint8, error) {
-			if *demo {
+			if demo {
 				return remote.NewDemo(), remote.DemoIn, remote.DemoOut, nil
 			}
 			d, err := device.OpenScreenSharing()
@@ -240,21 +256,10 @@ func remoteServe(args []string) error {
 			}
 			return d, d.In, d.Out, nil
 		},
-		Show: func(img *image.RGBA) {
-			var b bytes.Buffer
-			if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img); err != nil {
-				return
-			}
-			emit(map[string]any{"event": "frame", "columns": img.Rect.Dx(), "rows": img.Rect.Dy(),
-				"png": base64.StdEncoding.EncodeToString(b.Bytes())})
-		},
-		Say: func(screen, caption string, needsAccess bool) {
-			emit(map[string]any{"event": "state", "screen": screen, "caption": caption, "access": needsAccess})
-		},
+		Show:   show,
+		Say:    say,
 		Advice: func(err error) (string, string, bool) { return device.ScreenAdvice(err, false) },
 	}
-	s.Run(events, stop)
-	return nil
 }
 
 // parseRemoteInput reads one of remote serve's input lines.

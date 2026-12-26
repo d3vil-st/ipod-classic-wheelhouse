@@ -18,7 +18,7 @@ import (
 // line, for front ends that run wheelhouse as a subprocess (the macOS app;
 // any other native UI). Every object has "event":
 //
-//	{"event":"step","n":1,"total":8,"title":"..."}
+//	{"event":"step","n":1,"total":8,"title":"...","stage":"..."}  (stage: StageOf)
 //	{"event":"info","text":"..."}
 //	{"event":"log","text":"..."}          (for the log only, not the step's status)
 //	{"event":"instruct","text":"..."}
@@ -64,6 +64,7 @@ type jsonStep struct {
 	N     int    `json:"n"`
 	Total int    `json:"total"`
 	Title string `json:"title"`
+	Stage string `json:"stage"`
 }
 
 type jsonText struct {
@@ -167,7 +168,7 @@ func (j *JSONUI) NoAnswers() {
 func (j *JSONUI) Abortable(ok bool) { j.emit(jsonAbortable{"abortable", ok}) }
 
 func (j *JSONUI) Step(n, total int, title string) {
-	j.emit(jsonStep{"step", n, total, title})
+	j.emit(jsonStep{"step", n, total, title, StageOf(title)})
 }
 func (j *JSONUI) Info(text string)     { j.emit(jsonText{"info", text}) }
 func (j *JSONUI) Log(text string)      { j.emit(jsonText{"log", text}) }
@@ -348,16 +349,29 @@ type FeaturesJSON struct {
 	// ("bt+clicker+plugins"). A firmware not listed installs the feature
 	// sets in Embedded.
 	Plugins map[string][]bundle.Feature `json:"plugins"`
+	// Offers: per firmware, the page that chooses features: its groups and
+	// their rows' short texts (bundle.OfferGroups); Demo is the demo
+	// variant's row, Demos the firmwares this build has it for.
+	Offers map[string][]bundle.OfferGroup `json:"offers"`
+	Demo   bundle.Offer                   `json:"demo"`
+	Demos  []string                       `json:"demos"`
+	// Stages: per flow (install, update, restore, partition) its stages.
+	Stages map[string][]string `json:"stages"`
 }
 
 // Features returns FeaturesJSON for this build.
 func Features() FeaturesJSON {
 	out := FeaturesJSON{Manifest: bundle.Features(), Embedded: map[string][]string{},
-		AlwaysOn: bundle.AlwaysOn, Plugins: map[string][]bundle.Feature{}}
+		AlwaysOn: bundle.AlwaysOn, Plugins: map[string][]bundle.Feature{},
+		Offers: map[string][]bundle.OfferGroup{}, Demo: bundle.DemoOffer, Demos: []string{}, Stages: Stages}
 	for _, id := range bundle.EmbeddedRecipes() {
 		out.Embedded[id.Firmware] = append(out.Embedded[id.Firmware], id.Profile)
 		if id.Profile == bundle.BaseProfile {
 			out.Plugins[id.Firmware] = bundle.InstallFeatures(id.Firmware)
+			out.Offers[id.Firmware] = bundle.OfferGroups(id.Firmware)
+			if _, ok := bundle.InstallVariants(id.Firmware)["demo"]; ok {
+				out.Demos = append(out.Demos, id.Firmware)
+			}
 		}
 	}
 	return out

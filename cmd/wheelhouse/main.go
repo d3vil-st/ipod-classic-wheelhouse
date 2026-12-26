@@ -58,6 +58,8 @@ Commands:
   remote     The iPod's screen and buttons over USB (the Screen sharing
              plugin, Settings > USB Mode on Screen Sharing): info, shot out.png,
              key <button>..., wheel <steps>... ("wheelhouse remote help").
+  web        WheelHouse in a browser, on this computer or another on your
+             network: it prints the address to open ("wheelhouse web --help").
   profiles   List the features this build can install, and how to combine them.
   features   --json: the feature manifest and embedded recipes, for front ends.
   setup-usb  Optional, Linux: always let your user reach the iPod, so
@@ -401,31 +403,17 @@ func main() {
 			fmt.Fprintln(os.Stderr, "remote:", err)
 			os.Exit(1)
 		}
+	case "web", "--serve":
+		if err := runWeb(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "web:", err)
+			os.Exit(1)
+		}
 	case "status":
 		// For front ends: is an iPod connected, in which mode, and can
 		// this user reach it (a quick check, nothing is claimed). ipods
 		// lists every iPod connected; ipods_error is the refusal while
 		// there is more than one ("" otherwise).
-		diskMode, dfu := device.Present()
-		access := platform.CheckUSBAccess()
-		ipods, several := flow.Attached()
-		usbMode := ""
-		if !diskMode && !dfu {
-			usbMode = device.USBDeviceMode() // a plugin's USB device: Screen Sharing, the USB DAC
-		}
-		status := map[string]any{"disk_mode": diskMode, "dfu": dfu, "usb_mode": usbMode,
-			"ipods": ipods, "ipods_error": several,
-			"usb_access": access.OK, "usb_access_note": access.Reason,
-			"sandbox": platform.Sandbox()}
-		if device.VideoSupport {
-			video := false
-			for _, p := range ipods {
-				video = video || p.Kind == device.KindVideo
-			}
-			// An iPod with video (5G/5.5G) is connected.
-			status["ipod_video"] = video
-		}
-		printJSON(status)
+		printJSON(statusJSON())
 	case "setup-usb":
 		fs := flag.NewFlagSet("setup-usb", flag.ExitOnError)
 		remove := fs.Bool("remove", false, "remove the udev rule instead")
@@ -535,6 +523,30 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usage)
 		os.Exit(2)
 	}
+}
+
+// statusJSON is `wheelhouse status`.
+func statusJSON() map[string]any {
+	diskMode, dfu := device.Present()
+	access := platform.CheckUSBAccess()
+	ipods, several := flow.Attached()
+	usbMode := ""
+	if !diskMode && !dfu {
+		usbMode = device.USBDeviceMode() // a plugin's USB device: Screen Sharing, the USB DAC
+	}
+	status := map[string]any{"disk_mode": diskMode, "dfu": dfu, "usb_mode": usbMode,
+		"ipods": ipods, "ipods_error": several,
+		"usb_access": access.OK, "usb_access_note": access.Reason,
+		"sandbox": platform.Sandbox()}
+	if device.VideoSupport {
+		video := false
+		for _, p := range ipods {
+			video = video || p.Kind == device.KindVideo
+		}
+		// An iPod with video (5G/5.5G) is connected.
+		status["ipod_video"] = video
+	}
+	return status
 }
 
 // videoOpts are install's and update's options for the 5.5G (--fw 1.3).

@@ -1,0 +1,148 @@
+{
+ "demo": {
+  "name": "demo",
+  "title": "Demo Bluetooth module",
+  "line": "Try the Bluetooth menus with no module fitted"
+ },
+ "demos": [
+  "2.0.4"
+ ],
+ "manifest": {
+  "presets": {
+   "default": {
+    "2.0.4": [
+     "bt",
+     "clicker",
+     "clock24"
+    ]
+   }
+  },
+  "variants": {
+   "demo": {
+    "needs_any": [
+     "bt",
+     "ble"
+    ]
+   }
+  }
+ },
+ "offers": {
+  "2.0.4": [
+   {
+    "title": "Bluetooth",
+    "line": "Needs an FSC-BT1036 module in the iPod",
+    "choice": true,
+    "features": [
+     {
+      "name": "bt",
+      "title": "Audio",
+      "line": "Play to headphones and speakers"
+     },
+     {
+      "name": "ble",
+      "title": "Audio and phone companion",
+      "line": "A phone can also show and control what plays"
+     }
+    ]
+   },
+   {
+    "title": "Music",
+    "features": [
+     {
+      "name": "formats",
+      "title": "FLAC, Opus and Vorbis",
+      "line": "Play these formats without converting them"
+     },
+     {
+      "name": "albumyear",
+      "title": "Album year",
+      "line": "Shown in album lists and on Now Playing"
+     },
+     {
+      "name": "waveform",
+      "title": "Waveform seek bar",
+      "line": "The position bar shows the track's waveform"
+     },
+     {
+      "name": "badge",
+      "title": "Format badge",
+      "line": "Now Playing shows the track's format and quality"
+     }
+    ]
+   },
+   {
+    "title": "With a computer",
+    "features": [
+     {
+      "name": "usbdac",
+      "title": "USB sound card",
+      "line": "Hear the computer through the iPod"
+     },
+     {
+      "name": "remote",
+      "title": "Screen sharing",
+      "line": "See and control the iPod on a computer"
+     }
+    ]
+   },
+   {
+    "title": "On the iPod",
+    "features": [
+     {
+      "name": "clicker",
+      "title": "Clicker",
+      "line": "Choose where the wheel's click plays"
+     },
+     {
+      "name": "clock24",
+      "title": "24-hour clock",
+      "line": "For the clock on Now Playing"
+     },
+     {
+      "name": "battery",
+      "title": "Battery percentage",
+      "line": "In the status bar"
+     },
+     {
+      "name": "plugins",
+      "title": "Plugins menu",
+      "line": "Switch features on and off on the iPod"
+     }
+    ]
+   },
+   {
+    "title": "Advanced",
+    "advanced": true,
+    "features": [
+     {
+      "name": "simpleiap",
+      "title": "Simple iAP",
+      "line": "Accessories can browse the library without authentication"
+     }
+    ]
+   }
+  ]
+ },
+ "stages": {
+  "install": [
+   "Prepare the firmware",
+   "Install the bootloader patch",
+   "Write the firmware",
+   "Restart and check"
+  ],
+  "partition": [
+   "Find the iPod",
+   "Check the music partition"
+  ],
+  "restore": [
+   "Prepare the firmware",
+   "Write the firmware",
+   "Restart and check"
+  ],
+  "update": [
+   "Prepare the firmware",
+   "Write the firmware",
+   "Restart and check"
+  ]
+ }
+}

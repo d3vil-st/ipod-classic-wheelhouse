@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en" data-mode="demo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>WheelHouse</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="note" role="status" hidden></div>
+<header>
+  <button id="back" class="flat" aria-label="Back" hidden><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
+  <h1 id="title">WheelHouse</h1>
+  <button id="help" class="flat" aria-label="Controls" title="Controls" hidden>?</button>
+  <button id="menu" class="flat" aria-label="About WheelHouse" title="About WheelHouse"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.3v4M8 4.6v.2"/></svg></button>
+</header>
+<main id="page" tabindex="-1"><p class="dim">Loading…</p></main>
+<dialog id="dialog"></dialog>
+<noscript>WheelHouse in a browser needs JavaScript.</noscript>
+</body>
+</html>
