@@ -24,9 +24,6 @@
 #
 #   scripts/flatpak-build.sh
 #   scripts/screenshots-linux.py --out site/img/linux --scheme light --flatpak build-flatpak/build  (and dark)
-#
-# but for site/img/linux/screen-*.png: the iPod Screen window with a real
-# iPod in Screen Sharing.
 name: screenshots
 
 on:
