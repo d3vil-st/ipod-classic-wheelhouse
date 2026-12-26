@@ -30,7 +30,8 @@ import (
 //	    end's answer, which the program reading it hands to Answer; kind:
 //	    "erase-data" (may the music partition be erased; a no stops the
 //	    flow) or "format" (format a disk that has no filesystem; a no goes
-//	    on without); choices: the filesystems to offer, the default first)
+//	    on without) or "fix-table" (shorten the partition table's entry;
+//	    nothing is lost); choices: the filesystems to offer, the default first)
 //	{"event":"done"}                      (Finish(nil))
 //	{"event":"error","message":"...","aborted":true,"written":false,"note":"..."}
 //	    (Finish(err); aborted: stopped by the user; written: something was

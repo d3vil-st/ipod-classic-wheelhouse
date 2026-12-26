@@ -200,6 +200,7 @@ async function choose() {
       const bluetooth = f.manifest.variants.demo.needs_any.some((n) => list.includes(n));
       const profile = (list.join("+") || "core") + (demo && bluetooth ? "+demo" : "");
       const titles = groups.flatMap((g) => g.features.filter((o) => list.includes(o.name)).map((o) => g.choice ? "Bluetooth " + o.title.toLowerCase() : o.title));
+      if (demo && bluetooth) titles.push(f.demo.title);
       const what = titles.length ? "With " + titles.join(", ") + "." : "With no features: only to check that the iPod starts custom firmware.";
       const ok = await ask(update ? "Update the custom firmware?" : "Install custom firmware?", [what,
         update ? "Keep the iPod connected until it is done." : "Keep the iPod connected until it is done. WheelHouse will ask you to hold two of its buttons. "
@@ -260,16 +261,23 @@ function flowEvent(e) {
 }
 const stagesOf = (flow) => info.features.stages[flow] ?? [];
 
-/** The flow's question: may the music partition be erased. */
+// The flow's questions (internal/flow's ErasePrompter): title, no, yes, and
+// whether the yes destroys something. One not here is answered no.
+const questions = {
+  "erase-data": ["Erase the music partition?", "Don't erase", "Erase", true],
+  "format": ["Format the disk?", "Don't format", "Format", false],
+  "fix-table": ["Fix the partition table?", "Leave it", "Fix it", false],
+};
+
 async function question(e) {
+  if (!questions[e.kind]) return act("answer", { erase: false });
+  const [title, no, go, destroys] = questions[e.kind];
   const names = { fat32: "FAT32 (Windows and Linux)", hfsplus: "HFS+ (Mac)" };
   const pick = e.choices.length > 1 ? el("select", { ariaLabel: "Filesystem", style: "max-width:100%" },
     ...e.choices.map((c) => el("option", { value: c }, names[c] ?? c))) : null;
   let over = false;
   run.question = () => { over = true; dialog.close(); };
-  const format = e.kind === "format";
-  const yes = await ask(format ? "Format the disk?" : "Erase the music partition?", e.text,
-    [[format ? "Don't format" : "Don't erase", null], [format ? "Format" : "Erase", true, ".danger"]], pick);
+  const yes = await ask(title, e.text, [[no, null], [go, true, destroys ? ".danger" : ".main"]], pick);
   run.question = null;
   if (!over) act("answer", { erase: !!yes, filesystem: yes ? pick?.value ?? e.choices[0] : "" });
 }
