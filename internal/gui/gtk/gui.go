@@ -359,18 +359,18 @@ func (w *window) welcomePage() *ui.NavigationPage {
 
 	tools := ui.NewPreferencesGroup()
 	tools.SetTitle("Tools")
-	tool := func(title, line, action string, run func()) *ui.Button {
+	tool := func(title, line, action string, run func()) (*ui.ActionRow, *ui.Button) {
 		row, b := newRow(title, line), ui.NewButtonWithLabel(action)
 		b.SetVAlign(ui.AlignCenter)
 		b.ConnectClicked(run)
 		row.AddSuffix(b)
 		row.SetActivatableWidget(b)
 		tools.Add(row)
-		return b
+		return row, b
 	}
-	tool("iPod Screen", "See and control the iPod on this computer", "Open", w.openScreen)
-	partition := tool("Music partition", "Check it, or format it", "Check…", w.confirmPartition)
-	restore := tool("Apple's firmware", "Put the original firmware back", "Restore…", func() {
+	screenRow, _ := tool("iPod Screen", "See and control the iPod on this computer", "Open", w.openScreen)
+	_, partition := tool("Music partition", "Check it, or format it", "Check…", w.confirmPartition)
+	_, restore := tool("Apple's firmware", "Put the original firmware back", "Restore…", func() {
 		if w.isVideo() {
 			w.confirmVideoRestore()
 			return
@@ -431,7 +431,8 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		install.SetSensitive(ready)
 		restore.SetSensitive(ready)
 		partition.SetSensitive(ready && diskMode)
-		showScreen.SetVisible(mode == "screen")
+		showScreen.SetVisible(mode == "screen") // then the one thing to do: not a tool too
+		screenRow.SetVisible(mode != "screen")
 		install.SetVisible(mode != "screen")
 		switch {
 		case several != "":

@@ -117,7 +117,7 @@ function connection() {
 
 function start() {
   const c = connection();
-  const install = button(ipod?.running_profile ? "Update or change features…" : "Install custom firmware…", () => choose(), c.screen ? "" : ".main");
+  const install = button(ipod?.running_profile ? "Update or change features…" : "Install custom firmware…", () => choose(), ".main");
   install.disabled = !c.ready;
   const restore = button("Restore…", () => restoreFlow());
   restore.disabled = !c.ready;
@@ -127,11 +127,12 @@ function start() {
   show("start", "WheelHouse",
     el("div.ipod", {}, icon(), el("div", {}, el("h2", {}, c.title), el("div.dim", {}, c.sub),
       c.state && el("div." + (c.bad ? "warn" : "ok"), {}, c.state), c.note && el("div.dim", {}, c.note))),
-    el("div.actions", {}, c.screen && button("Open the iPod Screen", screenPage, ".main"), install),
+    // In Screen Sharing the iPod Screen is the one thing to do: not a tool too.
+    el("div.actions", {}, c.screen ? button("Open the iPod Screen", screenPage, ".main") : install),
     status && !status.usb_access && el("p.do", {}, "WheelHouse can't reach the iPod yet: " + status.usb_access_note),
     el("h3", {}, "Tools"),
     el("div.card", {},
-      row("iPod Screen", "See and control the iPod here", button("Open", screenPage)),
+      !c.screen && row("iPod Screen", "See and control the iPod here", button("Open", screenPage)),
       row("Music partition", "Check it, or format it", check),
       row("Apple's firmware", "Put the original firmware back", restore)),
     c.details && el("details.card", { style: "margin-top:16px", open }, el("summary.row", {}, el("span", {}, "About this iPod")),
