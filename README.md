@@ -45,7 +45,7 @@ Choose any combination in the app:
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
   (Linux: in the app's menu; macOS: **Window › iPod Screen**; Windows: on the
   start page), drawn as an iPod you work with the mouse, the keyboard or a
-  touchpad. So far the window has been used with an iPod on Linux only
+  touchpad
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
