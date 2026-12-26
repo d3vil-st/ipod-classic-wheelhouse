@@ -7,6 +7,8 @@ package win32
 import (
 	"image"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -21,7 +23,8 @@ import (
 // Screen sharing plugin; internal/remote), drawn as an iPod classic, as the
 // GTK app's. A session's goroutine owns the USB interface
 // (remote.Session); the iPod's front is painted in software
-// (remote.Paint) into a DIB section, the text over it with GDI.
+// (remote.Paint) into a DIB section, over it what shows that the ring turns
+// (cue), the text and the help behind the "?".
 
 const screenClass = "wheelhouse.screen"
 
@@ -56,7 +59,18 @@ var screenKeys = map[uintptr]remote.Key{
 	0x20: remote.KeySpace, 0x21: remote.KeyPageUp, 0x22: remote.KeyPageDown,
 }
 
-const vkControl = 0x11
+const (
+	vkControl    = 0x11
+	wmSetCursor  = 0x0020
+	wmMouseLeave = 0x02A3
+	idcHand      = 32649
+	idcSizeNS    = 32645
+)
+
+var (
+	procTrackMouseEvent = user32.NewProc("TrackMouseEvent")
+	procSetCursor       = user32.NewProc("SetCursor")
+)
 
 // screenWindow is the open iPod Screen window (one at a time).
 type screenWindow struct {
@@ -68,6 +82,11 @@ type screenWindow struct {
 	scroll  remote.Scroll
 	held    map[uintptr]string // the button each key held down presses
 	pressed string             // drawn pressed: the gesture's or a key's
+	hover   remote.Part        // what the pointer is over
+	tracked bool               // Windows tells when the pointer leaves
+	coach   bool               // the bubble that points at the ring: the first time only
+	help    bool               // the "?" is open
+	onHelp  bool               // the pointer is over the "?"
 
 	frame            *image.RGBA // the iPod's last picture
 	message, caption string      // with no picture, what its screen says; the details under it
@@ -79,6 +98,7 @@ type screenWindow struct {
 	shellFor struct {
 		w, h    int
 		pressed string
+		dark    bool
 	}
 	memDC, dib uintptr
 	bits       []byte
@@ -96,7 +116,8 @@ func (w *window) openScreen() {
 		return
 	}
 	s := &screenWindow{events: make(chan remote.Event, 256), stop: make(chan struct{}),
-		held: map[uintptr]string{}, fonts: map[int32]uintptr{}, message: "Looking for the iPod…"}
+		held: map[uintptr]string{}, fonts: map[int32]uintptr{}, message: "Looking for the iPod…",
+		coach: os.Getenv("WHEELHOUSE_GUI_DEMO") != "shots" && !ringSeen()}
 	// The iPod at its screen's own size (a pixel for each of the screen's
 	// at 100%), and the two captions below it.
 	r := rect{0, 0, int32(w.s(int(math.Ceil((remote.BodyWidth + 4) * 320 / remote.ScreenWidth)))),
@@ -115,6 +136,7 @@ func (w *window) openScreen() {
 		sendMessage(s.hwnd, wmSetIcon, 1, w.icons[0])
 		sendMessage(s.hwnd, wmSetIcon, 0, w.icons[1])
 	}
+	dressFrame(s.hwnd)
 	call(procSetTimer, s.hwnd, screenWatchdog, 1000, 0)
 
 	show := func(img *image.RGBA) {
@@ -161,8 +183,42 @@ func (w *window) openScreen() {
 	call(procSetForegroundWindow, s.hwnd)
 }
 
-// screenFooter: the room under the iPod for the two captions (dip).
-const screenFooter = 52
+// screenFooter: the room under the iPod for the caption (dip), and beside it
+// the "?".
+const screenFooter = 40
+
+// helpButton is the "?"'s place, at the bottom right.
+func (s *screenWindow) helpButton() rect {
+	var r rect
+	call(procGetClientRect, s.hwnd, ptr(&r))
+	d := int32(app.s(32))
+	return rect{r.Right - d - int32(app.s(6)), r.Bottom - d - int32(app.s(4)), r.Right - int32(app.s(6)), r.Bottom - int32(app.s(4))}
+}
+
+func (r rect) has(x, y int) bool {
+	return x >= int(r.Left) && x < int(r.Right) && y >= int(r.Top) && y < int(r.Bottom)
+}
+
+// The bubble shows until the user has turned the drawn wheel once: a file in
+// WheelHouse's own folder says so.
+func ringSeenFile() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "WheelHouse", "ring-seen")
+}
+
+func ringSeen() bool {
+	_, err := os.Stat(ringSeenFile())
+	return err == nil
+}
+
+func setRingSeen() {
+	if f := ringSeenFile(); f != "" && os.MkdirAll(filepath.Dir(f), 0o755) == nil {
+		_ = os.WriteFile(f, nil, 0o644)
+	}
+}
 
 func (s *screenWindow) invalidate() { call(procInvalidateRect, s.hwnd, 0, 0) }
 
@@ -176,7 +232,11 @@ func (s *screenWindow) send(e remote.Event) {
 
 // follow redraws when the gesture's pressed button changed.
 func (s *screenWindow) follow() {
-	if s.pressed != s.gesture.Pressed {
+	if s.gesture.Turning && s.coach {
+		s.coach = false
+		setRingSeen()
+	}
+	if s.pressed != s.gesture.Pressed || s.gesture.Turning {
 		s.pressed = s.gesture.Pressed
 		s.invalidate()
 	}
@@ -209,6 +269,11 @@ func (s *screenWindow) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		s.invalidate()
 		return 0, true
 	case wmLButtonDown:
+		if s.help || s.helpButton().has(int(int16(loword(lp))), int(int16(hiword(lp)))) {
+			s.help = !s.help
+			s.invalidate()
+			return 0, true
+		}
 		call(procSetCapture, s.hwnd)
 		x, y := pointer()
 		s.gesture.Begin(x, y, s.send)
@@ -219,11 +284,45 @@ func (s *screenWindow) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 			x, y := pointer()
 			s.gesture.Move(x, y, s.send)
 			s.follow()
+		} else {
+			part, _ := remote.HitTest(pointer())
+			on := s.helpButton().has(int(int16(loword(lp))), int(int16(hiword(lp))))
+			if part != s.hover || on != s.onHelp {
+				s.hover, s.onHelp = part, on
+				s.invalidate()
+			}
+			if !s.tracked { // WM_MOUSELEAVE, once
+				tme := struct {
+					Size, Flags uint32
+					Hwnd        uintptr
+					Hover       uint32
+				}{Flags: 2, Hwnd: s.hwnd}
+				tme.Size = uint32(unsafe.Sizeof(tme))
+				s.tracked = call(procTrackMouseEvent, ptr(&tme)) != 0
+			}
 		}
 		return 0, true
+	case wmMouseLeave:
+		s.tracked, s.hover, s.onHelp = false, remote.PartNone, false
+		s.invalidate()
+		return 0, true
+	case wmSetCursor:
+		if loword(lp) != 1 { // HTCLIENT
+			return 0, false
+		}
+		id := map[remote.Part]uintptr{remote.PartRing: idcHand, remote.PartCenter: idcHand, remote.PartScreen: idcSizeNS}[s.hover]
+		if id == 0 || s.help {
+			id = idcArrow
+		}
+		call(procSetCursor, call(procLoadCursorW, 0, id))
+		return 1, true
+	case wmSettingChange:
+		app.retheme()
+		return 0, false
 	case wmLButtonUp:
 		s.gesture.End(s.send)
 		s.follow()
+		s.invalidate()
 		call(procReleaseCapture)
 		return 0, true
 	case wmCaptureChanged:
@@ -242,6 +341,13 @@ func (s *screenWindow) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		k, ok := screenKeys[wp]
 		if !ok {
 			return 0, false
+		}
+		if s.help { // any key closes it
+			if down {
+				s.help = false
+				s.invalidate()
+			}
+			return 0, true
 		}
 		if rows := remote.KeyRows(k); rows != 0 {
 			if down {
@@ -320,13 +426,14 @@ func (s *screenWindow) paint(hdc uintptr) {
 	}
 	footer := app.s(screenFooter)
 	s.layout = remote.Fit(float64(W), float64(max(1, H-footer)), 1.0)
-	bg := uint32(call(procGetSysColor, colorWindow)) // 0x00BBGGRR
-	if s.shell == nil || s.shellFor.w != W || s.shellFor.h != H || s.shellFor.pressed != s.pressed {
+	bg, shell := theme.bg, remote.SilverShell
+	if themeDark {
+		shell = remote.BlackShell
+	}
+	if s.shell == nil || s.shellFor.w != W || s.shellFor.h != H || s.shellFor.pressed != s.pressed || s.shellFor.dark != themeDark {
 		s.shell = image.NewRGBA(image.Rect(0, 0, W, H))
-		remote.Paint(s.shell, s.layout, remote.Look{Shell: remote.SilverShell, Pressed: s.pressed,
-			Background: remote.Colour{R: float64(bg&0xff) / 255, G: float64(bg>>8&0xff) / 255,
-				B: float64(bg>>16&0xff) / 255, A: 1}})
-		s.shellFor.w, s.shellFor.h, s.shellFor.pressed = W, H, s.pressed
+		remote.Paint(s.shell, s.layout, remote.Look{Shell: shell, Pressed: s.pressed, Background: colourOf(bg)})
+		s.shellFor.w, s.shellFor.h, s.shellFor.pressed, s.shellFor.dark = W, H, s.pressed, themeDark
 	}
 	img := s.shell
 	if s.frame != nil {
@@ -362,7 +469,7 @@ func (s *screenWindow) paint(hdc uintptr) {
 	dc := s.memDC
 	call(procSetBkMode, dc, transparent)
 	// MENU, on the wheel.
-	mx, my, mh, mc := remote.MenuLabel(s.layout, remote.SilverShell)
+	mx, my, mh, mc := remote.MenuLabel(s.layout, shell)
 	call(procSelectObject, dc, s.font(int32(math.Round(mh)), 600))
 	call(procSetTextColor, dc, uintptr(colourRef(mc)))
 	text(dc, "MENU", rect{int32(mx - mh*4), int32(my - mh), int32(mx + mh*4), int32(my + mh)}, dtCenter|dtSingleLine|dtVCenter)
@@ -401,21 +508,102 @@ func (s *screenWindow) paint(hdc uintptr) {
 			y += int32(heights[i]) + small/2
 		}
 	}
-	// Under the iPod: the details, and how to work it.
-	call(procSetTextColor, dc, uintptr(cDim.rgb()))
-	cap := int32(app.s(12))
-	call(procSelectObject, dc, s.font(cap, 400))
-	bottom := int32(H) - int32(app.s(6))
-	hint := "Drag round the wheel's ring, or scroll\n↑ ↓ move   → open   ← back   Space play"
-	text(dc, hint, rect{int32(app.s(8)), bottom - 2*cap - int32(app.s(4)), int32(W - app.s(8)), bottom}, dtCenter|dtWordBreak)
-	if s.caption != "" {
-		text(dc, s.caption, rect{int32(app.s(8)), bottom - 4*cap - int32(app.s(8)), int32(W - app.s(8)),
-			bottom - 2*cap - int32(app.s(4))}, dtCenter|dtWordBreak)
+	s.cue(dc)
+	// Under the iPod: the details, and the "?".
+	hb := s.helpButton()
+	app.put(dc, fCaption, theme.dim, s.caption, rect{int32(app.s(12)), int32(H - footer), hb.Left - int32(app.s(4)), int32(H)}, oneLine)
+	if s.onHelp || s.help {
+		g := newGfx(dc)
+		g.round(float64(hb.Left), float64(hb.Top), float64(hb.Right-hb.Left), float64(hb.Bottom-hb.Top), float64(app.s(4)), theme.cardLine)
+		g.close()
+	}
+	app.put(dc, fIcon, theme.text, glyphHelp, hb, dtCenter|dtSingleLine|dtVCenter)
+	if s.help {
+		s.drawHelp(dc, W, H-footer)
 	}
 	call(procBitBlt, hdc, 0, 0, uintptr(W), uintptr(H), dc, 0, 0, srcCopy)
 }
 
 const dtVCenter = 0x4
+
+// cue draws on the ring that it can be turned: arrows both ways while the
+// pointer is over it, a thumb and its trail while it is, and the first time
+// a bubble above it says so.
+func (s *screenWindow) cue(dc uintptr) {
+	l := s.layout
+	mm := func(v float64) float64 { return v * l.Scale }
+	cx, cy := l.X+mm(remote.WheelX), l.Y+mm(remote.WheelY)
+	at := func(deg, r float64) (float64, float64) {
+		sin, cos := math.Sincos(deg * math.Pi / 180)
+		return cx + mm(r)*cos, cy + mm(r)*sin
+	}
+	blue := hex(0x1a73e8)
+	g := newGfx(dc)
+	defer g.close()
+	if s.gesture.Turning {
+		deg, r := s.gesture.Angle*180/math.Pi, (remote.WheelRadius+remote.CenterRadius)/2
+		g.arc(cx, cy, mm(r), deg-50, 50, mm(7), blue, .25)
+		x, y := at(deg, r)
+		g.circle(x, y, mm(4), blue, .9)
+		return
+	}
+	if !s.coach && (s.hover != remote.PartRing || s.pressed != "") {
+		return
+	}
+	const r = 16.3
+	for _, a := range [][2]float64{{-62, 1}, {-118, -1}} {
+		to := a[0] + a[1]*38
+		g.arc(cx, cy, mm(r), a[0], a[1]*36, mm(.9), blue, 1)
+		x, y := at(to, r)
+		x1, y1 := at(to-a[1]*6, r-1.5)
+		x2, y2 := at(to-a[1]*6, r+1.5)
+		g.line(mm(.9), blue, x1, y1, x, y, x2, y2)
+	}
+	if s.coach {
+		top := cy - mm(remote.WheelY-49.5)
+		g.round(cx-mm(20.5), top, mm(41), mm(8.5), mm(2), blue)
+		g.polygon(blue, cx-mm(2), top+mm(8.3), cx+mm(2), top+mm(8.3), cx, top+mm(10.6))
+		call(procSelectObject, dc, s.font(int32(math.Round(mm(2.8))), 600))
+		call(procSetTextColor, dc, uintptr(hex(0xffffff)))
+		text(dc, "Drag round the ring to scroll", rect{int32(cx - mm(20.5)), int32(top), int32(cx + mm(20.5)), int32(top + mm(8.5))},
+			dtCenter|dtSingleLine|dtVCenter)
+	}
+}
+
+// drawHelp is what the "?" opens: how to work the drawn iPod.
+func (s *screenWindow) drawHelp(dc uintptr, W, H int) {
+	groups := remote.Controls("Ctrl", "Enter", "touchpad")
+	d := app.s
+	width := min(W-d(24), d(400))
+	inner := width - d(32)
+	how := inner * 48 / 100
+	rowHeight := func(row [2]string) int {
+		return max(app.textHeight(dc, fBody, row[0], inner-how-d(8)), app.textHeight(dc, fBody, row[1], how)) + d(7)
+	}
+	height := d(24)
+	for _, h := range groups {
+		height += d(30)
+		for _, row := range h.Rows {
+			height += rowHeight(row)
+		}
+	}
+	x, y := (W-width)/2, max((H-height)/2, d(8))
+	g := newGfx(dc)
+	g.round(float64(x-1), float64(y-1), float64(width+2), float64(height+2), float64(d(9)), theme.buttonBase)
+	g.round(float64(x), float64(y), float64(width), float64(height), float64(d(8)), theme.card)
+	g.close()
+	left, right := x+d(16), x+d(16)+inner
+	y += d(12)
+	for _, h := range groups {
+		app.put(dc, fBold, theme.text, h.Title, rect{int32(left), int32(y), int32(right), int32(y + d(28))}, oneLine)
+		y += d(30)
+		for _, row := range h.Rows {
+			app.put(dc, fBody, theme.text, row[0], rect{int32(left), int32(y), int32(right - how - d(8)), int32(y + d(80))}, wrapped)
+			app.put(dc, fBody, theme.dim, row[1], rect{int32(right - how), int32(y), int32(right), int32(y + d(80))}, wrapped|dtRight)
+			y += rowHeight(row)
+		}
+	}
+}
 
 // text draws s in r.
 func text(dc uintptr, s string, r rect, flags uintptr) {

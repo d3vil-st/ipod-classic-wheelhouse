@@ -6,6 +6,7 @@ package win32
 
 import (
 	"errors"
+	"math"
 	"os"
 	"runtime"
 	"sync"
@@ -22,7 +23,8 @@ const (
 
 	iconID = 1 // tools/winres: the icon group
 
-	topBar = 52 // dip: the back button and the page title
+	topBar  = 48 // dip: Back and the page's title (not on the start page)
+	footBar = 60 // dip: the bar with a page's buttons
 )
 
 // window is the app's one window: a top bar (Back, the page's title) over
@@ -33,9 +35,9 @@ type window struct {
 	dpi      int
 	fonts    [nFonts]uintptr
 	icons    []uintptr // the window's icons, freed on a DPI change
-	logo     uintptr   // the welcome page's icon, at its size
-	back     uintptr
-	heading  uintptr
+	back     *control
+	heading  *control
+	dialog   *dialog // the open one
 	stack    []*page
 	nextID   uint16
 	running  bool // a flow is writing to the iPod: no going back, no closing
@@ -50,8 +52,6 @@ type window struct {
 }
 
 var app *window
-
-const backID = 1000
 
 // Run opens the window and runs the message loop until it closes. It
 // returns the process exit code.
@@ -75,8 +75,11 @@ func Run() int {
 			return 1
 		}
 	}
-	icc := struct{ Size, ICC uint32 }{8, 0x4000 | 0x20 | 0x8000 | 0xFF} // standard, progress, link, Win95 classes
+	icc := struct{ Size, ICC uint32 }{8, 0x4000 | 0x20 | 0xFF} // standard, progress, Win95 classes
 	call(procInitCommonControlsEx, ptr(&icc))
+	startDrawing()
+	readTheme()
+	dressMenus()
 
 	w := &window{be: logged(realBackend()), demo: demo, timers: map[uintptr]func(){}, nextID: 1000}
 	if demo {
@@ -86,10 +89,8 @@ func Run() int {
 	w.instance = call(procGetModuleHandleW, 0)
 	proc := syscall.NewCallback(wndProc)
 	cursor := call(procLoadCursorW, 0, idcArrow)
-	background := call(procGetSysColorBrush, colorWindow)
-	for _, name := range []string{mainClass, pageClass, paintClass, screenClass} {
-		wc := wndClassEx{WndProc: proc, Instance: w.instance, Cursor: cursor,
-			Background: background, ClassName: utf16(name)}
+	for _, name := range []string{mainClass, pageClass, paintClass, dialogClass, screenClass} {
+		wc := wndClassEx{WndProc: proc, Instance: w.instance, Cursor: cursor, ClassName: utf16(name)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
 		if name == mainClass || name == screenClass {
 			wc.Icon = call(procLoadImageW, w.instance, iconID, imageIcon, 0, 0, 0x40) // LR_DEFAULTSIZE
@@ -111,11 +112,11 @@ func Run() int {
 	}
 	w.dpi = int(call(procGetDpiForWindow, w.hwnd))
 	w.makeFonts()
-	w.back = call(procCreateWindowExW, 0, uintptr(unsafe.Pointer(utf16("BUTTON"))),
-		uintptr(unsafe.Pointer(utf16("‹ Back"))), wsChild|wsTabStop|bsPushButton,
-		0, 0, 0, 0, w.hwnd, backID, w.instance, 0)
-	w.heading = call(procCreateWindowExW, 0, uintptr(unsafe.Pointer(utf16("STATIC"))), 0,
-		wsChild|wsVisible|ssLeft|ssNoPrefix, 0, 0, 0, 0, w.hwnd, 0, w.instance, 0)
+	dressFrame(w.hwnd)
+	w.back = w.addTo(w.hwnd, kGlyph, "Back", fIcon, cText)
+	w.back.value = glyphBack
+	w.back.onClick = w.pop
+	w.heading = w.addTo(w.hwnd, kLabel, "", fHeading, cText)
 	w.setFonts()
 	if dpi != w.dpi { // opened on another monitor than the primary
 		w.resizeFor(dpi)
@@ -186,32 +187,25 @@ func (w *window) makeFonts() {
 	var ncm nonClientMetrics
 	ncm.Size = uint32(unsafe.Sizeof(ncm))
 	call(procSystemParametersInfoForDpi, spiGetNonClientMetrics, uintptr(ncm.Size), ptr(&ncm), 0, uintptr(w.dpi))
-	base := ncm.MessageFont
-	if base.Height == 0 {
-		base.Height = int32(-12 * w.dpi / 96)
-		copy(base.FaceName[:], syscall.StringToUTF16("Segoe UI"))
-	}
-	base.Height = base.Height * 11 / 10 // a touch larger than the 9 pt default: easier reading
-	base.Quality = 5                    // ClearType
-	mk := func(scale float64, weight int32, face string) uintptr {
+	// Windows 11's sizes (14, 12, 20), as much larger as the message font is
+	// than its usual 12 (Settings › Accessibility › Text size).
+	scale := max(float64(-ncm.MessageFont.Height)*96/12/float64(w.dpi), 1)
+	base := logFont{Weight: 400, CharSet: 1, Quality: 5} // ClearType
+	face := w.firstFace("Segoe UI Variable Text", "Segoe UI")
+	icons := w.firstFace("Segoe Fluent Icons", "Segoe MDL2 Assets")
+	mk := func(dip float64, weight int32, face string) uintptr {
 		lf := base
-		lf.Height = int32(float64(base.Height) * scale)
-		if weight != 0 {
-			lf.Weight = weight
-		}
-		if face != "" {
-			lf.FaceName = [32]uint16{}
-			copy(lf.FaceName[:31], syscall.StringToUTF16(face))
-		}
+		lf.Height = -int32(math.Round(dip * scale * float64(w.dpi) / 96))
+		lf.Weight = weight
+		copy(lf.FaceName[:31], syscall.StringToUTF16(face))
 		return call(procCreateFontIndirectW, ptr(&lf))
 	}
-	w.fonts[fBody] = mk(1, 0, "")
-	w.fonts[fBold] = mk(1, 600, "")
-	w.fonts[fHeading] = mk(1.3, 600, "")
-	w.fonts[fTitle] = mk(2.1, 600, "")
-	w.fonts[fCaption] = mk(0.9, 0, "")
-	w.fonts[fMono] = mk(1, 0, "Consolas")
-	w.fonts[fSymbol] = mk(1.1, 0, "Segoe UI Symbol")
+	w.fonts[fBody] = mk(14, 400, face)
+	w.fonts[fBold] = mk(14, 600, face)
+	w.fonts[fHeading] = mk(20, 600, face)
+	w.fonts[fCaption] = mk(12, 400, face)
+	w.fonts[fMono] = mk(13, 400, "Consolas")
+	w.fonts[fIcon] = mk(16, 400, icons)
 
 	for _, ic := range w.icons {
 		call(procDestroyIcon, ic)
@@ -220,16 +214,33 @@ func (w *window) makeFonts() {
 	small := call(procGetSystemMetricsForDpi, smCxSmIcon, uintptr(w.dpi))
 	ib := call(procLoadImageW, w.instance, iconID, imageIcon, big, big, 0)
 	is := call(procLoadImageW, w.instance, iconID, imageIcon, small, small, 0)
-	w.logo = call(procLoadImageW, w.instance, iconID, imageIcon, uintptr(w.s(56)), uintptr(w.s(56)), 0)
-	w.icons = []uintptr{ib, is, w.logo}
+	w.icons = []uintptr{ib, is}
 	sendMessage(w.hwnd, wmSetIcon, 1, ib)
 	sendMessage(w.hwnd, wmSetIcon, 0, is)
 }
 
+// firstFace is the first of the fonts this Windows has.
+func (w *window) firstFace(faces ...string) string {
+	hdc := call(procGetDC, 0)
+	defer call(procReleaseDC, 0, hdc)
+	for _, face := range faces {
+		lf := logFont{Height: -20, CharSet: 1}
+		copy(lf.FaceName[:31], syscall.StringToUTF16(face))
+		f := call(procCreateFontIndirectW, ptr(&lf))
+		old := call(procSelectObject, hdc, f)
+		var got [64]uint16
+		call(procGetTextFaceW, hdc, uintptr(len(got)), uintptr(unsafe.Pointer(&got[0])))
+		call(procSelectObject, hdc, old)
+		call(procDeleteObject, f)
+		if syscall.UTF16ToString(got[:]) == face {
+			return face
+		}
+	}
+	return faces[len(faces)-1]
+}
+
 // setFonts gives every control the font of its role (after a DPI change).
 func (w *window) setFonts() {
-	sendMessage(w.back, wmSetFont, w.fonts[fBody], 1)
-	sendMessage(w.heading, wmSetFont, w.fonts[fHeading], 1)
 	for _, c := range byHwnd {
 		sendMessage(c.hwnd, wmSetFont, w.fonts[c.font], 1)
 	}
@@ -260,7 +271,7 @@ func (w *window) isTop(p *page) bool { return w.top() == p }
 
 func (w *window) push(p *page) {
 	if t := w.top(); t != nil {
-		show(t.hwnd, false)
+		t.show(false)
 	}
 	if len(w.stack) == 0 {
 		p.isRoot = true
@@ -297,7 +308,7 @@ func (w *window) close(p *page) {
 func (w *window) showTop() {
 	p := w.top()
 	w.sizeChildren()
-	show(p.hwnd, true)
+	p.show(true)
 	p.layout()
 	w.updateBar()
 }
@@ -308,34 +319,48 @@ func (w *window) updateBar() {
 	if p == nil {
 		return
 	}
-	setText(w.heading, p.title)
-	show(w.back, len(w.stack) > 1 && !w.running)
+	w.heading.set(p.title)
+	show(w.heading.hwnd, !p.isRoot)
+	show(w.back.hwnd, !p.isRoot && !w.running)
 	w.sizeChildren()
 }
 
 func (w *window) setTitle(p *page, title string) {
 	p.title = title
 	if w.isTop(p) {
-		setText(w.heading, title)
+		w.heading.set(title)
 	}
 }
 
-// sizeChildren places the top bar and the page.
+// sizeChildren places the top bar, the page and the bar under it.
 func (w *window) sizeChildren() {
+	p := w.top()
+	if p == nil {
+		return
+	}
 	var r rect
 	call(procGetClientRect, w.hwnd, ptr(&r))
 	s := w.s
-	x := s(16)
-	if len(w.stack) > 1 && !w.running {
-		call(procSetWindowPos, w.back, 0, uintptr(s(12)), uintptr(s(10)), uintptr(s(84)), uintptr(s(32)), swpNoZOrder)
-		x = s(108)
+	place := func(hwnd uintptr, x, y, width, height int) {
+		call(procSetWindowPos, hwnd, 0, uintptr(x), uintptr(y), uintptr(max(width, 0)), uintptr(max(height, 0)), swpNoZOrder|swpNoActivate)
 	}
-	call(procSetWindowPos, w.heading, 0, uintptr(x), uintptr(s(14)), uintptr(max(int(r.Right)-x-s(16), 0)),
-		uintptr(s(28)), swpNoZOrder)
-	if p := w.top(); p != nil {
-		call(procSetWindowPos, p.hwnd, 0, 0, uintptr(s(topBar)), uintptr(r.Right),
-			uintptr(max(int(r.Bottom)-s(topBar), 0)), swpNoZOrder)
+	W, H := int(r.Right), int(r.Bottom)
+	top, foot := s(8), 0
+	if !p.isRoot {
+		top = s(topBar)
+		x := s(24)
+		if !w.running {
+			place(w.back.hwnd, s(8), s(8), s(36), s(32))
+			x = s(52)
+		}
+		place(w.heading.hwnd, x, s(10), W-x-s(16), s(30))
 	}
+	if p.foot != nil {
+		foot = s(footBar)
+		place(p.foot.hwnd, 0, H-foot, W, foot)
+		p.foot.layout()
+	}
+	place(p.hwnd, 0, top, W, H-top-foot)
 }
 
 // --- messages -----------------------------------------------------------
@@ -351,6 +376,14 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		if r, ok := s.proc(m, wp, lp); ok {
 			return r
 		}
+	} else if w != nil && w.dialog != nil && hwnd == w.dialog.hwnd {
+		switch m {
+		case wmPaint:
+			w.dialog.paint(w)
+			return 0
+		case wmEraseBkgnd:
+			return 1
+		}
 	} else if p := pages[hwnd]; p != nil {
 		if r, ok := p.proc(m, wp, lp); ok {
 			return r
@@ -364,8 +397,10 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 			hdc := call(procBeginPaint, hwnd, ptr(&ps))
 			var r rect
 			call(procGetClientRect, hwnd, ptr(&r))
-			fill(hdc, r, uint32(call(procGetSysColor, colorWindow)))
-			c.paint(hdc, r)
+			buffered(hdc, r, func(dc uintptr) {
+				fill(dc, r, c.bg())
+				c.paint(dc, r)
+			})
 			call(procEndPaint, hwnd, ptr(&ps))
 			return 0
 		}
@@ -375,11 +410,23 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 
 func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 	switch m {
+	case wmEraseBkgnd:
+		var r rect
+		call(procGetClientRect, w.hwnd, ptr(&r))
+		fill(wp, r, theme.bg)
+		return 1, true
+	case wmSettingChange, wmSysColorChange:
+		w.retheme()
+		return 0, false
+	case wmNotify:
+		return w.onCustomDraw(lp)
 	case wmSize:
 		w.sizeChildren()
 		if p := w.top(); p != nil {
 			p.layout()
 		}
+		w.closeDialogPicture()
+		w.sizeDialog()
 		return 0, true
 	case wmGetMinMaxInfo:
 		mm := at[minMaxInfo](lp)
@@ -400,11 +447,14 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if p := w.top(); p != nil {
 			p.layout()
 		}
+		w.sizeDialog()
 		return 0, true
 	case wmClose:
 		diag("close asked (running %v)", w.running)
 		if w.running {
-			messageBox(w.hwnd, "WheelHouse", "WheelHouse is writing to the iPod: wait until it is done.", mbIconWarning)
+			if w.dialog == nil {
+				w.ask("WheelHouse is working on the iPod", "Wait until it is done, or stop it where that is possible.", choice{text: "OK", main: true})
+			}
 			return 0, true
 		}
 		call(procDestroyWindow, w.hwnd)
@@ -427,8 +477,16 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case wmCommand:
-		if loword(wp) == backID {
-			w.pop()
+		if loword(wp) == idCancel { // Escape
+			if d := w.dialog; d != nil {
+				d.cancel()
+			} else {
+				w.pop()
+			}
+			return 0, true
+		}
+		if c := controls[uint16(loword(wp))]; c != nil && hiword(wp) == bnClicked && c.onClick != nil {
+			c.onClick()
 			return 0, true
 		}
 	case wmCtlColorStatic, wmCtlColorBtn:
@@ -439,6 +497,15 @@ func (w *window) mainProc(m uint32, wp, lp uintptr) (uintptr, bool) {
 
 func (p *page) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 	switch m {
+	case wmEraseBkgnd:
+		var r rect
+		call(procGetClientRect, p.hwnd, ptr(&r))
+		fill(wp, r, p.bg())
+		if p.isFoot {
+			r.Bottom = 1
+			fill(wp, r, theme.cardLine)
+		}
+		return 1, true
 	case wmSize:
 		p.layout()
 		return 0, true
@@ -454,11 +521,8 @@ func (p *page) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case wmNotify:
-		nm := at[nmhdr](lp)
-		if nm.Code == nmClick || nm.Code == nmReturn {
-			if c := controls[uint16(nm.ID)]; c != nil && c.onClick != nil {
-				c.onClick()
-			}
+		if at[nmhdr](lp).Code == nmCustomDraw {
+			return p.w.onCustomDraw(lp)
 		}
 		return 0, true
 	case wmCtlColorStatic, wmCtlColorBtn, wmCtlColorEdit:
@@ -467,14 +531,19 @@ func (p *page) proc(m uint32, wp, lp uintptr) (uintptr, bool) {
 	return 0, false
 }
 
-// colorFor answers WM_CTLCOLOR*: the window's background, and the
-// control's text colour.
+// colorFor answers WM_CTLCOLOR*: the control's background and its text's
+// colour.
 func colorFor(hdc, hwnd uintptr) uintptr {
-	color := cText
+	color, bg := cText.rgb(), theme.bg
 	if c := byHwnd[hwnd]; c != nil {
-		color = c.color
+		color, bg = c.color.rgb(), c.bg()
+		if c.kind == kLog {
+			bg = theme.card
+		}
 	}
-	call(procSetTextColor, hdc, uintptr(color.rgb()))
-	call(procSetBkColor, hdc, call(procGetSysColor, colorWindow))
-	return call(procGetSysColorBrush, colorWindow)
+	call(procSetTextColor, hdc, uintptr(color))
+	call(procSetBkColor, hdc, uintptr(bg))
+	return brush(bg)
 }
+
+const idCancel = 2 // IDCANCEL: what IsDialogMessage makes of Escape

@@ -16,8 +16,8 @@ import (
 
 // The homepage's screenshots (WHEELHOUSE_GUI_DEMO=shots): the demo, clicked
 // through on a timer as the GTK app's autoplayShots, saving the window at
-// each page as <WHEELHOUSE_GUI_SHOTS>/<name>-light.png. Win32's controls
-// have no dark style, so there is one scheme.
+// each page as <WHEELHOUSE_GUI_SHOTS>/<name>-<light|dark>.png
+// (WHEELHOUSE_GUI_SCHEME).
 
 var (
 	dwmapi = syscall.NewLazyDLL("dwmapi.dll")
@@ -49,7 +49,11 @@ func (w *window) autoplayShots() {
 		dir = "."
 	}
 	shotHwnd := func(hwnd uintptr, name string) {
-		path := filepath.Join(dir, name+"-light.png")
+		scheme := "light"
+		if themeDark {
+			scheme = "dark"
+		}
+		path := filepath.Join(dir, name+"-"+scheme+".png")
 		err := capture(hwnd, path)
 		diag("shot %s: %v", path, err)
 		fmt.Println("shot", name, err)
@@ -68,7 +72,9 @@ func (w *window) autoplayShots() {
 		2:  func() { shot("welcome") },
 		3:  func() { w.push(w.detectPage()) },
 		9:  func() { shot("choose") },
-		12: func() { w.push(w.confirmInstallPage("2.0.4", "full", "everything", demoInfo().FireWireGUID)) },
+		10: func() { w.top().scrollTo(1 << 20) },
+		11: func() { shot("choose2") },
+		12: func() { w.confirmInstall("2.0.4", "full", "everything", demoInfo().FireWireGUID) },
 		14: func() { shot("confirm") },
 		16: func() { w.click("Install") },
 		28: func() { shot("progress") }, // flashing
@@ -76,11 +82,25 @@ func (w *window) autoplayShots() {
 		37: func() { w.openScreen() }, // the iPod Screen, on the demo's pretend iPod
 		41: func() { shotOf(screenWin, "screen") },
 		42: func() {
+			if s := screenWin; s != nil { // what shows only while it is used
+				s.coach, s.help = true, false
+				s.invalidate()
+			}
+		},
+		43: func() { shotOf(screenWin, "screen-coach") },
+		44: func() {
+			if s := screenWin; s != nil {
+				s.coach, s.help = false, true
+				s.invalidate()
+			}
+		},
+		45: func() { shotOf(screenWin, "screen-help") },
+		46: func() {
 			if screenWin != nil {
 				call(procPostMessageW, screenWin.hwnd, wmClose, 0, 0)
 			}
 		},
-		43: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
+		47: func() { call(procPostMessageW, w.hwnd, wmClose, 0, 0) },
 	}
 	t := 0
 	w.every(shotsTimer, 1000, func() {
@@ -91,11 +111,11 @@ func (w *window) autoplayShots() {
 	})
 }
 
-// click presses the top page's button labelled text.
+// click presses the open dialog's button labelled text.
 func (w *window) click(text string) {
-	if p := w.top(); p != nil {
-		for _, c := range p.ctls {
-			if (c.kind == kButton || c.kind == kDefButton) && c.text == text && c.onClick != nil {
+	if d := w.dialog; d != nil {
+		for _, c := range d.p.ctls {
+			if c.text == text && c.onClick != nil {
 				c.onClick()
 				return
 			}

@@ -5,8 +5,7 @@
 # (WHEELHOUSE_GUI_DEMO=shots: a simulated iPod, clicked through the install)
 # and saves its window at each page as <platform>/<page>-<light|dark>.png:
 #
-#   Windows: the Win32 app (internal/gui/win32/shots.go); light only
-#            (Win32's controls have no dark style).
+#   Windows: the Win32 app (internal/gui/win32/shots.go), light and dark.
 #   macOS:   the SwiftUI app (Demo.swift), light and dark, as the window
 #            server composes it, at the screen's scale. On a getmac runner,
 #            as macos.yml.
@@ -28,6 +27,12 @@ name: screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: "Whose pictures (macOS runs on getmac, which is paid)"
+        type: choice
+        options: [windows, macos, both]
+        default: windows
 
 permissions:
   contents: read
@@ -35,6 +40,7 @@ permissions:
 
 jobs:
   windows:
+    if: inputs.platform != 'macos'
     name: Windows (Win32)
     runs-on: windows-latest
     defaults:
@@ -97,8 +103,12 @@ jobs:
           $env:WHEELHOUSE_GUI_DEMO = 'shots'
           $env:WHEELHOUSE_GUI_SHOTS = $out
           $env:WHEELHOUSE_GUI_DEMO_SCREEN = "$PWD\docs\screenshots\album-year.png"
-          $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
-          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
+          foreach ($scheme in 'light', 'dark') {
+            $env:WHEELHOUSE_GUI_SCHEME = $scheme
+            $p = Start-Process -FilePath dist\windows\wheelhouse.exe -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Error 'the app did not finish in 90 s' }
+          }
+          (Get-Item dist\windows\wheelhouse.exe).Length
           Get-ChildItem $out
           # The app's own log (internal/gui/win32/diag.go): the shots, or why not.
           Get-Content "$env:LOCALAPPDATA\WheelHouse\wheelhouse.log" -Tail 40 -ErrorAction SilentlyContinue
@@ -111,6 +121,7 @@ jobs:
           path: shots/windows/
 
   macos:
+    if: inputs.platform != 'windows'
     name: macOS (SwiftUI)
     runs-on: getmac
     steps:

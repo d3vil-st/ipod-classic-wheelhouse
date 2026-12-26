@@ -142,8 +142,9 @@ const (
 	pbmSetPos     = 0x0402
 	pbmSetRange32 = 0x0406
 
-	nmClick  = ^uint32(1) // NM_CLICK (-2)
-	nmReturn = ^uint32(3) // NM_RETURN (-4)
+	pbmSetBarColour = 0x0409
+	pbmSetBkColour  = 0x2001
+	pbsSmooth       = 0x1
 )
 
 // Scrolling, showing, positioning, drawing.
@@ -339,12 +340,6 @@ func hiword(v uintptr) int { return int(uint16(v >> 16)) }
 
 func messageBox(owner uintptr, title, text string, flags uintptr) {
 	call(procMessageBoxW, owner, uintptr(unsafe.Pointer(utf16(text))), uintptr(unsafe.Pointer(utf16(title))), flags)
-}
-
-// messageBoxYesNo asks a question whose default answer is No.
-func messageBoxYesNo(owner uintptr, title, text string) bool {
-	return call(procMessageBoxW, owner, uintptr(unsafe.Pointer(utf16(text))), uintptr(unsafe.Pointer(utf16(title))),
-		mbYesNo|mbIconWarning|mbDefButton2) == idYes
 }
 
 // openURL opens a web page in the user's browser.
