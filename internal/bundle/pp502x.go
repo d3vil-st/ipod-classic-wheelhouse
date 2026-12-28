@@ -74,9 +74,17 @@ type ppRecipeFile struct {
 	} `json:"now_playing_rating,omitempty"`
 	StampHash bool           `json:"stamp_hash"`
 	RsrcAdd   *recipeRsrcAdd `json:"rsrc_add,omitempty"`
+	Plugins   *pluginsFile   `json:"plugins,omitempty"`
 	Inputs    struct {
 		OsosSHA256 string `json:"osos_sha256"`
 		RsrcSHA256 string `json:"rsrc_sha256"`
+		// Same: the images of Apple's files for disks of 512-byte sectors
+		// (iPod_13.1.3, iPod_20.1.3), which are the ones above without
+		// Zeros[0] zeros before them and Zeros[1] after (pp502x.with_zeros).
+		Same map[string]struct {
+			SHA256 string `json:"sha256"`
+			Zeros  [2]int `json:"zeros"`
+		} `json:"same"`
 	} `json:"inputs"`
 	Goldens struct {
 		PatchedOsosSHA256 string `json:"patched_osos_sha256"`
@@ -133,6 +141,17 @@ type PPRecipe struct {
 	Rating                  *PPRatingSplice // schema v2 only
 	StampHash               bool
 	RsrcAdd                 *MSERsrcAdd
+	// Same: Apple's images for 512-byte sectors, by name ("osos",
+	// "rsrc"): their SHA-256 and the zeros that make them the inputs'.
+	Same map[string]PPSameImage
+}
+
+// PPSameImage is an image of Apple's 1.3 for disks of 512-byte sectors:
+// the recipe's input without Zeros[0] zero bytes before it and Zeros[1]
+// after.
+type PPSameImage struct {
+	SHA256 string
+	Zeros  [2]int
 }
 
 // loadPPRecipe is LoadRecipeFS for schema PPRecipeSchemaV1; read reads a
@@ -201,7 +220,23 @@ func loadPPRecipe(raw []byte, read func(string) ([]byte, error), files func() []
 		}
 		rec.RsrcAdd = &MSERsrcAdd{Name: rf.RsrcAdd.Name, Blob: blob}
 	}
+	for name, same := range rf.Inputs.Same {
+		if name != "osos" && name != "rsrc" || same.SHA256 == "" || same.Zeros[0] < 0 || same.Zeros[1] < 0 {
+			return nil, fmt.Errorf("recipe: inputs.same %q is not an osos or rsrc image with its zeros", name)
+		}
+		if rec.Same == nil {
+			rec.Same = map[string]PPSameImage{}
+		}
+		rec.Same[name] = PPSameImage{SHA256: same.SHA256, Zeros: same.Zeros}
+	}
+	var plugins *Plugins
+	if rf.Plugins != nil {
+		if plugins, err = loadPlugins(rf.Plugins, read); err != nil {
+			return nil, fmt.Errorf("recipe: %w", err)
+		}
+	}
 	return &LoadedRecipe{
+		Plugins:           plugins,
 		Family:            FamilyPP502x,
 		PP:                rec,
 		Firmware:          rf.Firmware,
