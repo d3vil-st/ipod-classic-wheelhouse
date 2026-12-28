@@ -69,8 +69,28 @@ var manifest = sync.OnceValues(func() (*Manifest, error) {
 	if !video.Support {
 		m.withoutVideo()
 	}
+	for name, byFirmware := range ownPresets {
+		if m.Presets[name] == nil {
+			m.Presets[name] = map[string][]string{}
+		}
+		for fw, features := range byFirmware {
+			m.Presets[name][fw] = features
+		}
+	}
 	return &m, nil
 })
+
+// ownPresets are wheelhouse's presets where bluewheel's are those of
+// builds it no longer makes: bluewheel v1.4.0 has the iPod with video's
+// feature sets' "full" (seven features) and no "default" for 1.3. On 1.3
+// "full" is every plugin of its base but the developers' (the Plugins
+// menu included, so ResolveBase adds no FullPlugins there), "default"
+// the Classic's without the 24-hour clock 1.3 doesn't have.
+var ownPresets = map[string]map[string][]string{
+	DefaultProfile: {"1.3": {"bt", "clicker"}},
+	FullProfile: {"1.3": {"albumyear", "badge", "battery", "bt", "clicker", "formats",
+		"nowplaying", "plugins", "rating", "waveform"}},
+}
 
 // withoutVideo takes what bluewheel says of the iPod Video out of the
 // descriptions, for a build without it (package video): "… decoded on its

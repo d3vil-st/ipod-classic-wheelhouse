@@ -21,17 +21,17 @@ func TestManifestPresetsAreValid(t *testing.T) {
 			t.Errorf("default on %s: %v", fw, err)
 		}
 	}
-	// default is the Classic's (bluewheel v0.7.0); 1.3's default is full.
+	// default is the Classic's (bluewheel v0.7.0) and, since bluewheel
+	// v1.4.0, wheelhouse's own on 1.3 (ownPresets).
 	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.1", "1.1.2", "1.3"} {
-		want := DefaultProfile
-		if fw == "1.3" {
-			want = FullProfile
-		}
-		if got := m.DefaultFor(fw); got != want {
-			t.Errorf("DefaultFor(%s) = %q, want %q", fw, got, want)
+		if got := m.DefaultFor(fw); got != DefaultProfile {
+			t.Errorf("DefaultFor(%s) = %q, want %q", fw, got, DefaultProfile)
 		}
 	}
 	for fw := range m.Presets[FullProfile] {
+		if ownPresets[FullProfile][fw] != nil {
+			continue // plugins, not features: TestOwnFullPresetIsEveryPlugin
+		}
 		features := m.Preset(FullProfile, fw) // the preset as Resolve takes it
 		if err := m.Check(fw, features, nil); err != nil {
 			t.Errorf("full on %s: %v", fw, err)
@@ -63,7 +63,6 @@ func TestResolve(t *testing.T) {
 		{"2.0.1", "", "bt+clicker+clock24+lba48+sysinfo"}, // bluewheel v1.3.0
 		{"2.0.1", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac+waveform"},
 		{"2.0.4", "default+demo", "bt+clicker+clock24+sysinfo+demo"},
-		{"1.3", "", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
 		{"2.0.4", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform"},
 		{"2.0.4", "full+demo", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform+demo"},
 		{"1.1.2", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac+waveform"},
@@ -81,18 +80,6 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "core", "sysinfo"},
 		{"2.0.4", "bt+demo", "bt+sysinfo+demo"},
 		{"2.0.4", "lab-build", "lab-build"}, // not features: a dev name, as is
-		// The 5.5G's 1.3 (bluewheel's 1.3 port): Album Year, Bluetooth,
-		// Clicker, FLAC, the simpler Now Playing, the rating, sysinfo; full =
-		// all of them (bluewheel v0.4.0).
-		{"1.3", "", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
-		{"1.3", "full", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
-		{"1.3", "nowplaying", "nowplaying+sysinfo"},
-		{"1.3", "formats", "formats+sysinfo"},
-		{"1.3", "rating+clicker", "clicker+rating+sysinfo"},
-		{"1.3", "clicker", "clicker+sysinfo"},
-		{"1.3", "bt", "bt+sysinfo"},
-		{"1.3", "bt+demo", "bt+sysinfo+demo"},
-		{"1.3", "core", "sysinfo"},
 	} {
 		got, err := m.Resolve(c.fw, c.spec)
 		if err != nil || got != c.want {
@@ -105,13 +92,7 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "formats+demo", "needs one of"},
 		{"1.1.2", "rating", "not available"},
 		{"2.0.4", "lba48", "not available"},
-		{"1.3", "ble", "not available"},
-		{"1.3", "clock24", "not available"},
-		{"1.3", "usbdac", "not available"},
-		{"1.3", "simpleiap", "not available"},
-		{"1.3", "default", `no "default" preset`},
 		{"2.0.5", "lba48", "not available"},
-		{"1.3", "clicker+demo", "needs one of"},
 	} {
 		if _, err := m.Resolve(c.fw, c.spec); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("Resolve(%s, %q) error = %v; want %q", c.fw, c.spec, err, c.want)

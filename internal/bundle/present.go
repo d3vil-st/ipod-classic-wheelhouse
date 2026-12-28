@@ -38,6 +38,7 @@ var offers = []OfferGroup{
 		{"albumyear", "Album year", "Shown in album lists and on Now Playing"},
 		{"waveform", "Waveform seek bar", "The position bar shows the track's waveform"},
 		{"badge", "Format badge", "Now Playing shows the track's format and quality"},
+		{"rating", "Rating", "Now Playing shows the track's stars"},
 	}},
 	{Title: "With a computer", Features: []Offer{
 		{"usbdac", "USB sound card", "Hear the computer through the iPod"},
@@ -46,6 +47,7 @@ var offers = []OfferGroup{
 	{Title: "On the iPod", Features: []Offer{
 		{"clicker", "Clicker", "Choose where the wheel's click plays"},
 		{"clock24", "24-hour clock", "For the clock on Now Playing"},
+		{"nowplaying", "Simpler Now Playing", "Select switches between seeking and the rating"},
 		{"battery", "Battery percentage", "In the status bar"},
 		{"plugins", "Plugins menu", "Switch features on and off on the iPod"},
 		{"lba48", "Disks above 128 GB", "Use all of a larger disk"},

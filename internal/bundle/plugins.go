@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"slices"
 	"sort"
 	"strings"
@@ -258,6 +259,50 @@ func (p *Plugins) Mask(selected []string) uint64 {
 	return mask
 }
 
+// The plugins' store record (bluewheel src/core/plugin.h, toolkit/plugin.py
+// STORE and pack_store): 'BWST', its version and its size (two u16), the
+// mask of the switched-off plugins' bits, the watchdog's flags and the
+// CRC-32 (zlib's) of the 16 bytes before it, all little-endian. On the
+// iPod with video it is in the firmware partition, at the recipe's
+// store offset, and every flash writes it.
+const (
+	storeMagic   = 0x54535742 // 'BWST'
+	storeVersion = 1
+	// StoreRecordSize is the record's size in bytes.
+	StoreRecordSize = 20
+)
+
+// PackStore is the store's record with the plugins of the bits in
+// disabled switched off and the watchdog's flags clear.
+func PackStore(disabled uint32) []byte {
+	b := make([]byte, StoreRecordSize)
+	binary.LittleEndian.PutUint32(b[0:], storeMagic)
+	binary.LittleEndian.PutUint16(b[4:], storeVersion)
+	binary.LittleEndian.PutUint16(b[6:], StoreRecordSize)
+	binary.LittleEndian.PutUint32(b[8:], disabled)
+	binary.LittleEndian.PutUint32(b[16:], crc32.ChecksumIEEE(b[:16]))
+	return b
+}
+
+// IsStoreRecord reports whether b starts with a store record's magic:
+// the store is ours (valid or not).
+func IsStoreRecord(b []byte) bool {
+	return len(b) >= 4 && binary.LittleEndian.Uint32(b) == storeMagic
+}
+
+// ParseStore reads the record at the start of b: the switched-off
+// plugins' bits, and ok false unless it is a valid record of this
+// version (the loader takes anything else as none switched off).
+func ParseStore(b []byte) (disabled uint32, ok bool) {
+	if len(b) < StoreRecordSize || !IsStoreRecord(b) ||
+		binary.LittleEndian.Uint16(b[4:]) != storeVersion ||
+		binary.LittleEndian.Uint16(b[6:]) != StoreRecordSize ||
+		binary.LittleEndian.Uint32(b[16:]) != crc32.ChecksumIEEE(b[:16]) {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint32(b[8:]), true
+}
+
 // storeBytes is the span of the bundle the plugins' store owns (bluewheel
 // toolkit/plugin.py STORE_BYTES): zero in a bundle, which means no plugin
 // switched off. WheelHouse puts only loaded plugins onto the iPod, so it
@@ -307,6 +352,61 @@ func (p *Plugins) applyPlugins(mse []byte, selected []string) ([]*MSECJKGlyphs, 
 	return glyphs, nil
 }
 
+// selection is what an install of lr puts onto the iPod: Selected, or
+// the system plugins alone.
+func (lr *LoadedRecipe) selection() ([]string, error) {
+	if lr.Selected != nil {
+		return lr.Selected, nil
+	}
+	return lr.Plugins.Select(nil)
+}
+
+// RAM is what the selection takes of the iPod's RAM while loaded: each
+// plugin's, and its sidecar's when the debug plugin is among them.
+func (p *Plugins) RAM(selected []string) int {
+	debug := slices.ContainsFunc(selected, func(name string) bool {
+		f, ok := p.Plugin(name)
+		return ok && f.Debug
+	})
+	total := 0
+	for _, f := range p.Files {
+		if slices.Contains(selected, f.Name) {
+			total += f.RAM
+			if debug && f.Sidecar != nil {
+				total += f.SidecarRAM
+			}
+		}
+	}
+	return total
+}
+
+// CheckRAM refuses a selection that takes more than limit bytes of RAM
+// (RAM); limit 0 is none (the Classic's plugins take OSOS's heap).
+func (p *Plugins) CheckRAM(selected []string, limit int) error {
+	if need := p.RAM(selected); limit > 0 && need > limit {
+		return fmt.Errorf("the plugins chosen take %d KB of the iPod's RAM; it has %d KB for "+
+			"them: choose fewer", (need+1023)/1024, limit/1024)
+	}
+	return nil
+}
+
+// addToRsrc writes the selection's files into a bare rsrc image (the iPod
+// with video's) and reads each one back.
+func (p *Plugins) addToRsrc(rsrc []byte, selected []string) error {
+	for _, f := range p.FilesFor(selected) {
+		if err := AddRsrcPathInSpan(rsrc, f.Path, f.Data, 0, len(rsrc)); err != nil {
+			return fmt.Errorf("plugins: %s: %w", f.Path, err)
+		}
+	}
+	for _, f := range p.FilesFor(selected) {
+		back, err := ReadRsrcPathInSpan(rsrc, f.Path, 0, len(rsrc))
+		if err != nil || !bytes.Equal(back, f.Data) {
+			return fmt.Errorf("plugins: %s does not read back from the rsrc volume (%v)", f.Path, err)
+		}
+	}
+	return nil
+}
+
 // SelectionName is a base install's profile name: "base" and its addons,
 // then the chosen plugins (no system or shared one), sorted, joined by "+"
 // ("base+lba48+bt+clicker" is base+lba48 with bt and clicker).
@@ -350,11 +450,8 @@ func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
 	for _, part := range parts {
 		names := []string{part}
 		if _, ok := m.Presets[part]; ok {
-			if names = m.Preset(part, fw); names == nil {
+			if names = PresetPlugins(part, fw); names == nil {
 				return "", nil, fmt.Errorf("no %s preset on firmware %s", part, fw)
-			}
-			if part == FullProfile { // everything: the plugins beyond the manifest's too
-				names = append(slices.Clone(names), FullPlugins...)
 			}
 		}
 		for _, p := range names {
@@ -395,6 +492,18 @@ func ResolveBase(fw, spec string) (recipe string, chosen []string, err error) {
 	return strings.Join(append(append([]string{BaseProfile}, addons...), variants...), "+"), chosen, nil
 }
 
+// PresetPlugins is what preset name takes on fw in a base install: the
+// manifest's, and for full also the plugins it lists as flags
+// (FullPlugins), unless wheelhouse has fw's full preset itself
+// (ownPresets: every plugin already). nil when fw has no such preset.
+func PresetPlugins(name, fw string) []string {
+	names := Features().Preset(name, fw)
+	if name == FullProfile && names != nil && ownPresets[FullProfile][fw] == nil {
+		names = append(slices.Clone(names), FullPlugins...)
+	}
+	return names
+}
+
 // SelectSpec sets what a base recipe's install puts onto the iPod from a
 // profile (ResolveBase), which must name this recipe.
 func (lr *LoadedRecipe) SelectSpec(spec string) error {
@@ -411,6 +520,11 @@ func (lr *LoadedRecipe) SelectSpec(spec string) error {
 	selected, err := lr.Plugins.Select(chosen)
 	if err != nil {
 		return err
+	}
+	if lr.IsPP() {
+		if err := lr.Plugins.CheckRAM(selected, PPPluginRAM); err != nil {
+			return err
+		}
 	}
 	lr.Selected = selected
 	return nil

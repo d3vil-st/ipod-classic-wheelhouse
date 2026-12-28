@@ -238,6 +238,13 @@ func TestResolveBase(t *testing.T) {
 		{"2.0.4", "bt+demo", "base+demo", "bt", ""},
 		{"1.1.2", "base+demo+lba48+ble", "base+lba48+demo", "ble", ""},
 		{"2.0.4", "clicker+demo", "", "", "demo needs one of"},
+		// The iPod with video's base (bluewheel v1.4.0), wheelhouse's presets.
+		{"1.3", "", "base", "bt+clicker", ""},
+		{"1.3", "default", "base", "bt+clicker", ""},
+		{"1.3", "full", "base", "albumyear+badge+battery+bt+clicker+formats+nowplaying+plugins+rating+waveform", ""},
+		{"1.3", "full+demo", "base+demo", "albumyear+badge+battery+bt+clicker+formats+nowplaying+plugins+rating+waveform", ""},
+		{"1.3", "base+rating+nowplaying", "base", "rating+nowplaying", ""},
+		{"1.3", "lba48", "", "", "not available on firmware 1.3"},
 	} {
 		recipe, chosen, err := ResolveBase(c.fw, c.spec)
 		if c.err != "" {
@@ -269,5 +276,26 @@ func TestInstallName(t *testing.T) {
 	}
 	if err := lr.SelectSpec("base+bt"); err == nil {
 		t.Error("base+bt took the base+lba48 recipe")
+	}
+}
+
+// TestOwnFullPresetIsEveryPlugin: wheelhouse's own full preset is every
+// plugin its firmware's embedded base offers but the developers'.
+func TestOwnFullPresetIsEveryPlugin(t *testing.T) {
+	for fw, full := range ownPresets[FullProfile] {
+		if !UsesPlugins(fw) {
+			t.Logf("%s: no embedded base", fw)
+			continue
+		}
+		var want []string
+		for _, p := range EmbeddedPlugins(fw, BaseProfile).Choosable() {
+			if !slices.Contains(DeveloperPlugins, p.Name) {
+				want = append(want, p.Name)
+			}
+		}
+		slices.Sort(want)
+		if got := slices.Sorted(slices.Values(full)); !slices.Equal(got, want) {
+			t.Errorf("full on %s = %v; its base offers %v", fw, got, want)
+		}
 	}
 }

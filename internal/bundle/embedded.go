@@ -221,10 +221,17 @@ func InstallFeatures(fw string) []Feature {
 	if !UsesPlugins(fw) {
 		return features
 	}
+	// The base's plugins are what it offers, whatever firmwares the
+	// manifest gives their feature (bluewheel v1.4.0 lists waveform for
+	// the Classic's alone, though 1.3's base has it).
 	p := EmbeddedPlugins(fw, BaseProfile)
 	var out []Feature
-	for _, f := range features {
-		if _, ok := p.Plugin(f.Name); ok || slices.Contains(baseAddons, f.Name) {
+	for _, f := range Features().Features {
+		if slices.Contains(AlwaysOn, f.Name) {
+			continue
+		}
+		if _, ok := p.Plugin(f.Name); ok || slices.Contains(baseAddons, f.Name) && slices.Contains(f.Firmwares, fw) {
+			f.Description = PluginDescription(fw, f)
 			out = append(out, f)
 		}
 	}
@@ -249,6 +256,19 @@ func InstallFeatures(fw string) []Feature {
 			Firmwares: []string{fw}, Bit: f.Bit})
 	}
 	return out
+}
+
+// PluginDescription is feature f's description on fw: its plugin's in
+// fw's base recipe, which is that firmware's own (the manifest's speaks
+// of every firmware at once, and of 1.3's feature sets), else the
+// manifest's.
+func PluginDescription(fw string, f Feature) string {
+	if UsesPlugins(fw) {
+		if p, ok := EmbeddedPlugins(fw, BaseProfile).Plugin(f.Name); ok && p.Description != "" {
+			return p.Description
+		}
+	}
+	return f.Description
 }
 
 func boolInt(b bool) int {

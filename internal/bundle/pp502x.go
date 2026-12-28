@@ -314,13 +314,14 @@ func ApplyPP(lr *LoadedRecipe, osos, rsrc []byte) (*PPResult, error) {
 	if lr == nil || lr.PP == nil {
 		return nil, errors.New("ApplyPP: not an iPod with video recipe")
 	}
+	r := lr.PP
+	osos, rsrc = r.withZeros("osos", osos), r.withZeros("rsrc", rsrc)
 	if err := checkSHA("Apple's osos", osos, lr.InputsOsosSHA256); err != nil {
 		return nil, err
 	}
 	if err := checkSHA("Apple's rsrc", rsrc, lr.InputsRsrcSHA256); err != nil {
 		return nil, err
 	}
-	r := lr.PP
 	if uint32(len(osos)) > r.ImageLimit {
 		return nil, fmt.Errorf("the osos image is %#x bytes, past the recipe's limit %#x", len(osos), r.ImageLimit)
 	}
@@ -384,8 +385,39 @@ func ApplyPP(lr *LoadedRecipe, osos, rsrc []byte) (*PPResult, error) {
 	if lr.BundleStamp != "" && res.Stamp != lr.BundleStamp {
 		return nil, fmt.Errorf("custom osos stamp %q; recipe pins %q", res.Stamp, lr.BundleStamp)
 	}
+	if lr.Plugins != nil { // the base's goldens checked: now the plugins chosen
+		selected, err := lr.selection()
+		if err != nil {
+			return nil, err
+		}
+		if err := lr.Plugins.CheckRAM(selected, PPPluginRAM); err != nil {
+			return nil, err
+		}
+		if err := lr.Plugins.addToRsrc(res.Rsrc, selected); err != nil {
+			return nil, err
+		}
+	}
 	return res, nil
 }
+
+// withZeros is Apple's image `name` as the recipe's inputs have it: an
+// image of the files for 512-byte sectors (Same) gets its zeros before
+// and after (pp502x.with_zeros); any other is returned as it is.
+func (r *PPRecipe) withZeros(name string, data []byte) []byte {
+	same, ok := r.Same[name]
+	if !ok || checkSHA("", data, same.SHA256) != nil {
+		return data
+	}
+	out := make([]byte, same.Zeros[0]+len(data)+same.Zeros[1])
+	copy(out[same.Zeros[0]:], data)
+	return out
+}
+
+// PPPluginRAM is the RAM the iPod with video has for its plugins while
+// loaded (bluewheel v1.4.0: from CFW_EXTRA's end to src/pp/plugin_host.h
+// ARENA_END less a cache line, 791,648 bytes; the recipe does not name
+// it). All twelve of v1.4.0 take 396,544.
+const PPPluginRAM = 791_648
 
 // ppMenuItemSize is a Menu resource row's size (pp502x.MENU_ITEM).
 const ppMenuItemSize = 40

@@ -5,6 +5,7 @@ package bundle
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -484,4 +485,136 @@ func stock13(t *testing.T) (osos, rsrc []byte) {
 		return nil, nil
 	}
 	return mustRead(t, op), mustRead(t, rp)
+}
+
+// TestPPPluginsMatchBluewheel applies the embedded 1.3 base recipes with
+// the plugins bluewheel's own builds put on the iPod (`build.py base --fw
+// 1.3 --plugins ... [--plugins-off ...] --revision <its version>`, with the
+// firmware: osos.bin, rsrc.bin, store.bin) and compares the three, byte
+// for byte. The plugins chosen are read from bluewheel's rsrc.bin, the
+// switched-off ones from its store.bin. WHEELHOUSE_TEST_PP_BUILDS is a
+// directory of such builds (any depth); Apple's images come from
+// WHEELHOUSE_TEST_STOCK_{OSOS,RSRC}_13.
+func TestPPPluginsMatchBluewheel(t *testing.T) {
+	root := os.Getenv("WHEELHOUSE_TEST_PP_BUILDS")
+	osos, rsrc := stock13(t)
+	if root == "" || osos == nil {
+		t.Skip("set WHEELHOUSE_TEST_PP_BUILDS, WHEELHOUSE_TEST_STOCK_OSOS_13 and WHEELHOUSE_TEST_STOCK_RSRC_13")
+	}
+	ran := 0
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.Name() != "store.bin" {
+			return err
+		}
+		dir := filepath.Dir(p)
+		ran++
+		lr, err := LoadEmbedded("1.3", filepath.Base(dir))
+		if err != nil {
+			t.Fatalf("%s: %v", dir, err)
+		}
+		want := map[string][]byte{}
+		for _, name := range []string{"osos.bin", "rsrc.bin", "store.bin"} {
+			want[name] = mustRead(t, filepath.Join(dir, name))
+		}
+		lr.Selected = nil
+		for _, f := range lr.Plugins.Files {
+			path := lr.Plugins.Directory + "/" + f.Name + lr.Plugins.Suffix
+			if _, err := ReadRsrcPathInSpan(want["rsrc.bin"], path, 0, len(want["rsrc.bin"])); err == nil {
+				lr.Selected = append(lr.Selected, f.Name)
+			}
+		}
+		disabled, ok := ParseStore(want["store.bin"])
+		if !ok {
+			t.Fatalf("%s: store.bin is no store record", dir)
+		}
+		res, err := ApplyPP(lr, osos, rsrc)
+		if err != nil {
+			t.Fatalf("%s: %v", dir, err)
+		}
+		for name, got := range map[string][]byte{"osos.bin": res.Osos, "rsrc.bin": res.Rsrc,
+			"store.bin": PackStore(disabled)} {
+			if !bytes.Equal(got, want[name]) {
+				t.Errorf("%s (%v): %s differs from bluewheel's", dir, lr.Selected, name)
+			}
+		}
+		t.Logf("%s: %v, switched off %#x, %d bytes of RAM", lr.Profile, lr.Selected, disabled,
+			lr.Plugins.RAM(lr.Selected))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ran == 0 {
+		t.Fatalf("no bluewheel build with a store.bin under %s", root)
+	}
+}
+
+// TestPPInputsWithoutZeros: Apple's images for 512-byte sectors (the
+// recipe's inputs without the zeros around them, inputs.same) build what
+// the inputs themselves build.
+func TestPPInputsWithoutZeros(t *testing.T) {
+	osos, rsrc := stock13(t)
+	if osos == nil || !UsesPlugins("1.3") {
+		t.Skip("set WHEELHOUSE_TEST_STOCK_OSOS_13 and WHEELHOUSE_TEST_STOCK_RSRC_13 (and embed 1.3's base)")
+	}
+	lr, err := LoadEmbedded("1.3", "base+bt+formats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	so, sr := lr.PP.Same["osos"], lr.PP.Same["rsrc"]
+	osos512 := osos[so.Zeros[0] : len(osos)-so.Zeros[1]]
+	rsrc512 := rsrc[sr.Zeros[0] : len(rsrc)-sr.Zeros[1]]
+	if checkSHA("osos", osos512, so.SHA256) != nil || checkSHA("rsrc", rsrc512, sr.SHA256) != nil {
+		t.Fatal("the stock images without their zeros are not the recipe's inputs.same")
+	}
+	want, err := ApplyPP(lr, osos, rsrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ApplyPP(lr, osos512, rsrc512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Osos, want.Osos) || !bytes.Equal(got.Rsrc, want.Rsrc) {
+		t.Error("the 512-byte inputs build something else")
+	}
+	if _, err := ApplyPP(lr, osos512[1:], rsrc512); err == nil {
+		t.Error("an osos that is neither input applied")
+	}
+}
+
+func TestStoreRecord(t *testing.T) {
+	// bluewheel toolkit/plugin.py: pack_store(1 << 4 | 1 << 13).
+	want := "42575354010014001020000000000000"
+	rec := PackStore(1<<4 | 1<<13)
+	if got := hex.EncodeToString(rec[:16]); got != want {
+		t.Errorf("record %s, want %s", got, want)
+	}
+	if d, ok := ParseStore(rec); !ok || d != 1<<4|1<<13 {
+		t.Errorf("ParseStore = %#x, %v", d, ok)
+	}
+	rec[8] ^= 1
+	if _, ok := ParseStore(rec); ok || !IsStoreRecord(rec) {
+		t.Error("a record with a bad CRC parsed")
+	}
+	if _, ok := ParseStore(make([]byte, StoreRecordSize)); ok {
+		t.Error("zeros parsed as a record")
+	}
+}
+
+func TestPluginsRAM(t *testing.T) {
+	p := &Plugins{Files: []Plugin{{Name: "a", RAM: 100, Sidecar: []byte{1}, SidecarRAM: 10},
+		{Name: "debug", Debug: true, RAM: 5}, {Name: "b", RAM: 1000}}}
+	if got := p.RAM([]string{"a", "b"}); got != 1100 {
+		t.Errorf("RAM = %d", got)
+	}
+	if got := p.RAM([]string{"a", "debug"}); got != 115 {
+		t.Errorf("RAM with debug = %d", got)
+	}
+	if err := p.CheckRAM([]string{"a", "b"}, 1099); err == nil || !strings.Contains(err.Error(), "choose fewer") {
+		t.Errorf("over the limit: %v", err)
+	}
+	if err := p.CheckRAM([]string{"a", "b"}, 0); err != nil {
+		t.Errorf("no limit: %v", err)
+	}
 }

@@ -1383,14 +1383,15 @@ func printFeatures(out io.Writer, fw, indent string) {
 	if def != bundle.FullProfile {
 		full := m.Preset(bundle.FullProfile, fw)
 		if bundle.UsesPlugins(fw) { // full is everything: the opt-in Plugins menu too
-			full = append(slices.Clone(full), bundle.FullPlugins...)
+			full = bundle.PresetPlugins(bundle.FullProfile, fw)
 		}
 		fmt.Fprintf(out, "%s = %s; ", bundle.FullProfile, strings.Join(full, "+"))
 	}
 	fmt.Fprintf(out, "core = none of them.\n")
 	for _, f := range m.For(fw) {
 		if slices.Contains(bundle.AlwaysOn, f.Name) {
-			fmt.Fprintf(out, "%sEvery install also carries %s: %s\n", indent, f.Name, f.Description)
+			fmt.Fprintf(out, "%sEvery install also carries %s: %s\n", indent, f.Name,
+				bundle.PluginDescription(fw, f))
 		}
 	}
 }
