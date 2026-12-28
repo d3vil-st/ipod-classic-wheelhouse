@@ -2,7 +2,7 @@
 
 **[Homepage and downloads](https://d3vil-st.github.io/ipod-classic-wheelhouse/)**
 
-**Custom firmware for the iPod classic, in one guided app.** Connect your
+**Custom firmware for the iPod classic and the iPod with video, in one guided app.** Connect your
 iPod, pick the features you want, follow the steps. WheelHouse installs
 [bluewheel](https://github.com/d3vil-st/ipod-classic-bluewheel), a set of
 add-ons for the iPod's own firmware, so the iPod keeps its familiar menus
@@ -15,32 +15,38 @@ and gains new features.
 
 - **Native Bluetooth:** a module inside the iPod takes the digital sound from
   its I2S line, and *Settings › Bluetooth* on the iPod does the rest.
-- **FLAC, Opus and Vorbis on the audio DSP**, where the iPod decodes its own
-  formats, with a badge that says what is playing.
-- **Your firmware version stays:** 1.1.2, 2.0.1, 2.0.4 or 2.0.5, each patched as it is.
+- **FLAC, Opus and Vorbis** where the iPod decodes its own formats (the iPod
+  classic's audio DSP, the iPod with video's second core), with a badge that
+  says what is playing.
+- **Your firmware version stays:** 1.1.2, 2.0.1, 2.0.4 or 2.0.5 on the iPod
+  classic, 1.3 on the iPod with video, each patched as it is.
 
 Choose any combination in the app:
 
 - **Bluetooth audio** to headphones and speakers (needs the Bluetooth
   hardware mod described in bluewheel's
   [wiring guide](https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md))
-- **FLAC, Ogg Opus and Ogg Vorbis** playback (decoded on the iPod's audio DSP)
-- **USB Mode › Audio**: the iPod becomes a USB sound card for your computer
+- **FLAC, Ogg Opus and Ogg Vorbis** playback
+- **USB Mode › Audio** (iPod classic): the iPod becomes a USB sound card for
+  your computer
 - **Album Year** in the album list
 - **Waveform seek bar**: Now Playing's position bar shows the track's
-  waveform (iPod classic)
-- **Clicker** settings, a **24-hour clock** on the idle screen, and a
-  **resampler lock** for bit-perfect 44.1 kHz output (on the iPod classic
-  it comes with Bluetooth audio)
+  waveform
+- **Clicker** settings; on the iPod classic also a **24-hour clock** on the
+  idle screen, and a **resampler lock** for bit-perfect 44.1 kHz output
+  (it comes with Bluetooth audio)
 - **Disks above 128 GB** on the 2007 and 2008 models, in the firmware and
   in button Disk Mode
-- **Simple iAP**: the iPod answers library and Now Playing requests from
+- **Simple iAP** (iPod classic): the iPod answers library and Now Playing requests from
   any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
-- **Format badge** (iPod classic): Now Playing names the track's format
-  and its bit rate, or its bits and sample rate
-- **Battery percent** (iPod classic): the status bar's battery shows its
-  percentage, with a bolt on external power
+- **Format badge**: Now Playing names the track's format and its bit rate,
+  or its bits and sample rate
+- **Battery percent**: the status bar's battery shows its percentage, with
+  a bolt on external power
+- **Rating** and a **simpler Now Playing** (iPod with video): the track's
+  stars under the album, and Select switching between seeking and the
+  rating
 - **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
   (on the app's start page), drawn as an iPod you work with the mouse, the
@@ -48,12 +54,15 @@ Choose any combination in the app:
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
-and 2008 models). **full** is everything, Simple iAP included.
+and 2008 models), the iPod with video Bluetooth audio and Clicker. **full**
+is everything, Simple iAP included.
 
-On the iPod classic each feature is a plugin: one base firmware, and a file
-for each feature you chose, which it loads at start. Choose the **Plugins
-menu** too (it is in **full**, as Battery percent is) to switch them on and off on the iPod, in
-**Settings › Plugins**; a change takes effect when the iPod restarts.
+Each feature is a plugin: one base firmware, and a file for each feature
+you chose, which it loads at start. Choose the **Plugins menu** too (it is
+in **full**, as Battery percent is) to switch them on and off on the iPod,
+in **Settings › Plugins**; a change takes effect when the iPod restarts.
+What you switched off there stays off when you install again with the
+Plugins menu.
 
 ## Screenshots
 
@@ -137,6 +146,8 @@ computer needs access to the iPod: `wheelhouse setup-usb` once, or run it with
 | iPod classic (2008, 120 GB) | 2.0.1 | yes | yes |
 | iPod classic (late 2009) | 2.0.4 | yes | yes |
 | iPod classic (late 2009, later units that came with 2.0.5) | 2.0.5 | yes | yes |
+| iPod with video (5G, 2005) | 1.3 | yes | yes |
+| iPod with video (5.5G, late 2006) | 1.3 | yes | yes |
 
 ## Download
 
@@ -204,6 +215,21 @@ that runs custom firmware the app starts with **Update only** (macOS:
 This skips the bootloader step, and DFU mode too once your iPod's firmware is
 cached.
 
+## iPod with video
+
+The app works the same way: it shows the iPod's details and the features,
+runs a check that writes nothing, then installs. The iPod needs no
+bootloader patch and has no DFU mode: its firmware is in a partition of its
+disk, set up by Windows (FAT32) or by a Mac (HFS+), and WheelHouse writes
+only that, after a backup of it. The iPod is ejected at the end so it
+restarts. From the command line (as root or administrator):
+
+```sh
+sudo wheelhouse install --fw 1.3 --dry-run   # check everything, write nothing
+sudo wheelhouse install --fw 1.3             # install (keeps a backup)
+sudo wheelhouse restore --fw 1.3             # put Apple's firmware 1.3 back
+```
+
 ## Restoring Apple's firmware
 
 **Restore** puts Apple's original firmware back, from either mode:
@@ -214,7 +240,9 @@ cached.
   route iTunes would.
 
 Unlike iTunes or Finder, WheelHouse keeps your music when it can; it only
-reformats when the firmware doesn't fit, and asks before doing so.
+reformats when the firmware doesn't fit, and asks before doing so. On the
+iPod with video, Restore writes Apple's firmware 1.3 back into its firmware
+partition, and the music stays.
 
 Put an iPod's own SysCfg back after its model was changed (for example a
 2008 iPod made to run 2.0.4)? See
@@ -282,7 +310,7 @@ WheelHouse brings together two projects, included as submodules:
 
 - [freeboot](https://github.com/d3vil-st/ipod-classic-freeboot) patches the
   iPod classic's bootloader so it can start custom firmware, while Apple's
-  firmware keeps working;
+  firmware keeps working (the iPod with video needs no such patch);
 - [bluewheel](https://github.com/d3vil-st/ipod-classic-bluewheel) builds the
   custom firmware from Apple's firmware plus its add-ons.
 
@@ -322,6 +350,7 @@ GPL-3.0-or-later; see [LICENSE](LICENSE).
 - **Rockbox**: the bootloader installer freeboot builds on, and
   `ipodpatcher`.
 - **osos-lab / RepriseOS**: the firmware framework bluewheel grew out of.
+- **iPodFirm** (TheFauxDreamer): the iPod with video's firmware notes.
 
 ## AI disclosure
 
@@ -332,6 +361,6 @@ work carry a `Co-Authored-By: Claude` trailer.
 
 ## Trademark notice
 
-iPod and iPod classic are trademarks of Apple Inc., used
+iPod, iPod classic and iPod with video are trademarks of Apple Inc., used
 here only to describe the hardware this project works with. WheelHouse is
 not affiliated with, endorsed by, or sponsored by Apple Inc.

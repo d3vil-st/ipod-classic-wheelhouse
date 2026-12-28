@@ -74,7 +74,7 @@ func Run() int {
 	be, demo := realBackend(session), os.Getenv("WHEELHOUSE_GUI_DEMO")
 	if demo != "" {
 		be = demoBackend
-	} else if device.VideoSupport {
+	} else {
 		// The iPod with video's disk, through the system's disk service.
 		device.UseUDisksForVideo()
 	}

@@ -46,10 +46,7 @@ func TestSummarize(t *testing.T) {
 
 	y2008 := device.DeviceInfo{UpdaterFamilyID: 33, Model: device.FamilyFirmware[33].Model, Firmware: "2.0.1",
 		VisibleBuildID: "2.0.1"}
-	supported := "WheelHouse supports the iPod classic"
-	if device.VideoSupport {
-		supported += ", and the iPod with video 5.5G"
-	}
+	supported := "WheelHouse supports the iPod classic and the iPod with video"
 	unknown := y2008
 	unknown.UpdaterFamilyID, unknown.Model, unknown.Firmware = 99, "", ""
 	if s := Summarize(unknown); s.Status != "Custom firmware isn't available for this iPod yet" || s.StatusNote != supported {
@@ -63,9 +60,6 @@ func TestSummarize(t *testing.T) {
 	video := device.DeviceInfo{UpdaterFamilyID: 25, Model: device.FamilyFirmware[25].Model, Firmware: "1.3",
 		VisibleBuildID: "1.3"}
 	switch {
-	case !device.VideoSupport:
-		check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
-			"Custom firmware isn't available for this iPod yet", supported)
 	case len(bundle.EmbeddedProfiles("1.3")) == 0:
 		check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
 			"Custom firmware isn't available in this build",
@@ -74,11 +68,21 @@ func TestSummarize(t *testing.T) {
 		check("the 5.5G", video, device.FamilyFirmware[25].Model, "Apple's firmware 1.3",
 			"Ready for custom firmware", "Add Bluetooth audio, FLAC, Opus, Vorbis, Album Year and more")
 	}
-	if lr, err := bundle.LoadEmbedded("1.3", "full"); device.VideoSupport && err == nil && bundle.IsRelease(lr.Version) {
+	if lr, err := bundle.LoadEmbedded("1.3", "full"); err == nil && bundle.IsRelease(lr.Version) {
 		running := video
-		running.BluewheelProfile, running.BluewheelVersion = lr.Profile, lr.Version
+		running.BluewheelProfile, running.BluewheelVersion = lr.InstallName(), lr.Version
+		running.BluewheelPlugins = lr.Plugins != nil
 		check("the 5.5G, up to date", running, device.FamilyFirmware[25].Model,
-			"Custom firmware, bluewheel "+strings.TrimPrefix(lr.Version, "v"), "Up to date", RunningFeatures(lr.Profile))
+			"Custom firmware, bluewheel "+strings.TrimPrefix(lr.Version, "v"), "Up to date",
+			RunningFeatures(running.BluewheelProfile))
+	}
+	// The 5G's families take firmware 1.3 too.
+	for _, fam := range []int{13, 20} {
+		g5 := device.DeviceInfo{UpdaterFamilyID: fam, Model: device.FamilyFirmware[fam].Model, Firmware: "1.3",
+			VisibleBuildID: "1.3"}
+		if s := Summarize(g5); s.Status == "Custom firmware isn't available for this iPod yet" {
+			t.Errorf("family %d: %+v", fam, s)
+		}
 	}
 
 	lr, err := bundle.LoadEmbedded("2.0.4", "full")

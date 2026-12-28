@@ -25,8 +25,7 @@ func TestIPodVideoIsRefused(t *testing.T) {
 			if err == nil || !errors.Is(err, ErrIPodVideo) {
 				t.Fatalf("family %d, --fw %q: got %q, %v", fam, requested, fw, err)
 			}
-			if VideoSupport && !strings.Contains(err.Error(), "restore --fw 1.3") ||
-				!VideoSupport && strings.Contains(err.Error(), "video") {
+			if !strings.Contains(err.Error(), "restore --fw 1.3") {
 				t.Fatalf("family %d: the refusal doesn't say what is possible: %v", fam, err)
 			}
 		}

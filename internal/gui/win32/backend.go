@@ -91,9 +91,6 @@ func realBackend() backend {
 			return flow.Restore(ui, flow.RestoreOptions{Firmware: device.VideoFirmware, DryRun: dryRun})
 		},
 	}
-	if !device.VideoSupport { // no iPod with video in this build
-		be.video, be.videoInfo, be.videoInstall, be.videoRestore = nil, nil, nil, nil
-	}
 	return be
 }
 

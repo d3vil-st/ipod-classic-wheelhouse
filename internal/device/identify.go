@@ -153,25 +153,19 @@ func (i DeviceInfo) Platform() Platform {
 
 // ErrIPodVideo is wrapped by every refusal of a Classic code path on an
 // iPod with video (5G/5.5G).
-var ErrIPodVideo = errors.New(map[bool]string{
-	true:  "this is an iPod with video (5G/5.5G, PortalPlayer), not an iPod classic",
-	false: "this is not an iPod classic",
-}[VideoSupport])
+var ErrIPodVideo = errors.New("this is an iPod with video (5G/5.5G, PortalPlayer), not an iPod classic")
 
 // VideoUnsupported explains, for an iPod with video, what wheelhouse can
 // and cannot do with it.
 func VideoUnsupported(model string) error {
-	if !VideoSupport {
-		return fmt.Errorf("%w: WheelHouse supports the iPod classic", ErrIPodVideo)
-	}
 	if model == "" {
 		model = "iPod with video"
 	}
 	return fmt.Errorf("%w: the %s has no DFU mode and no bootloader patch, so the iPod "+
-		"classic's install and update don't apply to it; on the 5.5G, from the command line "+
-		"(Linux, as root), custom firmware can be installed into its firmware partition "+
-		"(`sudo wheelhouse install --fw %s --dry-run` first) and Apple's firmware 1.3 restored "+
-		"(`sudo wheelhouse restore --fw %s --dry-run`)", ErrIPodVideo, model, VideoFirmware, VideoFirmware)
+		"classic's install and update don't apply to it; firmware %s does: custom firmware "+
+		"goes into its firmware partition (`sudo wheelhouse install --fw %s --dry-run` first) "+
+		"and Apple's firmware 1.3 comes back with `sudo wheelhouse restore --fw %s --dry-run`",
+		ErrIPodVideo, model, VideoFirmware, VideoFirmware, VideoFirmware)
 }
 
 // vpdPageBytes is the allocation length for one VPD page (flash.py: 0xfc).

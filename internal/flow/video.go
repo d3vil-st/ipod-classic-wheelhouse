@@ -292,7 +292,7 @@ func checkVideoTarget(t *videoTarget) error {
 // Apple's 1.3, which started.
 func restoreVideo(ui UI, opts RestoreOptions) error {
 	if opts.PinsFile != "" {
-		return errors.New("restore --fw 1.3: --pins is for the iPod classic; the 5.5G's pins are built in")
+		return errors.New("restore --fw 1.3: --pins is for the iPod classic; the iPod with video's pins are built in")
 	}
 	const total = 4
 	ui.Step(1, total, "Find the iPod with video")

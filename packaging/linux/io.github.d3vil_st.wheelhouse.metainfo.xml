@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.d3vil_st.wheelhouse</id>
   <name>WheelHouse</name>
-  <summary>Install custom firmware on an iPod Classic</summary>
+  <summary>Install custom firmware on an iPod Classic or iPod with video</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.d3vil_st">
@@ -10,8 +10,8 @@
   </developer>
   <description>
     <p>
-      WheelHouse takes a stock iPod Classic to custom firmware in a few guided
-      steps: it reads the iPod's model, lets you choose what to install
+      WheelHouse takes a stock iPod Classic or iPod with video (5G and 5.5G)
+      to custom firmware in a few guided steps: it reads the iPod's model, lets you choose what to install
       (Bluetooth audio, FLAC, Opus and Vorbis playback, Album Year, the click-wheel clicker and
       more), and flashes it over USB.
     </p>

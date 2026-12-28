@@ -77,7 +77,7 @@ type Options struct {
 
 // errVideoOnly refuses the 5.5G's options on a Classic command.
 func errVideoOnly(cmd string) error {
-	return fmt.Errorf("%s: --disk, --ipsw and --dry-run are for --fw %s (the 5.5G)", cmd,
+	return fmt.Errorf("%s: --disk, --ipsw and --dry-run are for --fw %s (the iPod with video)", cmd,
 		device.VideoFirmware)
 }
 
@@ -434,7 +434,7 @@ func Run(ui UI, opts Options) error {
 }
 
 func install(ui UI, opts Options, inDFU *bool) error {
-	if device.VideoSupport && opts.Firmware == device.VideoFirmware {
+	if opts.Firmware == device.VideoFirmware {
 		return installVideo(ui, opts)
 	}
 	if opts.Disk != "" || opts.IPSW != "" || opts.DryRun {
@@ -532,11 +532,11 @@ func Update(ui UI, opts UpdateOptions) error {
 }
 
 func update(ui UI, opts UpdateOptions, inDFU *bool) error {
-	if device.VideoSupport && opts.Firmware == device.VideoFirmware {
-		// No bootloader patch on the 5.5G: an update is an install.
+	if opts.Firmware == device.VideoFirmware {
+		// No bootloader patch on the iPod with video: an update is an install.
 		if opts.Freebooted || opts.CacheOnly {
 			return fmt.Errorf("update --fw %s: --freebooted and flash-osos are for the iPod "+
-				"classic's bootloader patch; the 5.5G has none (use install or update)", device.VideoFirmware)
+				"classic's bootloader patch; the iPod with video has none (use install or update)", device.VideoFirmware)
 		}
 		return installVideo(ui, Options{RecipeDir: opts.RecipeDir, Firmware: opts.Firmware,
 			Profile: opts.Profile, Disk: opts.Disk, IPSW: opts.IPSW, DryRun: opts.DryRun})
@@ -1133,9 +1133,6 @@ func Identify(out io.Writer, raw bool) error {
 	}
 	info, plist, err := ReadIPodInfo()
 	if err == nil && info.Platform() == device.PlatformPP502x {
-		if !device.VideoSupport {
-			return device.VideoUnsupported(info.Model)
-		}
 		if raw {
 			fmt.Fprintf(out, "%s\n", plist)
 		}
@@ -1251,10 +1248,6 @@ func identifySeveral(out io.Writer, raw bool, list []device.AttachedIPod) error 
 			fmt.Fprintf(out, "%s\n", infos[i].plist)
 		}
 		if infos[i].info.Platform() == device.PlatformPP502x {
-			if !device.VideoSupport {
-				fmt.Fprintf(out, "    details:    %v\n", device.VideoUnsupported(infos[i].info.Model))
-				continue
-			}
 			if err := identifyVideo(out, &infos[i].info, p.Serial); err != nil {
 				fmt.Fprintf(out, "    disk:       %v\n", err)
 			}
@@ -1326,7 +1319,7 @@ func printClassic(out io.Writer, info device.DeviceInfo) {
 // firmware it has recipes for): the features, how to combine them, and
 // the presets.
 func Profiles(out io.Writer, fw string) error {
-	if fw != "" && (!device.VideoSupport || fw != device.VideoFirmware) {
+	if fw != "" && fw != device.VideoFirmware {
 		if _, err := device.ResolveFirmware(fw); err != nil {
 			return err
 		}
@@ -1409,9 +1402,9 @@ func printFeatures(out io.Writer, fw, indent string) {
 	sort.Strings(rules)
 	def := m.DefaultFor(fw)
 	switch {
-	case device.VideoSupport && fw == device.VideoFirmware:
-		fmt.Fprintf(out, "%sThe iPod with video 5.5G, command line only: `sudo wheelhouse install --fw %s "+
-			"--dry-run`.\n", indent, fw)
+	case fw == device.VideoFirmware:
+		fmt.Fprintf(out, "%sThe iPod with video, 5G and 5.5G: `wheelhouse install --fw %s --profile "+
+			"bt+formats+clicker` (`--dry-run` first).\n", indent, fw)
 	case len(rules) > 0:
 		fmt.Fprintf(out, "%sCombine with \"+\" (%s), e.g. `wheelhouse install --profile bt+formats+clicker`.\n",
 			indent, strings.Join(rules, "; "))

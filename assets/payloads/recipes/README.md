@@ -11,11 +11,10 @@
 Layout: one archive, `recipes.tar.zst`. It is a tar of
 `<firmware>/<features>/` directories, each holding `recipe.json` and the
 blobs it names (`payload.bin`, `payload.high.bin`, `CFW_EXTRA.BIN`, and a
-base's `plugin-<name>.bwp`). The iPod classic's firmwares have the plugins'
-bases alone (`base`, and `base+lba48` on 1.1.2 and 2.0.1): each lists every plugin,
-and any combination of features installs as the base with those plugins.
-A firmware with no base (only with `RECIPES_VIDEO=1`) has a recipe per
-feature set. One
+base's `plugin-<name>.bwp`). Every firmware has the plugins' bases alone
+(`base`, `base+lba48` on 1.1.2 and 2.0.1, and the `+demo` of each; the iPod
+with video's 1.3 since bluewheel v1.4.0): each lists every plugin, and any
+combination of features installs as the base with those plugins. One
 zstd stream with a window as large as the tar covers all of it, so the
 feature combinations' shared bytes are stored once. `tools/recipes` stages
 the recipes in `build/recipes` and packs them here. The importer

@@ -9,7 +9,7 @@
   <vendor>WheelHouse</vendor>
   <vendor_url>https://github.com/d3vil-st/ipod-classic-wheelhouse</vendor_url>
   <action id="io.github.d3vil_st.wheelhouse.manage-ipod">
-    <description>Read and flash a connected iPod Classic</description>
+    <description>Read and flash a connected iPod</description>
     <message>Authentication is required to let WheelHouse read and flash the connected iPod</message>
     <icon_name>io.github.d3vil_st.wheelhouse</icon_name>
     <defaults>

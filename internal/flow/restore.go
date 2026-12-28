@@ -50,11 +50,11 @@ func Restore(ui UI, opts RestoreOptions) error {
 }
 
 func restore(ui UI, opts RestoreOptions, left *string) error {
-	if device.VideoSupport && opts.Firmware == device.VideoFirmware {
+	if opts.Firmware == device.VideoFirmware {
 		return restoreVideo(ui, opts)
 	}
 	if opts.Disk != "" || opts.DryRun {
-		return fmt.Errorf("restore: --disk and --dry-run are for --fw %s (the 5.5G)",
+		return fmt.Errorf("restore: --disk and --dry-run are for --fw %s (the iPod with video)",
 			device.VideoFirmware)
 	}
 	// One iPod at a time; an iPod with video never shows up as a Classic in

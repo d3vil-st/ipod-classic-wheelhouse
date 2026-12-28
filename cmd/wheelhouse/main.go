@@ -162,40 +162,33 @@ read from Apple's recovery loader (05ac:1241 2007, 05ac:1245 2008,
 @one-ipod@
 @video-tail@`
 
-// usage is usageTemplate with the iPod with video's parts where the build
-// has it (device.VideoSupport).
-var usage = strings.NewReplacer(map[bool][]string{
-	false: {"@video-install@", "", "@video-restore@", "",
-		"@one-ipod@", `One iPod at a time: while more than one iPod is connected (in disk mode or
-DFU), every command that writes refuses, naming them; 'identify' reports
-each. A run is bound to the iPod it starts with (its serial, the FireWire
-GUID; in DFU, which has none, its USB port: plug it back into the same
-port), checked again at every reconnect and before each write.`,
-		"@video-tail@", ""},
-	true: {"@video-install@", videoInstallUsage, "@video-restore@", videoRestoreUsage,
-		"@one-ipod@", videoOneIPodUsage, "@video-tail@", videoTailUsage},
-}[device.VideoSupport]...).Replace(strings.ReplaceAll(usageTemplate, "@default-profile@", defaultProfileHelp))
+// usage is usageTemplate with the iPod with video's parts.
+var usage = strings.NewReplacer("@video-install@", videoInstallUsage, "@video-restore@", videoRestoreUsage,
+	"@one-ipod@", videoOneIPodUsage, "@video-tail@", videoTailUsage,
+).Replace(strings.ReplaceAll(usageTemplate, "@default-profile@", defaultProfileHelp))
 
 // defaultProfileHelp is the --profile flags' default, as the usage says it.
-var defaultProfileHelp = map[bool]string{false: "the default preset",
-	true: "the default preset, full on 1.3"}[device.VideoSupport]
+const defaultProfileHelp = "the default preset"
 
-const videoInstallUsage = `install on an iPod with video 5.5G (Linux, as root):
+const videoInstallUsage = `install on an iPod with video, 5G or 5.5G (as root, or an administrator on Windows):
   --fw 1.3         custom firmware into its firmware partition: the recipe
                    (--profile, see 'wheelhouse profiles --fw 1.3') applied to
                    Apple's 1.3 osos and rsrc from the IPSW and checked against
                    its tested hashes, then written as 'restore --fw 1.3'
-                   writes Apple's (the osos and rsrc images only, unmounted,
-                   a backup of the whole partition, every sector read back)
+                   writes Apple's (the osos and rsrc images and the plugins'
+                   store only, unmounted, a backup of the whole partition,
+                   every sector read back)
   --disk <node>    the iPod's whole disk (default: the only one attached;
                    it must be the only iPod connected either way)
-  --ipsw <path>    Apple's iPod_25.1.3.ipsw (default: download into the cache)
+  --ipsw <path>    Apple's 1.3 IPSW for the iPod's family: iPod_13.1.3.ipsw,
+                   iPod_20.1.3.ipsw or iPod_25.1.3.ipsw (default: download
+                   into the cache)
   --dry-run        build, check and show what would be written; write nothing
-  'update --fw 1.3' is the same: the 5.5G has no bootloader patch.
+  'update --fw 1.3' is the same: the iPod with video has no bootloader patch.
 
 `
 
-const videoRestoreUsage = `restore on an iPod with video 5.5G (Linux, as root):
+const videoRestoreUsage = `restore on an iPod with video, 5G or 5.5G (as root, or an administrator on Windows):
   --fw 1.3         restore Apple's firmware 1.3 into its firmware partition:
                    the osos and rsrc images only, written over the disk with
                    usb-storage bound (unmount, don't eject); every byte is
@@ -214,10 +207,9 @@ is bound to the iPod it starts with (its serial, the FireWire GUID; in DFU,
 which has none, its USB port: plug it back into the same port), checked
 again at every reconnect and before each write.`
 
-const videoTailUsage = `An iPod with video (05ac:1209) is recognised and refused by the iPod classic's
-install, update and flash-osos; 'identify' reports it. On a 5.5G,
-'install --fw 1.3' installs custom firmware and 'restore --fw 1.3' puts
-Apple's back (command line, Linux, as root; the GUIs don't offer it yet).
+const videoTailUsage = `An iPod with video (05ac:1209) takes '--fw 1.3': 'install --fw 1.3' installs
+custom firmware on it and 'restore --fw 1.3' puts Apple's back; the iPod
+classic's install, update and flash-osos refuse it, and 'identify' reports it.
 `
 
 func main() {
@@ -252,11 +244,8 @@ func main() {
 		ipsw := fs.String("ipsw", "", "local IPSW path (default: download into cache)")
 		pins := fs.String("pins", "", "development override: a bluewheel firmware.json (default: built-in pins)")
 		fromDFU := fs.Bool("dfu", false, "restore through DFU mode, as iTunes does, also for an iPod in disk mode")
-		disk, dryRun := new(string), new(bool)
-		if device.VideoSupport {
-			disk = fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)")
-			dryRun = fs.Bool("dry-run", false, "--fw 1.3: check everything and show what would be written; write nothing")
-		}
+		disk := fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)")
+		dryRun := fs.Bool("dry-run", false, "--fw 1.3: check everything and show what would be written; write nothing")
 		yes := fs.Bool("yes", false, "don't ask for confirmation")
 		jsonOut := fs.Bool("json", false, "report as JSON events on stdout (for front ends)")
 		erase := eraseFlags(fs)
@@ -266,22 +255,22 @@ func main() {
 		erase.check("restore")
 		if (*disk != "" || *dryRun) && *fw != device.VideoFirmware {
 			// Before any prompt or USB: these never apply to a Classic.
-			fmt.Fprintf(os.Stderr, "restore: --disk and --dry-run are for --fw %s (the 5.5G)\n",
+			fmt.Fprintf(os.Stderr, "restore: --disk and --dry-run are for --fw %s (the iPod with video)\n",
 				device.VideoFirmware)
 			os.Exit(2)
 		}
 		if *fromDFU && *fw == device.VideoFirmware {
-			fmt.Fprintf(os.Stderr, "restore: the 5.5G has no DFU mode (--dfu is for the iPod classic)\n")
+			fmt.Fprintf(os.Stderr, "restore: the iPod with video has no DFU mode (--dfu is for the iPod classic)\n")
 			os.Exit(2)
 		}
 		elevate(*jsonOut)
 		mustBeOnlyInstance()
-		// A 5.5G dry run writes nothing, so there is nothing to confirm.
+		// A dry run on the iPod with video writes nothing, so there is nothing to confirm.
 		if !*dryRun {
 			what := "restore"
 			switch {
 			case *fw == device.VideoFirmware:
-				what = "restore --fw 1.3 (Apple's 1.3 into the 5.5G's firmware partition)"
+				what = "restore --fw 1.3 (Apple's 1.3 into the iPod with video's firmware partition)"
 			case *fromDFU || flow.RestoresFromDFU():
 				what = "restore from DFU mode (Apple's recovery loader, then Apple's firmware; " +
 					"the music on the iPod stays, unless the firmware doesn't fit its firmware " +
@@ -539,52 +528,48 @@ func statusJSON() map[string]any {
 		"ipods": ipods, "ipods_error": several,
 		"usb_access": access.OK, "usb_access_note": access.Reason,
 		"sandbox": platform.Sandbox()}
-	if device.VideoSupport {
-		video := false
-		for _, p := range ipods {
-			video = video || p.Kind == device.KindVideo
-		}
-		// An iPod with video (5G/5.5G) is connected.
-		status["ipod_video"] = video
+	video := false
+	for _, p := range ipods {
+		video = video || p.Kind == device.KindVideo
 	}
+	// An iPod with video (5G/5.5G) is connected.
+	status["ipod_video"] = video
 	return status
 }
 
-// videoOpts are install's and update's options for the 5.5G (--fw 1.3).
+// videoOpts are install's and update's options for the iPod with video
+// (--fw 1.3).
 type videoOpts struct {
 	disk, ipsw *string
 	dryRun     *bool
 }
 
 func videoFlags(fs *flag.FlagSet) videoOpts {
-	if !device.VideoSupport {
-		return videoOpts{disk: new(string), ipsw: new(string), dryRun: new(bool)}
-	}
 	return videoOpts{
 		disk:   fs.String("disk", "", "--fw 1.3: the iPod's whole-disk node, e.g. /dev/sdb (default: the only one)"),
-		ipsw:   fs.String("ipsw", "", "--fw 1.3: Apple's iPod_25.1.3.ipsw (default: download into the cache)"),
+		ipsw:   fs.String("ipsw", "", "--fw 1.3: Apple's 1.3 IPSW for the iPod's family (default: download into the cache)"),
 		dryRun: fs.Bool("dry-run", false, "--fw 1.3: build, check and show what would be written; write nothing"),
 	}
 }
 
-// check exits with status 2, before any prompt or USB, when the 5.5G's
-// options are given for another firmware.
+// check exits with status 2, before any prompt or USB, when the iPod with
+// video's options are given for another firmware.
 func (v videoOpts) check(cmd, fw string) {
 	if (*v.disk != "" || *v.ipsw != "" || *v.dryRun) && fw != device.VideoFirmware {
-		fmt.Fprintf(os.Stderr, "%s: --disk, --ipsw and --dry-run are for --fw %s (the 5.5G)\n",
+		fmt.Fprintf(os.Stderr, "%s: --disk, --ipsw and --dry-run are for --fw %s (the iPod with video)\n",
 			cmd, device.VideoFirmware)
 		os.Exit(2)
 	}
 }
 
-// confirm asks before a write; a 5.5G dry run writes nothing, so there is
-// nothing to confirm.
+// confirm asks before a write; a dry run on the iPod with video writes
+// nothing, so there is nothing to confirm.
 func (v videoOpts) confirm(yes bool, cmd, fw string) {
 	if *v.dryRun {
 		return
 	}
 	if fw == device.VideoFirmware {
-		cmd += " --fw 1.3 (custom firmware into the 5.5G's firmware partition)"
+		cmd += " --fw 1.3 (custom firmware into the iPod with video's firmware partition)"
 	}
 	mustConfirm(yes, cmd)
 }

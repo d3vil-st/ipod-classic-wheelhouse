@@ -248,8 +248,5 @@ func realBackend(rs *rootSession) backend {
 			return rs.use(func(c *helper.Client) error { return c.Partition(ui) })
 		},
 	}
-	if !device.VideoSupport { // no iPod with video in this build
-		be.video, be.videoInfo, be.videoInstall, be.videoRestore = nil, nil, nil, nil
-	}
 	return be
 }
