@@ -102,7 +102,7 @@ func (w *window) featureChooser(fw string, info *device.DeviceInfo, foot *ui.Box
 
 	advanced := ui.NewExpanderRow()
 	advanced.SetTitle("Advanced")
-	advanced.SetSubtitle("Update only, accessories, demo Bluetooth module")
+	advanced.SetSubtitle(flow.AdvancedLine(fw))
 	// Update or full install. Chosen up front only on the iPod's own word
 	// (it runs custom firmware, which only the patched bootloader starts):
 	// this installation's record alone may be stale (a restore by another

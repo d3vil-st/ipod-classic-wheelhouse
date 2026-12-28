@@ -254,3 +254,41 @@ func buildUpdate(version, recipeVersion string, same bool) string {
 	}
 	return "different"
 }
+
+// notOnVideo is why a tool of the front ends is off while an iPod with
+// video is connected.
+const notOnVideo = "Not available on the iPod with video"
+
+// ScreenNote is why the iPod Screen can't be opened now, or "": an iPod
+// with video is connected (video) and its firmware has no Screen Sharing
+// (the remote plugin of its base). An iPod already in Screen Sharing can
+// always be shown.
+func ScreenNote(video bool) string {
+	if !video || device.USBDeviceMode() == "screen" {
+		return ""
+	}
+	if p := bundle.EmbeddedPlugins(device.VideoFirmware, bundle.BaseProfile); p != nil {
+		if _, ok := p.Plugin("remote"); ok {
+			return ""
+		}
+	}
+	return notOnVideo
+}
+
+// PartitionNote is why the music partition can't be checked now, or "":
+// the check is the iPod classic's.
+func PartitionNote(video bool) string {
+	if video {
+		return notOnVideo
+	}
+	return ""
+}
+
+// AdvancedLine says what is under Advanced on the page that chooses the
+// features for fw.
+func AdvancedLine(fw string) string {
+	if fw == device.VideoFirmware {
+		return bundle.DemoOffer.Title
+	}
+	return "Update only, accessories, demo Bluetooth module"
+}

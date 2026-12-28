@@ -299,3 +299,14 @@ func TestBluewheelFeaturesFromThePlist(t *testing.T) {
 		t.Fatalf("a development build of unknown features: %+v", st)
 	}
 }
+
+// The iPod Screen is off for an iPod with video as long as its base has no
+// remote plugin.
+func TestScreenNote(t *testing.T) {
+	if got := ScreenNote(false); got != "" {
+		t.Errorf("no iPod with video: %q", got)
+	}
+	if got := ScreenNote(true); got != notOnVideo {
+		t.Errorf("an iPod with video: %q", got)
+	}
+}

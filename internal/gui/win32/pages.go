@@ -5,6 +5,7 @@
 package win32
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -69,8 +70,10 @@ func (w *window) welcomePage() *page {
 	showScreenRow := p.row(16, showScreen).width(-1).hide()
 
 	p.row(26, p.label("Tools", fBold, cText))
-	screenRow := p.row(8, p.card(kTool, "iPod Screen", "See and control the iPod on this computer", "Open", w.openScreen))
-	partition := p.card(kTool, "Music partition", "Check it, or format it", "Check…", w.confirmPartition)
+	const screenLine, partitionLine = "See and control the iPod on this computer", "Check it, or format it"
+	screen := p.card(kTool, "iPod Screen", screenLine, "Open", w.openScreen)
+	screenRow := p.row(8, screen)
+	partition := p.card(kTool, "Music partition", partitionLine, "Check…", w.confirmPartition)
 	p.row(3, partition)
 	restore := p.card(kTool, "Apple's firmware", "Put the original firmware back", "Restore…", func() {
 		if w.isVideo() {
@@ -99,6 +102,7 @@ func (w *window) welcomePage() *page {
 			diskMode, dfu := w.be.present()
 			video := !diskMode && !dfu && w.isVideo()
 			several := w.be.several()
+			note := flow.ScreenNote(video)
 			usbMode := ""
 			if !diskMode && !dfu && !video && !w.demo {
 				usbMode = device.USBDeviceMode()
@@ -111,6 +115,9 @@ func (w *window) welcomePage() *page {
 				install.enable(ready)
 				restore.enable(ready)
 				partition.enable(ready && diskMode)
+				partition.setLine(cmp.Or(flow.PartitionNote(video), partitionLine))
+				screen.enable(note == "")
+				screen.setLine(cmp.Or(note, screenLine))
 				sharing := several == "" && usbMode == "screen"
 				if showScreenRow.hidden == sharing { // then the one thing to do: not a tool too
 					showScreenRow.hidden, installRow.hidden, screenRow.hidden = !sharing, sharing, sharing
@@ -184,9 +191,9 @@ func (w *window) welcomePage() *page {
 func aboutText() string {
 	recipes, n := bundle.RecipesVersion()
 	if n == 0 {
-		return "Custom firmware for the iPod classic.\n\nThis build embeds no recipes."
+		return device.Tagline + ".\n\nThis build embeds no recipes."
 	}
-	return fmt.Sprintf("Custom firmware for the iPod classic.\n\n%s.\nBuilt with bluewheel %s.", strings.Join(bundle.RecipesSummary(), ".\n"), recipes)
+	return fmt.Sprintf(device.Tagline+".\n\n%s.\nBuilt with bluewheel %s.", strings.Join(bundle.RecipesSummary(), ".\n"), recipes)
 }
 
 // about says which WheelHouse this is.
@@ -610,7 +617,7 @@ func (w *window) featureChooser(p *page, fw string, info *device.DeviceInfo) {
 		}
 	}
 	var more *control
-	more = p.card(kExpander, "Advanced", "Update only, accessories, demo Bluetooth module", "", func() {
+	more = p.card(kExpander, "Advanced", flow.AdvancedLine(fw), "", func() {
 		more.open = !more.open
 		for _, r := range advanced {
 			r.hidden = !more.open

@@ -669,6 +669,9 @@ func NewSimpleAction(name string, _ *Variant) *SimpleAction {
 	cstr(name, func(s *C.char) { p = C.g_simple_action_new(s, nil) })
 	return &SimpleAction{Object{unsafe.Pointer(p)}}
 }
+func (a *SimpleAction) SetEnabled(v bool) {
+	C.g_simple_action_set_enabled((*C.GSimpleAction)(a.p), gbool(v))
+}
 func (a *SimpleAction) ConnectActivate(f func(*Variant)) { a.connect("activate", 3, f) }
 
 // Menu is a GMenu.

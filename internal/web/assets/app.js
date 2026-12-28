@@ -110,6 +110,7 @@ function connection() {
   }
   if (s.disk_mode) return { title: "iPod connected", sub: "WheelHouse reads its model when it needs it.", ready: true };
   const back = "To install, set Settings › USB Mode › Disk on the iPod and connect it again.";
+  if (s.ipod_video) return { title: "iPod with video", sub: "This page works with the iPod classic. For this iPod, use the WheelHouse app or its command line." };
   if (s.usb_mode === "screen") return { title: "iPod in Screen Sharing", sub: back, screen: true };
   if (s.usb_mode === "audio") return { title: "iPod as a USB sound card", sub: back };
   return { title: "No iPod connected", sub: live ? "Connect it to the computer WheelHouse runs on." : "Connect it to this computer." };
@@ -123,6 +124,8 @@ function start() {
   restore.disabled = !c.ready;
   const check = button("Check…", () => partitionFlow());
   check.disabled = !c.ready || !!status?.dfu;
+  const view = button("Open", screenPage);
+  view.disabled = !!status?.screen_note;
   const open = opened("start");
   show("start", "WheelHouse",
     el("div.ipod", {}, icon(), el("div", {}, el("h2", {}, c.title), el("div.dim", {}, c.sub),
@@ -132,7 +135,7 @@ function start() {
     status && !status.usb_access && el("p.do", {}, "WheelHouse can't reach the iPod yet: " + status.usb_access_note),
     el("h3", {}, "Tools"),
     el("div.card", {},
-      !c.screen && row("iPod Screen", "See and control the iPod here", button("Open", screenPage)),
+      !c.screen && row("iPod Screen", status?.screen_note || "See and control the iPod here", view),
       row("Music partition", "Check it, or format it", check),
       row("Apple's firmware", "Put the original firmware back", restore)),
     c.details && el("details.card", { style: "margin-top:16px", open }, el("summary.row", {}, el("span", {}, "About this iPod")),
@@ -351,7 +354,7 @@ function controls() {
 $("help").onclick = () => controls();
 $("menu").onclick = () => {
   const a = info?.about ?? {};
-  ask("WheelHouse " + (a.version ?? ""), ["Custom firmware for the iPod classic.", (a.recipes_summary ?? []).join("\n"),
+  ask("WheelHouse " + (a.version ?? ""), ["Custom firmware for the iPod Classic and iPod with video.", (a.recipes_summary ?? []).join("\n"),
     el("p", {}, el("a", { href: "https://github.com/d3vil-st/ipod-classic-wheelhouse", target: "_blank", rel: "noopener" }, "Project page")), !live && el("p.dim", {}, "This is a demo with a pretend iPod: nothing on your computer or your iPod is touched.")]
     .filter(Boolean), [["Close", null, ".main"]]);
 };

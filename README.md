@@ -124,7 +124,8 @@ Plugins menu.
 
 `wheelhouse web` (or `wheelhouse --serve`) is WheelHouse as a web page: the
 iPod is connected to the computer it runs on, a home server say, and you
-install, restore and use the iPod Screen from a browser.
+install, restore and use the iPod Screen from a browser. The page works with
+the iPod classic; for an iPod with video use an app or the command line.
 [Try it with a pretend iPod.](https://d3vil-st.github.io/ipod-classic-wheelhouse/try/)
 
 ```sh

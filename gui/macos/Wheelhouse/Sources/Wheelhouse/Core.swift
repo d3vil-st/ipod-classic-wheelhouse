@@ -19,6 +19,8 @@ struct Status: Decodable {
     // The iPod is a USB device of a plugin's, not a disk: "screen" (Screen
     // Sharing), "audio" (the USB DAC), or "" / nil.
     let usbMode: String?
+    // Why the iPod Screen can't be opened now ("" / nil: it can).
+    let screenNote: String?
 }
 
 struct IPod: Decodable, Equatable {
