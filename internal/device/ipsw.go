@@ -67,6 +67,10 @@ var ClassicIPSWURLs = map[string]string{
 	// MSE Firmware-24.9.1.2 matches bluewheel's pin.
 	"1.1.2": "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/" +
 		"061-4306.20080430.Gtr54/iPod_24.1.1.2.ipsw",
+	// iPod_33.2.0.1.ipsw: 61,032,316 B, SHA1 0d4957f703464b64899d036d9d3ca7bcd6978030;
+	// MSE Firmware-33.9.0.1 matches bluewheel's pin.
+	"2.0.1": "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/" +
+		"061-5740.20081111.ZaU7Y/iPod_33.2.0.1.ipsw",
 	"2.0.4": "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/" +
 		"061-7299.20091217.Bghyt/iPod_35.2.0.4.ipsw",
 	// iPod_38.2.0.5.ipsw: 63,515,008 B, SHA1 19aecc92ef08d059d77c608d46ac2aaa99c58f2d;

@@ -36,7 +36,7 @@ func recipeFS() fs.FS {
 // DefaultProfile is what an install applies when nothing is named, where
 // the firmware has it: bluewheel's "default" preset (the Classic's, since
 // bluewheel v0.7.0: Bluetooth, Clicker, the 24-hour clock, and
-// lba48 on 1.1.2). Elsewhere (1.3) it is FullProfile (DefaultProfileFor).
+// lba48 on 1.1.2 and 2.0.1). Elsewhere (1.3) it is FullProfile (DefaultProfileFor).
 const DefaultProfile = "default"
 
 // FullProfile is the "full" preset: every feature the firmware has.
@@ -421,8 +421,8 @@ func CheckBase(fw, profile string) error {
 }
 
 // RecipesSummary says what the embedded recipes install, a line per
-// family, for the About pages: "iPod classic (firmware 1.1.2, 2.0.4,
-// 2.0.5): a base firmware and 13 plugins", "iPod with video (firmware
+// family, for the About pages: "iPod classic (firmware 1.1.2, 2.0.1,
+// 2.0.4, 2.0.5): a base firmware and 13 plugins", "iPod with video (firmware
 // 1.3): 96 feature builds". Plugins are counted once however many bases
 // carry them; nil with no recipe embedded.
 func RecipesSummary() []string {

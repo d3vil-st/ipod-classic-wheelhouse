@@ -204,7 +204,8 @@ struct ChooseView: View {
                         // device.SupportedFirmwares, in its order.
                         Text("2.0.4 — iPod classic, late 2009 (the thin 160 GB model)").tag("2.0.4")
                         Text("2.0.5 — iPod classic, late 2009 (later units, which came with 2.0.5)").tag("2.0.5")
-                        Text("1.1.2 — iPod classic, 2007 (80/160 GB); not the 2008 120 GB model").tag("1.1.2")
+                        Text("2.0.1 — iPod classic, 2008 (120 GB)").tag("2.0.1")
+                        Text("1.1.2 — iPod classic, 2007 (80 or 160 GB)").tag("1.1.2")
                     }
                     .pickerStyle(.radioGroup)
                 }

@@ -47,7 +47,7 @@ func TestWTFModels(t *testing.T) {
 		}
 	}
 	if WTFModels[USBProductWTF6G].Firmware != "1.1.2" || WTFModels[USBProductWTF2009].Firmware != "2.0.4" ||
-		WTFModels[USBProductWTF205].Firmware != "2.0.5" {
+		WTFModels[USBProductWTF205].Firmware != "2.0.5" || WTFModels[USBProductWTF2008].Firmware != "2.0.1" {
 		t.Fatal("WTF product IDs mapped to the wrong firmware")
 	}
 	if k := ipodPIDs[USBProductWTFNano3]; k.kind != KindNano3G || k.mode != ModeWTF {
@@ -295,9 +295,9 @@ func TestStockMSECarriesAupd(t *testing.T) {
 }
 
 // TestRecoveryImagesFromApple checks the pins against Apple's own recovery
-// bundles: WHEELHOUSE_TEST_RECOVERY_DIR holds x12230000_Recovery.ipsw,
-// x12410000_Recovery.ipsw and x12470000_Recovery.ipsw (or is an empty
-// directory they are downloaded into, with WHEELHOUSE_TEST_RECOVERY_DOWNLOAD=1).
+// bundles: WHEELHOUSE_TEST_RECOVERY_DIR holds the x12….ipsw of the loader and
+// of every model (or is an empty directory they are downloaded into, with
+// WHEELHOUSE_TEST_RECOVERY_DOWNLOAD=1).
 // Each image must be an IMG1 "8702" 1.0, format 3 (signed, encrypted), as
 // the boot ROM and the WTF loader take it.
 func TestRecoveryImagesFromApple(t *testing.T) {
@@ -306,7 +306,8 @@ func TestRecoveryImagesFromApple(t *testing.T) {
 		t.Skip("set WHEELHOUSE_TEST_RECOVERY_DIR (and WHEELHOUSE_TEST_RECOVERY_DOWNLOAD=1 to fetch from Apple)")
 	}
 	download := os.Getenv("WHEELHOUSE_TEST_RECOVERY_DOWNLOAD") == "1"
-	for _, pin := range []RecoveryImage{WTFImage, RecoveryFirmware6G, RecoveryFirmware2009} {
+	for _, pin := range []RecoveryImage{WTFImage, RecoveryFirmware6G, RecoveryFirmware2008,
+		RecoveryFirmware2009, RecoveryFirmware205} {
 		local := filepath.Join(dir, pin.Bundle)
 		if download {
 			local = ""

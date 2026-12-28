@@ -172,7 +172,7 @@ func (r recipeSource) load() (*bundle.LoadedRecipe, error) {
 }
 
 // donors lists the pieces of another firmware the install copies, as the
-// device layer decrypts and caches them: the recipe's (lba48 on 1.1.2),
+// device layer decrypts and caches them: the recipe's (lba48 on 1.1.2 and 2.0.1),
 // then those of freeboot's Disk Mode patch that the recipe doesn't have
 // (diskPatch; today the same pieces).
 func (r recipeSource) donors() ([]device.DonorRange, error) {

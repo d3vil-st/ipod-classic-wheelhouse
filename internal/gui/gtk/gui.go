@@ -879,7 +879,8 @@ func (w *window) firmwareChooser(foot *ui.Box) ui.Widgetter {
 	names := map[string]string{
 		"2.0.4": "iPod classic, late 2009 (the thin 160 GB model)",
 		"2.0.5": "iPod classic, late 2009, a later one that came with 2.0.5",
-		"1.1.2": "iPod classic, 2007 (80/160 GB); not the 2008 120 GB model",
+		"2.0.1": "iPod classic, 2008 (120 GB)",
+		"1.1.2": "iPod classic, 2007 (80 or 160 GB)",
 	}
 	profiles := ui.NewBox(ui.OrientationVertical, 0)
 	for _, fw := range device.SupportedFirmwares {
@@ -976,7 +977,7 @@ func (w *window) confirmRestore() {
 func (w *window) confirmPartition() {
 	w.confirm("Check the music partition?",
 		"WheelHouse reads the iPod's music partition and compares it with the disk the iPod's "+
-			"firmware shows. On a 2007 iPod with a disk above 128 GB the two can differ: firmware "+
+			"firmware shows. On a 2007 or 2008 iPod with a disk above 128 GB the two can differ: firmware "+
 			"with the large-disk fix sees the whole disk, Apple's firmware and custom firmware "+
 			"without the fix see 128 GB. If they don't match, WheelHouse offers to fix the "+
 			"partition table (nothing is lost) or to format the music partition to fit the disk. "+

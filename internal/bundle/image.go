@@ -350,7 +350,7 @@ type Recipe struct {
 	High          []byte // empty for profiles with no .high
 	RelocatorTail RelocatorTail
 	StockBSSEnd   uint32
-	LBA48         *LBA48 // 1.1.2 add-on; needs donor bytes (PatchOSOSDonor)
+	LBA48         *LBA48 // 1.1.2 and 2.0.1 add-on; needs donor bytes (PatchOSOSDonor)
 }
 
 // PatchOSOS runs the three operations in bluewheel's order and returns the

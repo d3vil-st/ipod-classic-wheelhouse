@@ -320,6 +320,20 @@ func TestRestoreFromDFUByModel(t *testing.T) {
 		}
 	}
 
+	// The 2008 model: its recovery firmware (2.0.0's) and 2.0.1.
+	f = &dfuFakes{mode: device.ModeDFU, pid: device.USBProductWTF2008,
+		info: device.DeviceInfo{FireWireGUID: testGUID, UpdaterFamilyID: 33}}
+	fakeDFURestore(t, f)
+	readIPodInfo = func() (device.DeviceInfo, []byte, error) {
+		return device.DeviceInfo{FireWireGUID: testGUID, UpdaterFamilyID: 33}, nil, nil
+	}
+	if err := Restore(newStepUI(), RestoreOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.calls, "get x12450000_Recovery.ipsw") || !slices.Contains(f.calls, "get MSE 2.0.1") {
+		t.Fatalf("2008: calls %q", f.calls)
+	}
+
 	// SysInfo says another family: refused before the flash.
 	f = &dfuFakes{mode: device.ModeDFU, pid: device.USBProductWTF6G,
 		info: device.DeviceInfo{FireWireGUID: testGUID, UpdaterFamilyID: 35}}
@@ -341,8 +355,6 @@ func TestRestoreFromDFURefusals(t *testing.T) {
 		says  string
 		calls int // device calls made
 	}{
-		{"2008 (120 GB)", &dfuFakes{mode: device.ModeDFU, pid: device.USBProductWTF2008}, RestoreOptions{},
-			nil, "2.0.1", 4},
 		{"unknown WTF ID", &dfuFakes{mode: device.ModeDFU, pid: 0x12ff}, RestoreOptions{},
 			nil, "05ac:12ff", 4},
 		{"nano 3G", &dfuFakes{mode: device.ModeDFU, pid: device.USBProductWTFNano3}, RestoreOptions{},

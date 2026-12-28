@@ -84,9 +84,9 @@ func status(info device.DeviceInfo) (title, note string, warning bool) {
 		info.UpdaterFamilyID != device.Video13.UpdaterFamilyID {
 		var err error
 		if fw, err = device.ResolveDetected("", info); err != nil {
-			// device.SupportedFirmwares' models (1.1.2, 2.0.4, 2.0.5) and the 5.5G:
+			// device.SupportedFirmwares' models (1.1.2, 2.0.1, 2.0.4, 2.0.5) and the 5.5G:
 			// keep in step.
-			note := "WheelHouse supports the iPod classic 2007 and late 2009"
+			note := "WheelHouse supports the iPod classic"
 			if device.VideoSupport {
 				note += ", and the iPod with video 5.5G"
 			}

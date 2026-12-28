@@ -143,7 +143,7 @@ function start() {
 
 const firmwares = {
   "2.0.4": "iPod classic, late 2009 (the thin 160 GB)", "2.0.5": "iPod classic, late 2009, a later one that came with 2.0.5",
-  "1.1.2": "iPod classic, 2007 (80 or 160 GB); not the 120 GB of 2008",
+  "2.0.1": "iPod classic, 2008 (120 GB)", "1.1.2": "iPod classic, 2007 (80 or 160 GB)",
 };
 
 async function choose() {

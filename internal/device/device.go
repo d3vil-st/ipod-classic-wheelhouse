@@ -367,7 +367,7 @@ func (d *Device) Haxdfu() error {
 // SupportedFirmwares lists the iPod firmware versions wheelhouse has
 // recipes and pins for. The first entry is the default IdentifyOF
 // assumes until an on-device probe exists.
-var SupportedFirmwares = []string{"2.0.4", "2.0.5", "1.1.2"}
+var SupportedFirmwares = []string{"2.0.4", "2.0.5", "2.0.1", "1.1.2"}
 
 // ResolveFirmware validates a requested firmware version against
 // SupportedFirmwares. An empty request yields the default. Unknown
@@ -512,7 +512,7 @@ func LoadCachedFirmware(of string, donors []DonorRange) (*FirmwareInputs, error)
 }
 
 // DonorRange is a piece of another firmware's plaintext osos.bin that a
-// recipe copies (lba48: 2.0.4 code on a 1.1.2 iPod). The recipe pins its
+// recipe copies (lba48: 2.0.4 code on a 1.1.2 or 2.0.1 iPod). The recipe pins its
 // sha256; the bytes are decrypted on the user's own iPod.
 type DonorRange struct {
 	Firmware string

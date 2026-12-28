@@ -99,6 +99,17 @@ var (
 		Bytes:        1157731,
 		SHA256:       "f94edf9254ba3a8abe8b6d0ef78fdc723fcedf45070863be1216f2b7c926e359",
 	}
+	// 2.0.0.128.2, from the 2.0.0-era bundle 061-4962.20080909: the one
+	// Apple's catalogue names for this model.
+	RecoveryFirmware2008 = RecoveryImage{
+		Bundle:       "x12450000_Recovery.ipsw",
+		URL:          "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-4962.20080909.Aaqs3/x12450000_Recovery.ipsw",
+		BundleBytes:  1155741,
+		BundleSHA256: "f5d6d1119ac94a0d264ced1f53ace6240ccca5aa04e4f3fbfc90ae1089b668db",
+		Entry:        "Firmware/dfu/FIRMWARE.x1245.RELEASE.dfu",
+		Bytes:        1157699,
+		SHA256:       "519694e3fe31adcda499414c41eed6b687ac79f99c3a77f0e9b4c9770aa32bfa",
+	}
 	// 2.0.4.128.1, from the bundle iPod_35.2.0.4.ipsw ships in
 	// (061-7299.20091217).
 	RecoveryFirmware2009 = RecoveryImage{
@@ -142,13 +153,10 @@ func (m WTFModel) HasFamily(id int) bool {
 }
 
 // WTFModels maps the WTF loader's product ID to the iPod. The family and
-// the firmware are FamilyFirmware's; the 2008 model is refused:
+// the firmware are FamilyFirmware's.
 //
-//   - 05ac:1245 (2008, 120 GB): Apple's own recovery firmware for it is
-//     2.0.0.128.2 (x12450000_Recovery.ipsw, 1,155,741 B, sha256 f5d6d111…68db)
-//     and iTunes restores it with 2.0.1 (iPod_33.2.0.1.ipsw), which wheelhouse
-//     has no pins for (FamilyFirmware maps family 33 to 2.0.1, refused
-//     everywhere).
+// 05ac:1245 (2008, 120 GB): its recovery firmware is 2.0.0's, and the iPod
+// is restored with 2.0.1, as iTunes does.
 //
 // 05ac:1250 shipped with 2.0.5 (x12500000_Recovery.ipsw); in disk mode it
 // reports family 38, or 35 with firmware 2.0.5 (FamilyFirmware, Identify),
@@ -156,8 +164,7 @@ func (m WTFModel) HasFamily(id int) bool {
 var WTFModels = map[uint16]WTFModel{
 	USBProductWTF6G:   {Model: FamilyFirmware[24].Model, UpdaterFamilyID: 24, Firmware: "1.1.2", Recovery: &RecoveryFirmware6G},
 	USBProductWTF2009: {Model: FamilyFirmware[35].Model, UpdaterFamilyID: 35, Firmware: "2.0.4", Recovery: &RecoveryFirmware2009},
-	USBProductWTF2008: {Model: FamilyFirmware[33].Model, UpdaterFamilyID: 33,
-		Unsupported: "Apple restores this model with firmware 2.0.1, which wheelhouse doesn't carry"},
+	USBProductWTF2008: {Model: FamilyFirmware[33].Model, UpdaterFamilyID: 33, Firmware: "2.0.1", Recovery: &RecoveryFirmware2008},
 	USBProductWTF205: {Model: Model2009With205, UpdaterFamilyID: 38, Firmware: "2.0.5",
 		Recovery: &RecoveryFirmware205, OtherFamilyIDs: []int{35}},
 }

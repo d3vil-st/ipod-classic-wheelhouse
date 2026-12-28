@@ -128,8 +128,7 @@ var FamilyFirmware = map[int]Family{
 	// adapters); DeviceInfo.DiskBytes says what is fitted.
 	24: {"iPod classic (6th generation, 2007)", "1.1.2", PlatformClassic},
 	// The 2008 120 GB model ships with 2.0.0/2.0.1 (Apple's catalogue:
-	// iPod_33.2.0.1.ipsw), not 1.1.2 as bluewheel's FAMILY_FIRMWARE had it;
-	// wheelhouse doesn't support 2.0.1, so it is recognised and refused.
+	// iPod_33.2.0.1.ipsw).
 	33: {"iPod classic (2008)", "2.0.1", PlatformClassic},
 	35: {"iPod classic (late 2009)", "2.0.4", PlatformClassic},
 	// The later late-2009 hardware that ships with 2.0.5 (bluewheel's
@@ -159,7 +158,7 @@ var ErrIPodVideo = errors.New(map[bool]string{
 // and cannot do with it.
 func VideoUnsupported(model string) error {
 	if !VideoSupport {
-		return fmt.Errorf("%w: WheelHouse supports the iPod classic 2007 and late 2009", ErrIPodVideo)
+		return fmt.Errorf("%w: WheelHouse supports the iPod classic", ErrIPodVideo)
 	}
 	if model == "" {
 		model = "iPod with video"

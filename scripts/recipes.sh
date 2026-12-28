@@ -162,7 +162,7 @@ local_build() {
 		# always installs it (the iPod then names its build, for the
 		# post-install check and the next run's update check). A firmware
 		# without it (1.3 before bluewheel's 1.3 sysinfo): all of its sets.
-		# A firmware with the plugins' base (<fw>/base, 1.1.2/base+lba48:
+		# A firmware with the plugins' base (<fw>/base, base+lba48 on 1.1.2 and 2.0.1:
 		# the Classic's) gets its bases alone: their recipes list every
 		# plugin, and wheelhouse installs every combination of features as
 		# plugins of a base. Another (the iPod with video's 1.3) its feature

@@ -22,7 +22,7 @@ func TestManifestPresetsAreValid(t *testing.T) {
 		}
 	}
 	// default is the Classic's (bluewheel v0.7.0); 1.3's default is full.
-	for _, fw := range []string{"2.0.4", "2.0.5", "1.1.2", "1.3"} {
+	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.1", "1.1.2", "1.3"} {
 		want := DefaultProfile
 		if fw == "1.3" {
 			want = FullProfile
@@ -60,6 +60,8 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "default", "bt+clicker+clock24+sysinfo"},
 		{"2.0.5", "", "bt+clicker+clock24+sysinfo"},
 		{"1.1.2", "", "bt+clicker+clock24+lba48+sysinfo"},
+		{"2.0.1", "", "bt+clicker+clock24+lba48+sysinfo"}, // bluewheel v1.3.0
+		{"2.0.1", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac+waveform"},
 		{"2.0.4", "default+demo", "bt+clicker+clock24+sysinfo+demo"},
 		{"1.3", "", "albumyear+bt+clicker+formats+nowplaying+rating+sysinfo"},
 		{"2.0.4", "full", "albumyear+ble+clicker+clock24+formats+simpleiap+sysinfo+usbdac+waveform"},
@@ -163,7 +165,7 @@ func TestProfileBits(t *testing.T) {
 			t.Errorf("DecodeProfile(%#x) = %q; want %q", c.mask, got, c.want)
 		}
 	}
-	for _, fw := range []string{"2.0.4", "2.0.5", "1.1.2", "1.3"} {
+	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.1", "1.1.2", "1.3"} {
 		for _, spec := range []string{"", "core", "clicker", "bt+demo", "formats+albumyear", "simpleiap"} {
 			name, err := m.Resolve(fw, spec)
 			if err != nil {

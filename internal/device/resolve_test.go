@@ -14,7 +14,10 @@ func TestResolveFirmware(t *testing.T) {
 	if fw, err := ResolveFirmware("2.0.5"); err != nil || fw != "2.0.5" {
 		t.Fatalf("2.0.5: got %q, %v", fw, err)
 	}
-	for _, bad := range []string{"2.0.1", "1.3", "2.0.4 ", "latest"} {
+	if fw, err := ResolveFirmware("2.0.1"); err != nil || fw != "2.0.1" {
+		t.Fatalf("2.0.1: got %q, %v", fw, err)
+	}
+	for _, bad := range []string{"2.0.0", "1.3", "2.0.4 ", "latest"} {
 		if _, err := ResolveFirmware(bad); err == nil {
 			t.Fatalf("ResolveFirmware(%q) accepted an unsupported version", bad)
 		}

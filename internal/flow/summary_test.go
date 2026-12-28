@@ -46,12 +46,19 @@ func TestSummarize(t *testing.T) {
 
 	y2008 := device.DeviceInfo{UpdaterFamilyID: 33, Model: device.FamilyFirmware[33].Model, Firmware: "2.0.1",
 		VisibleBuildID: "2.0.1"}
-	supported := "WheelHouse supports the iPod classic 2007 and late 2009"
+	supported := "WheelHouse supports the iPod classic"
 	if device.VideoSupport {
 		supported += ", and the iPod with video 5.5G"
 	}
-	check("the 2008 model", y2008, "iPod classic (2008)", "Apple's firmware 2.0.1",
-		"Custom firmware isn't available for this iPod yet", supported)
+	unknown := y2008
+	unknown.UpdaterFamilyID, unknown.Model, unknown.Firmware = 99, "", ""
+	if s := Summarize(unknown); s.Status != "Custom firmware isn't available for this iPod yet" || s.StatusNote != supported {
+		t.Errorf("an unknown model: %+v", s)
+	}
+	if s := Summarize(y2008); s.Title != "iPod classic (2008)" || s.Subtitle != "Apple's firmware 2.0.1" ||
+		s.Status == "Custom firmware isn't available for this iPod yet" {
+		t.Errorf("the 2008 model: %+v", s)
+	}
 
 	video := device.DeviceInfo{UpdaterFamilyID: 25, Model: device.FamilyFirmware[25].Model, Firmware: "1.3",
 		VisibleBuildID: "1.3"}

@@ -212,11 +212,10 @@ func TestResolveDetected(t *testing.T) {
 	}
 }
 
-// TestUnsupportedClassics: the 2008 model (family 33, firmware 2.0.1) is
-// recognised and refused, never given another firmware's images; the
-// late-2009 hardware that ships with 2.0.5 (family 38, or 35 reporting
-// 2.0.5) gets 2.0.5 only.
-func TestUnsupportedClassics(t *testing.T) {
+// TestClassicsGetTheirOwnFirmware: the 2008 model (family 33) gets 2.0.1
+// only, and the late-2009 hardware that ships with 2.0.5 (family 38, or 35
+// reporting 2.0.5) 2.0.5 only, never another firmware's images.
+func TestClassicsGetTheirOwnFirmware(t *testing.T) {
 	plist := func(family, visible string) []byte {
 		return []byte(`<plist version="1.0"><dict>
 	<key>UpdaterFamilyID</key><integer>` + family + `</integer>
@@ -227,6 +226,7 @@ func TestUnsupportedClassics(t *testing.T) {
 		family, visible, firmware, model string
 	}{
 		{"33", "2.0.1", "2.0.1", "iPod classic (2008)"},
+		{"33", "2.0.0", "2.0.1", "iPod classic (2008)"},
 		{"35", "2.0.5", "2.0.5", "iPod classic (late 2009, 2.0.5)"},
 		{"38", "2.0.5", "2.0.5", "iPod classic (late 2009, 2.0.5)"},
 	} {
@@ -234,10 +234,10 @@ func TestUnsupportedClassics(t *testing.T) {
 		if info.Firmware != c.firmware || info.Model != c.model || info.Platform() != PlatformClassic {
 			t.Fatalf("family %s running %s: %+v", c.family, c.visible, info)
 		}
-		for _, requested := range []string{"", "2.0.4", "2.0.5", "1.1.2"} {
+		for _, requested := range []string{"", "2.0.4", "2.0.5", "2.0.1", "1.1.2"} {
 			fw, err := ResolveDetected(requested, info)
-			if c.firmware == "2.0.5" && (requested == "" || requested == "2.0.5") {
-				if err != nil || fw != "2.0.5" {
+			if requested == "" || requested == c.firmware {
+				if err != nil || fw != c.firmware {
 					t.Fatalf("family %s running %s, --fw %q: %q, %v", c.family, c.visible, requested, fw, err)
 				}
 				continue

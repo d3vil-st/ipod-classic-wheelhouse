@@ -17,7 +17,7 @@ const PluginsSchemaV1 = "bluewheel-plugins-v1"
 
 // BaseProfile is the profile of the plugins' base: one firmware per iPod
 // firmware that loads the features from files (plugins) on its rsrc volume.
-// Its recipes are "base" and "base+<addon>" ("base+lba48" on 1.1.2).
+// Its recipes are "base" and "base+<addon>" ("base+lba48" on 1.1.2 and 2.0.1).
 const BaseProfile = "base"
 
 // pluginsFile is the JSON shape of a base recipe's `plugins`.
