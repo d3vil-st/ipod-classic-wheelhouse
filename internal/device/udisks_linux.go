@@ -38,10 +38,6 @@ const (
 	udisksNoAccess = "org.freedesktop.UDisks2.Error.NotAuthorized"
 )
 
-// ErrUDisksDenied means the user did not allow the disk access (the
-// password dialog was dismissed, or polkit refused).
-var ErrUDisksDenied = errors.New("access to the iPod's disk was not allowed")
-
 // ErrNoUDisks means the system's disk service can't be reached (no
 // UDisks2, or a sandbox without access to it).
 var ErrNoUDisks = errors.New("the system's disk service (UDisks2) can't be reached")

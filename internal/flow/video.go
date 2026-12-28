@@ -321,16 +321,7 @@ func restoreVideo(ui UI, opts RestoreOptions) error {
 	if _, err := writeVideoPlan(ui, t, current, plan, "restore"); err != nil {
 		return err
 	}
-	if access := currentVideoAccess(); access.PowerOff != nil {
-		ui.Info("Ejecting the iPod: it restarts into Apple's firmware…")
-		if err := access.PowerOff(t.v.Node); err == nil {
-			ui.Instruct("The iPod restarts into Apple's firmware " + t.pins.Firmware + "; if it " +
-				"doesn't, hold Menu+Select. Keep it on power during its first start.")
-			return nil
-		}
-	}
-	ui.Instruct("Eject the iPod. If it doesn't restart on its own, hold Menu+Select. Keep it on " +
-		"power during its first start.")
+	ejectVideo(ui, t, "Apple's firmware "+t.pins.Firmware)
 	return nil
 }
 

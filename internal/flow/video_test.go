@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -330,14 +331,69 @@ func TestRestoreVideoUnmountFails(t *testing.T) {
 
 // An eject that fails falls back to asking the user.
 func TestEjectVideoFallsBack(t *testing.T) {
-	target := &videoTarget{v: device.VideoDisk{Node: "/dev/sdz"}}
+	target := ejectable(t)
+	videoEjectRetry = 20 * time.Millisecond
 	withVideoAccess(t, device.VideoAccess{PowerOff: func(string) error { return errors.New("busy") }})
 	var out bytes.Buffer
-	if ejectVideo(NewTextUI(&out), target) || !strings.Contains(out.String(), "couldn't be ejected") {
+	if ejectVideo(NewTextUI(&out), target, "the new firmware") ||
+		!strings.Contains(out.String(), "couldn't eject the iPod (busy)") ||
+		!strings.Contains(out.String(), "your file manager's Eject") {
 		t.Fatalf("eject failure not reported:\n%s", out.String())
 	}
 	withVideoAccess(t, device.VideoAccess{})
-	if ejectVideo(NewTextUI(&out), target) {
+	if ejectVideo(NewTextUI(&out), target, "the new firmware") {
 		t.Fatal("ejected without a way to")
+	}
+	// Refused by the user: the password is not asked for again.
+	tries := 0
+	videoEjectRetry = time.Minute
+	withVideoAccess(t, device.VideoAccess{PowerOff: func(string) error { tries++; return device.ErrUDisksDenied }})
+	if ejectVideo(NewTextUI(&out), target, "the new firmware") || tries != 1 {
+		t.Fatalf("%d tries after a refusal", tries)
+	}
+}
+
+// ejectable is an attached iPod with video to eject, with quick tries.
+func ejectable(t *testing.T) *videoTarget {
+	t.Helper()
+	disk := device.VideoDisk{Node: "/dev/sdz", Serial: "000A2700TEST"}
+	find, retry, poll := findVideoDisks, videoEjectRetry, videoPoll
+	t.Cleanup(func() { findVideoDisks, videoEjectRetry, videoPoll = find, retry, poll })
+	findVideoDisks = func() ([]device.VideoDisk, error) { return []device.VideoDisk{disk}, nil }
+	videoPoll = time.Millisecond
+	return &videoTarget{v: disk}
+}
+
+// The desktop mounts the music volume again after the write, some time
+// before or after the first try: every try unmounts it, then ejects.
+func TestEjectVideoUnmountsAgain(t *testing.T) {
+	target := ejectable(t)
+	mounted, unmounts, tries := true, 0, 0
+	withVideoAccess(t, device.VideoAccess{
+		Unmount: func(string) error { unmounts++; mounted = false; return nil },
+		PowerOff: func(string) error {
+			if tries++; tries == 1 {
+				mounted = true // the automount comes between the two
+			}
+			if mounted {
+				return errors.New("The drive in use: Device /dev/sdz3 is mounted")
+			}
+			return nil
+		},
+	})
+	var out bytes.Buffer
+	if !ejectVideo(NewTextUI(&out), target, "the new firmware") || unmounts != 2 || tries != 2 {
+		t.Fatalf("%d unmounts, %d tries:\n%s", unmounts, tries, out.String())
+	}
+	if strings.Contains(out.String(), "couldn't eject") {
+		t.Fatalf("a failed try was reported:\n%s", out.String())
+	}
+	// Gone after a failed try (the user ejected it): done.
+	withVideoAccess(t, device.VideoAccess{PowerOff: func(string) error {
+		findVideoDisks = func() ([]device.VideoDisk, error) { return nil, nil }
+		return errors.New("no such drive")
+	}})
+	if !ejectVideo(NewTextUI(&out), target, "the new firmware") {
+		t.Fatal("an iPod that left counts as not ejected")
 	}
 }

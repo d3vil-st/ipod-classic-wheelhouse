@@ -201,6 +201,7 @@ func pause(d time.Duration) error {
 // that, as long as the user may take to eject it and it to start.
 var (
 	videoEjectWait   = 10 * time.Minute
+	videoEjectRetry  = 15 * time.Second // powerOffVideo's tries
 	videoBootWait    = 5 * time.Minute
 	videoPoll        = time.Second
 	findVideoDisks   = device.FindVideoDisks
@@ -208,31 +209,64 @@ var (
 	videoDiskSysInfo = func(v device.VideoDisk) (device.DeviceInfo, error) { return v.SysInfo() }
 )
 
-// videoEject is what the user does once the 5.5G's firmware partition is
-// written: wheelhouse doesn't eject it (the eject is the desktop's, and it
-// restarts the iPod).
-// ejectVideo ejects the 5.5G where this process can (the GUI, through
-// UDisks2), so it restarts into the firmware just written; false: the user
-// has to (the command line, or the eject failed).
-func ejectVideo(ui UI, t *videoTarget) bool {
-	access := currentVideoAccess()
-	if access.PowerOff == nil {
-		return false
+// powerOffVideo ejects the iPod with video t, so it restarts into the
+// firmware just written. The desktop mounts its music volume again by
+// itself once the firmware partition was written and closed, and a mounted
+// disk is refused as in use: each try unmounts first, for videoEjectRetry,
+// as that mount may come a moment later. An iPod that is gone after a
+// failed try was ejected (by the user, or by the try itself).
+func powerOffVideo(access device.VideoAccess, t *videoTarget) error {
+	for deadline := time.Now().Add(videoEjectRetry); ; {
+		var err error
+		if access.Unmount != nil {
+			err = access.Unmount(t.v.Node)
+		}
+		if err == nil {
+			err = access.PowerOff(t.v.Node)
+		}
+		if err == nil || videoGone(t) {
+			return nil
+		}
+		if errors.Is(err, device.ErrUDisksDenied) || time.Now().After(deadline) {
+			return err // refused by the user: not asked again
+		}
+		if stop := pause(videoPoll); stop != nil {
+			return stop
+		}
 	}
-	ui.Info("Ejecting the iPod: it restarts into the new firmware…")
-	if err := access.PowerOff(t.v.Node); err != nil {
-		ui.Info("It couldn't be ejected from here (" + err.Error() + ").")
-		return false
-	}
-	ui.Instruct("The iPod restarts into the new firmware; if it doesn't, hold Menu+Select. " +
-		"Keep it connected until WheelHouse has checked it.")
-	return true
 }
 
-func videoEject(node string) string {
-	return "Eject the iPod now (your file manager's Eject). It restarts into the new firmware; " +
-		"if it doesn't, hold Menu+Select. Keep it on power for its first start; if you unplug " +
-		"it, plug it back in once it shows its menu."
+// videoGone: the iPod t is no longer attached as a disk.
+func videoGone(t *videoTarget) bool {
+	disks, err := findVideoDisks()
+	return err == nil && !slices.ContainsFunc(disks, func(d device.VideoDisk) bool {
+		return d.Node == t.v.Node && device.SameSerial(d.Serial, t.v.Serial)
+	})
+}
+
+// ejectVideo ejects the iPod with video where this process can (the GUI,
+// through UDisks2; macOS and Windows), so it restarts into the firmware
+// just written, called firmware. Where it can't (the command line on
+// Linux, or the eject failed: why) it says what the user does instead, and
+// returns false.
+func ejectVideo(ui UI, t *videoTarget, firmware string) bool {
+	access := currentVideoAccess()
+	why := ""
+	if access.PowerOff != nil {
+		ui.Info("Ejecting the iPod: it restarts into " + firmware + "…")
+		err := powerOffVideo(access, t)
+		if err == nil {
+			ui.Instruct("The iPod restarts into " + firmware + "; if it doesn't, hold Menu+Select. " +
+				"Keep it connected during its first start.")
+			return true
+		}
+		why = "WheelHouse couldn't eject the iPod (" + err.Error() + "). The firmware is written; the iPod " +
+			"only has to restart. Close what uses the iPod's disk, then: "
+	}
+	ui.Instruct(why + "Eject the iPod now (your file manager's Eject). It restarts into " + firmware +
+		"; if it doesn't, hold Menu+Select. Keep it on power for its first start; if you unplug it, " +
+		"plug it back in once it shows its menu.")
+	return false
 }
 
 // verifyVideo is the 5.5G's "Check that it started" (stepVerify's
@@ -243,18 +277,12 @@ func videoEject(node string) string {
 // written (checkStarted). A recipe without sysinfo can't be told: the user
 // is asked to look.
 func verifyVideo(ui UI, t *videoTarget, lr *bundle.LoadedRecipe) error {
-	ejected := ejectVideo(ui, t)
+	ejectVideo(ui, t, "the new firmware")
 	if !namesItself(lr) || !videoChecksStart {
 		// Nothing to read the build from (a recipe without sysinfo; on
 		// macOS SysInfo is the volume's file, which Finder last kept).
-		if !ejected {
-			ui.Instruct(videoEject(t.v.Node))
-		}
 		ui.Info("Check that the iPod shows its menu.")
 		return nil
-	}
-	if !ejected {
-		ui.Instruct(videoEject(t.v.Node) + " It is checked when it comes back.")
 	}
 	info, err := readRestartedVideo(ui, t.v, t.bound)
 	if errors.Is(err, device.ErrSeveralIPods) || errors.Is(err, device.ErrOtherIPod) {
