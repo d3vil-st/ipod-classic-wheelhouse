@@ -55,7 +55,7 @@ Choose any combination in the app:
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
 and 2008 models), the iPod with video Bluetooth audio and Clicker. **full**
-is everything, Simple iAP included.
+is everything the iPod can have, Simple iAP on the iPod classic included.
 
 Each feature is a plugin: one base firmware, and a file for each feature
 you chose, which it loads at start. Choose the **Plugins menu** too (it is
@@ -223,7 +223,8 @@ runs a check that writes nothing, then installs. The iPod needs no
 bootloader patch and has no DFU mode: its firmware is in a partition of its
 disk, set up by Windows (FAT32) or by a Mac (HFS+), and WheelHouse writes
 only that, after a backup of it. The iPod is ejected at the end so it
-restarts. From the command line (as root or administrator):
+restarts. On Linux use the Flatpak or the archive: the snap's app can't
+reach that partition. From the command line (as root or administrator):
 
 ```sh
 sudo wheelhouse install --fw 1.3 --dry-run   # check everything, write nothing
