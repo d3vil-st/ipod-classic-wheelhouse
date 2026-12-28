@@ -17,7 +17,7 @@ and gains new features.
   its I2S line, and *Settings › Bluetooth* on the iPod does the rest.
 - **FLAC, Opus and Vorbis on the audio DSP**, where the iPod decodes its own
   formats, with a badge that says what is playing.
-- **Your firmware version stays:** 1.1.2, 2.0.4 or 2.0.5, each patched as it is.
+- **Your firmware version stays:** 1.1.2, 2.0.1, 2.0.4 or 2.0.5, each patched as it is.
 
 Choose any combination in the app:
 
@@ -32,8 +32,8 @@ Choose any combination in the app:
 - **Clicker** settings, a **24-hour clock** on the idle screen, and a
   **resampler lock** for bit-perfect 44.1 kHz output (on the iPod classic
   it comes with Bluetooth audio)
-- **Disks above 128 GB** on the 2007 model, in the firmware and in button
-  Disk Mode
+- **Disks above 128 GB** on the 2007 and 2008 models, in the firmware and
+  in button Disk Mode
 - **Simple iAP**: the iPod answers library and Now Playing requests from
   any accessory or USB host (a car stereo, a computer), not only ones that
   complete Apple's identification handshake
@@ -48,7 +48,7 @@ Choose any combination in the app:
 
 Unless you choose otherwise, the iPod classic gets the **default** set:
 Bluetooth audio, Clicker and the 24-hour clock (and big disks on the 2007
-model). **full** is everything, Simple iAP included.
+and 2008 models). **full** is everything, Simple iAP included.
 
 On the iPod classic each feature is a plugin: one base firmware, and a file
 for each feature you chose, which it loads at start. Choose the **Plugins
@@ -134,9 +134,9 @@ computer needs access to the iPod: `wheelhouse setup-usb` once, or run it with
 | iPod | Firmware | Install | Restore |
 |---|---|---|---|
 | iPod classic (2007) | 1.1.2 | yes | yes |
+| iPod classic (2008, 120 GB) | 2.0.1 | yes | yes |
 | iPod classic (late 2009) | 2.0.4 | yes | yes |
 | iPod classic (late 2009, later units that came with 2.0.5) | 2.0.5 | yes | yes |
-| iPod classic (2008, 120 GB) | — | no | no |
 
 ## Download
 
@@ -183,9 +183,10 @@ flash card): WheelHouse then has to recreate the partitions, which erases
 the music. It always asks first, and you can say no.
 
 After the new firmware starts (install, update or restore), WheelHouse
-checks the music partition against the disk the iPod now shows. On a 2007 iPod
-with a disk above 128 GB, firmware with the large-disk fix sees the whole
-disk. Apple's firmware, and custom firmware without the fix, see it as 128 GB.
+checks the music partition against the disk the iPod now shows. On a 2007 or
+2008 iPod with a disk above 128 GB, firmware with the large-disk fix sees the
+whole disk. Apple's firmware, and custom firmware without the fix, see it as
+128 GB.
 So a music partition formatted under one doesn't match under the other:
 - If it is smaller than the disk, WheelHouse offers to format it at full
   size.
@@ -281,7 +282,7 @@ WheelHouse brings together two projects, included as submodules:
 
 WheelHouse ships no Apple code or firmware. It downloads Apple's firmware
 from Apple, prepares it on your computer with your own iPod, and checks
-every result against a tested hash before writing anything.
+every result against a known hash before writing anything.
 
 Building it yourself: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
@@ -320,9 +321,8 @@ GPL-3.0-or-later; see [LICENSE](LICENSE).
 
 Parts of this project (code, scripts and documentation) were written with
 the help of an AI coding assistant, Anthropic's Claude (Claude Code), under
-the direction and review of the human maintainer; installs are tested on
-real iPods before release. Commits with AI-assisted work carry a
-`Co-Authored-By: Claude` trailer.
+the direction and review of the human maintainer. Commits with AI-assisted
+work carry a `Co-Authored-By: Claude` trailer.
 
 ## Trademark notice
 

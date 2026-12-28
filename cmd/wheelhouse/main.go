@@ -157,7 +157,8 @@ ready for it; connected normally first, the iPod tells it its model, else
 For 'update', 'flash-osos' and 'identify' the iPod must be in disk mode
 (05ac:1261); they read its model first and refuse a --fw it can't run.
 'restore' takes it in disk mode or in DFU (05ac:1223); in DFU the model is
-read from Apple's recovery loader (05ac:1241 2007, 05ac:1247 late 2009).
+read from Apple's recovery loader (05ac:1241 2007, 05ac:1245 2008,
+05ac:1247 and 05ac:1250 late 2009).
 @one-ipod@
 @video-tail@`
 

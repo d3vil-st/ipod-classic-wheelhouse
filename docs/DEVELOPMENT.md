@@ -43,12 +43,12 @@ then refuses (`wheelhouse version` shows what is embedded).
 ## Pinned inputs
 
 - **The bootloader installer is pinned by hash.** `InstallDFUPin` in
-  `internal/device/install_dfu.go` is the sha256 of the `install.dfu` that
-  was tested on a device. `make installer` refuses any other build, and the
+  `internal/device/install_dfu.go` is the sha256 of the `install.dfu` of
+  the pinned freeboot release. `make installer` refuses any other build, and the
   program refuses to send one.
 - **bluewheel is pinned only at release tags.** Recipes are imported only
   from a bluewheel release build (its committed `firmware/goldens.json`
-  provides the tested hashes). For local experiments,
+  provides the hashes). For local experiments,
   `RECIPES_ALLOW_DEV_BLUEWHEEL=1` accepts a development build; CI refuses it.
 
 ### Moving to a new bluewheel release
@@ -59,6 +59,11 @@ git -C third_party/bluewheel checkout vX.Y.Z
 scripts/recipes.sh check
 git add third_party/bluewheel && git commit -m "bluewheel vX.Y.Z"
 ```
+
+A release with a new firmware also needs: `SupportedFirmwares`, Apple's IPSW
+address (`ClassicIPSWURLs`) and the recovery firmware of its recovery mode
+(`WTFModels`) in `internal/device`, the firmware choosers of the apps, and the
+tables in `README.md` and `site/index.html`.
 
 ### Moving to a new freeboot release
 

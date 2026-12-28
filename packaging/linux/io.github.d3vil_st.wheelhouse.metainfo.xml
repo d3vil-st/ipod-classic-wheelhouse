@@ -16,7 +16,7 @@
       more), and flashes it over USB.
     </p>
     <p>
-      Every step is checked against device-tested hashes, and Restore puts
+      Every step is checked against known hashes, and Restore puts
       Apple's firmware back at any time.
     </p>
   </description>
