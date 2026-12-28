@@ -24,7 +24,6 @@ import (
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/platform"
-	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
 )
 
 // Small wrappers so the Restore + stepExtract bodies read as one
@@ -223,21 +222,15 @@ func (r recipeSource) donorSlices() ([]bundle.DonorSlice, string, func(bundle.Do
 	return slices, fw, offset, nil
 }
 
-// diskPatch is freeboot's Disk Mode lba48 patch (third_party/freeboot's
-// disk_lba48.json) when this install puts it into install.dfu: a 1.1.2
-// recipe with the lba48 op (the 2.0.4 pieces are fetched anyway); else nil.
+// diskPatch is freeboot's Disk Mode lba48 patch for the recipe's firmware
+// (third_party/freeboot's disk_lba48*.json) when this install puts it into
+// install.dfu: a 1.1.2 or 2.0.1 recipe with the lba48 op (the 2.0.4 pieces
+// are fetched anyway); else nil.
 func (r recipeSource) diskPatch(lr *bundle.LoadedRecipe) (*bundle.DiskPatch, error) {
-	if lr.Firmware != "1.1.2" || lr.Recipe.LBA48 == nil {
+	if lr.Recipe.LBA48 == nil {
 		return nil, nil
 	}
-	dp, err := bundle.ParseDiskPatch(thirdparty.FreebootDiskLBA48)
-	if err != nil {
-		return nil, err
-	}
-	if dp.ONB != lr.Firmware {
-		return nil, nil
-	}
-	return dp, nil
+	return bundle.DiskPatchFor(lr.Firmware)
 }
 
 // donorBytes maps the donor pieces (in donors() order) to their slices.
@@ -274,7 +267,7 @@ func (r recipeSource) build(osos, mse []byte, donor [][]byte) ([]byte, error) {
 }
 
 // diskBlob is the blob that lets install.dfu put lba48 into the NOR `disk`
-// image (button Disk Mode) on a stock 1.1.2 ONB, built from freeboot's
+// image (button Disk Mode) on a stock ONB, built from freeboot's
 // definition and the donor pieces step 3 decrypted: nil when this install
 // doesn't carry it (diskPatch).
 func (r recipeSource) diskBlob(donor [][]byte) ([]byte, error) {
@@ -1045,8 +1038,8 @@ func stepInstallONB(st *state) error {
 	if err := recheck(st.bound, device.KindClassic, device.ModeDFU); err != nil {
 		return fmt.Errorf("%w; nothing was written", err)
 	}
-	// lba48 on 1.1.2: the same patch for the disk image button Disk Mode
-	// runs, which the installer applies on a stock 1.1.2 ONB.
+	// lba48 on 1.1.2 and 2.0.1: the same patch for the disk image button Disk
+	// Mode runs, which the installer applies on a stock ONB of the two.
 	blob, err := st.recipe.diskBlob(st.donor)
 	if err != nil {
 		return fmt.Errorf("%w; nothing was written", err)

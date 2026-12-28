@@ -4,30 +4,32 @@ package flow
 
 import "testing"
 
-// TestDiskPatchGate: freeboot's Disk Mode patch rides along on 1.1.2 sets
-// with lba48 (its 2.0.4 pieces are the recipe's own, so donors() asks for
-// nothing more), and not on 2.0.4.
+// TestDiskPatchGate: freeboot's Disk Mode patch rides along on 1.1.2 and
+// 2.0.1 sets with lba48 (its 2.0.4 pieces are the recipe's own, so donors()
+// asks for nothing more), and not on 2.0.4.
 func TestDiskPatchGate(t *testing.T) {
-	src112 := newRecipeSource("", "1.1.2", "full")
-	lr, err := src112.load()
-	if err != nil {
-		t.Skipf("no embedded 1.1.2 full recipe: %v", err)
-	}
-	dp, err := src112.diskPatch(lr)
-	if err != nil || dp == nil {
-		t.Fatalf("1.1.2 full: disk patch %v, %v; want it", dp, err)
-	}
-	_, recipeSlices, _ := lr.Donor()
-	ranges, err := src112.donors()
-	if err != nil || len(ranges) != len(recipeSlices) {
-		t.Fatalf("1.1.2 full: %d donor ranges (%v), recipe has %d", len(ranges), err, len(recipeSlices))
-	}
-	donor := make([][]byte, len(ranges))
-	for i, s := range recipeSlices {
-		donor[i] = make([]byte, s.Size) // not the pinned bytes: the blob must refuse them
-	}
-	if _, err := src112.diskBlob(donor); err == nil {
-		t.Fatal("disk blob built from donor pieces that miss their pins")
+	for _, fw := range []string{"1.1.2", "2.0.1"} {
+		src := newRecipeSource("", fw, "full")
+		lr, err := src.load()
+		if err != nil {
+			t.Skipf("no embedded %s full recipe: %v", fw, err)
+		}
+		dp, err := src.diskPatch(lr)
+		if err != nil || dp == nil || dp.ONB != fw {
+			t.Fatalf("%s full: disk patch %v, %v; want it", fw, dp, err)
+		}
+		_, recipeSlices, _ := lr.Donor()
+		ranges, err := src.donors()
+		if err != nil || len(ranges) != len(recipeSlices) {
+			t.Fatalf("%s full: %d donor ranges (%v), recipe has %d", fw, len(ranges), err, len(recipeSlices))
+		}
+		donor := make([][]byte, len(ranges))
+		for i, s := range recipeSlices {
+			donor[i] = make([]byte, s.Size) // not the pinned bytes: the blob must refuse them
+		}
+		if _, err := src.diskBlob(donor); err == nil {
+			t.Fatal(fw + ": disk blob built from donor pieces that miss their pins")
+		}
 	}
 
 	src204 := newRecipeSource("", "2.0.4", "full")

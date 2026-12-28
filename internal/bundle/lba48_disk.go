@@ -9,21 +9,24 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+
+	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
 )
 
-// DiskPatch is freeboot's disk_lba48.json (tools/flsh_patch, embedded from
-// the third_party/freeboot submodule): 2.0.4's PATA fix ported to the NOR
-// `disk` image that 1.1.2's ONB runs for button Disk Mode. Addresses and
-// hashes only; the 2.0.4 pieces come from the user's iPod like lba48's.
-// freeboot's install.dfu applies the blob built from it on a stock 1.1.2
-// ONB (disk_lba48.py there is the reference builder).
+// DiskPatch is one of freeboot's disk_lba48*.json (tools/flsh_patch, embedded
+// from the third_party/freeboot submodule): 2.0.4's PATA fix ported to the
+// NOR `disk` image that 1.1.2's or 2.0.1's ONB runs for button Disk Mode.
+// Addresses and hashes only; the 2.0.4 pieces come from the user's iPod like
+// lba48's. freeboot's install.dfu applies the blob built from it on a stock
+// ONB of that firmware (disk_lba48.py there is the reference builder).
 type DiskPatch struct {
 	ID          string // flsh directory id bytes ("ksid")
 	Load        uint32 // the image's runtime base
 	Length      uint32 // body length in the flsh directory
 	StockSHA1   string // SHA-1 of the stock body (Length bytes)
 	PatchedSHA1 string // ... patched
-	ONB         string // the ONB install.dfu applies it on ("1.1.2")
+	ONB         string // the ONB install.dfu applies it on ("1.1.2", "2.0.1")
 
 	DonorFirmware string
 	DonorLoad     uint32 // donor runtime address = osos.bin offset + DonorLoad
@@ -79,6 +82,29 @@ type diskPatchFile struct {
 	Identify struct {
 		Disk uint32 `json:"disk"`
 	} `json:"identify"`
+}
+
+// DiskPatchFor is freeboot's Disk Mode patch for firmware fw, or nil where
+// there is none (2.0.4 and 2.0.5 need none).
+func DiskPatchFor(fw string) (*DiskPatch, error) {
+	files, err := fs.Glob(thirdparty.FreebootDiskLBA48, "freeboot/tools/flsh_patch/*.json")
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range files {
+		raw, err := thirdparty.FreebootDiskLBA48.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		p, err := ParseDiskPatch(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if p.ONB == fw {
+			return p, nil
+		}
+	}
+	return nil, nil
 }
 
 // ParseDiskPatch reads a freeboot-flsh-patch-v1 definition.

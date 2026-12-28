@@ -25,12 +25,14 @@ var installDFU = assets.InstallDFU()
 
 // InstallDFUPin is the sha256 of the install.dfu wheelhouse sends: the
 // build of freeboot at the submodule's commit (the ONB patch plus the NOR
-// flsh patcher, whose slot carries the Disk Mode lba48 blob on 1.1.2),
-// device-checked on 1.1.2 (2026-11-21). The build is reproducible, so
+// flsh patcher, whose slot carries the Disk Mode lba48 blob on 1.1.2 and
+// 2.0.1). It is the build checked on 1.1.2 iPods on 2026-11-21 (freeboot
+// v0.2.0) but for one comparison: that the ONB is 1.1.2's became that it is
+// 1.1.2's or 2.0.1's, two bytes of the image. The build is reproducible, so
 // scripts/installer.sh refuses a build with another hash, and so does
 // the installer for whatever bytes were embedded (CheckInstallDFU).
 // Moving the submodule means a new pin, checked on a device.
-const InstallDFUPin = "5c70e646f703d2c3eb8e1712d2bb998202c4b15f26b8bbe7a6f74da17d618821"
+const InstallDFUPin = "18656c92f03b6958566d7e668fd30d6b3b759bcc84bafde2885029e607576bf5"
 
 // ErrNoInstaller is CheckInstallDFU's error in a build without install.dfu.
 var ErrNoInstaller = errors.New("this build has no bootloader installer (install.dfu); " +
@@ -70,8 +72,8 @@ func InstallDFUBytes() []byte {
 // SendInstallDFU uploads the embedded universal freeboot install.dfu
 // (a one-shot DFU RAM payload) and lets it run. The payload identifies
 // the firmware on-device and patches the ONB in place on NOR — wheelhouse
-// only sends it. With flshBlob (lba48 on 1.1.2: bundle.DiskLBA48Blob) the
-// DFU carries that blob in its flsh patch slot, and on a stock 1.1.2 ONB
+// only sends it. With flshBlob (lba48 on 1.1.2 and 2.0.1: bundle.DiskPatch.Blob) the
+// DFU carries that blob in its flsh patch slot, and on a stock ONB of the two
 // the payload also patches the NOR `disk` image that button Disk Mode
 // runs; the pinned bytes are checked before the slot is filled.
 // Haxed reports whether the iPod is in haxed DFU: the mode the decryption

@@ -9,9 +9,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"os"
+	"slices"
 	"testing"
-
-	thirdparty "github.com/d3vil-st/ipod-classic-wheelhouse/third_party"
 )
 
 // deviceTestedDiskBlobSHA256 is the sha256 of the Disk Mode blob that
@@ -20,22 +19,70 @@ import (
 // Go port must give the same bytes.
 const deviceTestedDiskBlobSHA256 = "e35b48a4ddc07351d1ff78c98bfb0546e7dfc52ae4a049612d0f6d55c071bef3"
 
-func embeddedDiskPatch(t *testing.T) *DiskPatch {
+func embeddedDiskPatch(t *testing.T, fw string) *DiskPatch {
 	t.Helper()
-	p, err := ParseDiskPatch(thirdparty.FreebootDiskLBA48)
-	if err != nil {
-		t.Fatal(err)
+	p, err := DiskPatchFor(fw)
+	if err != nil || p == nil {
+		t.Fatalf("%s: %v, %v", fw, p, err)
 	}
 	return p
 }
 
-// TestDiskPatchDefinition: freeboot's definition parses into what the
-// installer needs.
+// TestDiskPatchDefinition: freeboot's definitions parse into what the
+// installer needs, for 1.1.2 and 2.0.1 alone, from the same donor pieces.
 func TestDiskPatchDefinition(t *testing.T) {
-	p := embeddedDiskPatch(t)
-	if p.ID != "ksid" || p.ONB != "1.1.2" || p.DonorFirmware != "2.0.4" || len(p.Bodies) != 2 ||
-		len(p.Calls) != 18 || len(p.Slices()) != 3 || p.Bodies[0].Disk+p.Bodies[0].Size != p.Thunk {
-		t.Fatalf("unexpected definition: %+v", p)
+	for _, fw := range []string{"1.1.2", "2.0.1"} {
+		p := embeddedDiskPatch(t, fw)
+		if p.ID != "ksid" || p.ONB != fw || p.DonorFirmware != "2.0.4" || len(p.Bodies) != 2 ||
+			len(p.Calls) != 18 || len(p.Slices()) != 3 || p.Bodies[0].Disk+p.Bodies[0].Size != p.Thunk {
+			t.Fatalf("unexpected definition: %+v", p)
+		}
+		if !slices.Equal(p.Slices(), embeddedDiskPatch(t, "1.1.2").Slices()) {
+			t.Fatalf("%s takes other donor pieces: %+v", fw, p.Slices())
+		}
+	}
+	for _, fw := range []string{"2.0.4", "2.0.5"} {
+		if p, err := DiskPatchFor(fw); p != nil || err != nil {
+			t.Fatalf("%s: %+v, %v; want none", fw, p, err)
+		}
+	}
+}
+
+// TestDiskPatch201Image: 2.0.1's records turn Apple's `disk`
+// (WHEELHOUSE_TEST_DISK_201: cut out of the decrypted aupd of iPod_33.2.0.1)
+// into the pinned patched image.
+func TestDiskPatch201Image(t *testing.T) {
+	donorPath, diskPath := os.Getenv(envStockOsos204), os.Getenv("WHEELHOUSE_TEST_DISK_201")
+	if donorPath == "" || diskPath == "" {
+		t.Skipf("set %s and WHEELHOUSE_TEST_DISK_201", envStockOsos204)
+	}
+	donorOsos, err := os.ReadFile(donorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, err := os.ReadFile(diskPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := embeddedDiskPatch(t, "2.0.1")
+	sum := func() string { s := sha1.Sum(disk); return hex.EncodeToString(s[:]) }
+	if len(disk) != int(p.Length) || sum() != p.StockSHA1 {
+		t.Fatalf("not the stock 2.0.1 disk: %d bytes, %s", len(disk), sum())
+	}
+	donor := DonorBytes{}
+	for _, s := range p.Slices() {
+		at := p.FileOffset(s)
+		donor[s.Source] = donorOsos[at : at+int(s.Size)]
+	}
+	recs, err := p.Records(donor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range recs {
+		copy(disk[r.Offset:], r.Data)
+	}
+	if sum() != p.PatchedSHA1 {
+		t.Fatalf("patched disk %s, want %s", sum(), p.PatchedSHA1)
 	}
 }
 
@@ -50,7 +97,7 @@ func TestDiskPatchBlobGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := embeddedDiskPatch(t)
+	p := embeddedDiskPatch(t, "1.1.2")
 	donor := DonorBytes{}
 	for _, s := range p.Slices() {
 		at := p.FileOffset(s)
