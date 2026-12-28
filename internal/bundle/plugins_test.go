@@ -297,5 +297,44 @@ func TestOwnFullPresetIsEveryPlugin(t *testing.T) {
 		if got := slices.Sorted(slices.Values(full)); !slices.Equal(got, want) {
 			t.Errorf("full on %s = %v; its base offers %v", fw, got, want)
 		}
+		// What a front end offers there installs, all of it at once too.
+		var offered []string
+		for _, f := range InstallFeatures(fw) {
+			offered = append(offered, f.Name)
+		}
+		if err := CheckInstall(fw, offered, []string{"demo"}); err != nil {
+			t.Errorf("everything offered on %s (%v): %v", fw, offered, err)
+		}
+	}
+}
+
+func TestKeepOff(t *testing.T) {
+	for _, c := range []struct {
+		spec string
+		off  uint64
+		kept string
+		mask uint64
+	}{
+		// With the Plugins menu: what was off and goes there again.
+		{"base+plugins+clicker+bt", 1<<4 | 1<<15, "clicker", 1 << 4},
+		{"base+plugins+clicker", 1 << 0, "", 0}, // bt left out: its bit goes
+		{"base+plugins+clicker", 1<<18 | 1<<8, "", 0},
+		// Without it every plugin is on.
+		{"base+clicker+bt", 1 << 4, "", 0},
+	} {
+		lr := &LoadedRecipe{Firmware: "2.0.4", Profile: "base", Plugins: testPlugins()}
+		if err := lr.SelectSpec(c.spec); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := lr.KeepOff(c.off)
+		if err != nil || strings.Join(kept, "+") != c.kept || lr.Off != c.mask {
+			t.Errorf("%s, off %#x: kept %v (%#x), %v; want %s (%#x)", c.spec, c.off, kept, lr.Off, err, c.kept, c.mask)
+		}
+	}
+	if got := Features().IdleName(1<<4 | 1<<13); got != "clicker+rating" {
+		t.Errorf("IdleName = %q", got)
+	}
+	if got := Features().IdleName(0); got != "" {
+		t.Errorf("IdleName(0) = %q", got)
 	}
 }

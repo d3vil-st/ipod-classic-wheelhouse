@@ -93,9 +93,10 @@ func checkStarted(info device.DeviceInfo, lr *bundle.LoadedRecipe, restore strin
 		return errors.New("the iPod came back on Apple's firmware: the custom firmware didn't " +
 			"start. " + restore)
 	case lr.Plugins != nil && info.BluewheelPlugins && info.BluewheelVersion == lr.Version &&
-		info.BluewheelProfile == lr.InstallName() && info.BluewheelIdle != "":
-		// Every plugin went on the iPod loaded: one that isn't, the loader
-		// refused (or a start that failed left it out).
+		info.BluewheelProfile == lr.InstallName() && info.BluewheelIdle != bundle.Features().IdleName(lr.Off):
+		// Every plugin went on the iPod loaded, but those kept switched
+		// off (KeepOff): another that isn't, the loader refused (or a start
+		// that failed left it out).
 		return fmt.Errorf("the custom firmware started without some of its plugins (%s): "+
 			"the iPod didn't load them. %s", info.BluewheelIdle, restore)
 	case info.BluewheelProfile == lr.InstallName() && info.BluewheelVersion == lr.Version &&

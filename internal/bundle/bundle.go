@@ -193,7 +193,7 @@ func buildPlugins(lr *LoadedRecipe, mse []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	glyphs, err := lr.Plugins.applyPlugins(mse, selected)
+	glyphs, err := lr.Plugins.applyPlugins(mse, selected, lr.Off)
 	if err != nil {
 		return nil, err
 	}

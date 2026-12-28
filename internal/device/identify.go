@@ -49,6 +49,10 @@ type DeviceInfo struct {
 	// ("" for none).
 	BluewheelPlugins bool
 	BluewheelIdle    string
+	// BluewheelOff is BluewheelIdle's bits: the plugins on the iPod this
+	// start did not load (switched off in Settings › Plugins, or left out
+	// by the loader: BluewheelFailed says which).
+	BluewheelOff uint64
 	// BluewheelFailed is sysinfo's key of that name as the iPod sends it
 	// (bundle.ParseFailures): the plugin that stopped its last start, or
 	// that this one left out. "" when all is well.
@@ -294,6 +298,7 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 				if bits, err := strconv.ParseUint(installed, 10, 32); err == nil {
 					info.BluewheelPlugins = true
 					info.BluewheelProfile, info.BluewheelIdle = bundle.Features().DecodeBase(mask, bits)
+					info.BluewheelOff = bits &^ mask
 				}
 			}
 		}

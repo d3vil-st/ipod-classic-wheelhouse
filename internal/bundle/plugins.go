@@ -305,8 +305,8 @@ func ParseStore(b []byte) (disabled uint32, ok bool) {
 
 // storeBytes is the span of the bundle the plugins' store owns (bluewheel
 // toolkit/plugin.py STORE_BYTES): zero in a bundle, which means no plugin
-// switched off. WheelHouse puts only loaded plugins onto the iPod, so it
-// never writes a record there; it checks the span is free.
+// switched off; a record there when the install keeps some off
+// (LoadedRecipe.Off; seed_store).
 const storeBytes = 0x1000
 
 // checkStore is bluewheel's seed_store with nothing switched off: the
@@ -327,8 +327,10 @@ func (p *Plugins) checkStore(mse []byte) error {
 }
 
 // applyPlugins writes the selection's files into the bundle's rsrc volume
-// and reads each one back, then returns the CJK glyph ops its plugins need.
-func (p *Plugins) applyPlugins(mse []byte, selected []string) ([]*MSECJKGlyphs, error) {
+// and reads each one back, writes the store's record when the plugins of
+// the bits in off go there switched off (bluewheel seed_store), then
+// returns the CJK glyph ops its plugins need.
+func (p *Plugins) applyPlugins(mse []byte, selected []string, off uint64) ([]*MSECJKGlyphs, error) {
 	if err := p.checkStore(mse); err != nil {
 		return nil, err
 	}
@@ -342,6 +344,9 @@ func (p *Plugins) applyPlugins(mse []byte, selected []string) ([]*MSECJKGlyphs, 
 		if err != nil || !bytes.Equal(back, f.Data) {
 			return nil, fmt.Errorf("plugins: %s does not read back from the rsrc volume (%v)", f.Path, err)
 		}
+	}
+	if off != 0 {
+		copy(mse[p.StoreOffset:], PackStore(uint32(off)))
 	}
 	var glyphs []*MSECJKGlyphs
 	for _, f := range p.Files {
@@ -405,6 +410,50 @@ func (p *Plugins) addToRsrc(rsrc []byte, selected []string) error {
 		}
 	}
 	return nil
+}
+
+// KeepOff sets Off from off, the bits of the plugins switched off on the
+// iPod (Settings › Plugins): those the install puts there again, when it
+// puts the Plugins menu there too. Without the menu every plugin is on, as
+// nothing on the iPod could switch one back on; a plugin new to the iPod
+// is on, and one left out takes its bit with it. Returns the names kept
+// off.
+func (lr *LoadedRecipe) KeepOff(off uint64) ([]string, error) {
+	lr.Off = 0
+	if lr.Plugins == nil {
+		return nil, nil
+	}
+	selected, err := lr.selection()
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(OptInPlugins, func(name string) bool { return slices.Contains(selected, name) }) {
+		return nil, nil
+	}
+	var kept []string
+	for _, f := range lr.Plugins.Files {
+		if off&(1<<f.Bit) != 0 && slices.Contains(selected, f.Name) && !f.Always {
+			lr.Off |= 1 << f.Bit
+			kept = append(kept, f.Name)
+		}
+	}
+	return kept, nil
+}
+
+// IdleName is what DecodeBase's idle says of an iPod whose plugins of the
+// bits in off are on it but not loaded: their names joined by "+", "" for
+// none.
+func (m *Manifest) IdleName(off uint64) string {
+	if off == 0 {
+		return ""
+	}
+	var names []string
+	for _, n := range strings.Split(m.DecodeProfile(off), "+") {
+		if n != "core" {
+			names = append(names, n)
+		}
+	}
+	return strings.Join(names, "+")
 }
 
 // SelectionName is a base install's profile name: "base" and its addons,
@@ -614,11 +663,5 @@ func (m *Manifest) DecodeBase(loaded, installed uint64) (name, idle string) {
 	sort.Strings(variants)
 	sort.Strings(chosen)
 	name = strings.Join(append(append(append([]string{BaseProfile}, addons...), variants...), chosen...), "+")
-	var off []string
-	for _, n := range names(installed &^ loaded) {
-		if n != "core" {
-			off = append(off, n)
-		}
-	}
-	return name, strings.Join(off, "+")
+	return name, m.IdleName(installed &^ loaded)
 }

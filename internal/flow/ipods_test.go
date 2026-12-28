@@ -216,6 +216,30 @@ func TestCheckStarted(t *testing.T) {
 	}
 }
 
+// TestCheckStartedKeptOff: a base's install that kept plugins switched off
+// (LoadedRecipe.Off) started as flashed when exactly those are idle.
+func TestCheckStartedKeptOff(t *testing.T) {
+	if !bundle.UsesPlugins("2.0.4") {
+		t.Skip("no embedded 2.0.4 base")
+	}
+	lr, err := bundle.LoadEmbedded("2.0.4", "base+bt+clicker+plugins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lr.KeepOff(1 << 4); err != nil || lr.Off != 1<<4 {
+		t.Fatalf("KeepOff: %#x, %v", lr.Off, err)
+	}
+	info := device.DeviceInfo{BluewheelProfile: lr.InstallName(), BluewheelVersion: lr.Version,
+		BluewheelPlugins: true, BluewheelIdle: "clicker", BluewheelOff: 1 << 4}
+	if err := checkStarted(info, lr, classicRestoreHint); err != nil {
+		t.Fatalf("clicker kept off: %v", err)
+	}
+	info.BluewheelIdle = "bt+clicker"
+	if err := checkStarted(info, lr, classicRestoreHint); err == nil || !strings.Contains(err.Error(), "without some of its plugins") {
+		t.Fatalf("bt left out too: %v", err)
+	}
+}
+
 // TestBluewheelFeaturesFromThePlist: the bitmask in the iPod's Bluewheel
 // key reads as the build's name all the way to the front ends
 // (running_profile), and a bit this wheelhouse doesn't know (a newer

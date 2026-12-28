@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -406,7 +407,11 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	plan, err := planVideoInstall(current, apple, custom.Osos, custom.Rsrc, nil, t.v.SectorSize, t.pins)
+	store, err := videoStore(ui, lr, current, t.v.SectorSize)
+	if err != nil {
+		return fmt.Errorf("%s: nothing was written: %w", what, err)
+	}
+	plan, err := planVideoInstall(current, apple, custom.Osos, custom.Rsrc, store, t.v.SectorSize, t.pins)
 	if err != nil {
 		return fmt.Errorf("%s: nothing was written: %w", what, err)
 	}
@@ -426,6 +431,54 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
+}
+
+// videoStore is the plugins' store's record a base's install writes (nil
+// for another build): the plugins switched off on the iPod stay so
+// (LoadedRecipe.KeepOff), those the store at the firmware partition
+// (current) has off and that have a file on the iPod (its rsrc's
+// plugins/). The watchdog's flags start clean.
+func videoStore(ui UI, lr *bundle.LoadedRecipe, current []byte, sectorSize int) ([]byte, error) {
+	if lr.Plugins == nil {
+		return nil, nil
+	}
+	if int(lr.Plugins.StoreOffset) != device.VideoStoreOffset {
+		return nil, fmt.Errorf("the recipe's plugins' store is at %#x, not %#x", lr.Plugins.StoreOffset,
+			device.VideoStoreOffset)
+	}
+	var off uint64
+	if disabled, ok := bundle.ParseStore(device.VideoStoreRecord(current)); ok && disabled != 0 {
+		off = videoPluginsOn(current, sectorSize, lr.Plugins) & uint64(disabled)
+	}
+	kept, err := lr.KeepOff(off)
+	if err != nil {
+		return nil, err
+	}
+	if len(kept) > 0 {
+		ui.Info("Switched off on the iPod, and kept so: " + strings.Join(kept, ", ") + ".")
+	}
+	return bundle.PackStore(uint32(lr.Off)), nil
+}
+
+// videoPluginsOn is the bits of the plugins with a file on the iPod: in
+// plugins/ of the rsrc volume of its firmware partition (current); 0 when
+// it can't be read.
+func videoPluginsOn(current []byte, sectorSize int, p *bundle.Plugins) uint64 {
+	part, err := device.ParseVideoPartition(current)
+	if err != nil {
+		return 0
+	}
+	rsrc, err := part.ImageBytes("rsrc", sectorSize)
+	if err != nil {
+		return 0
+	}
+	var on uint64
+	for _, f := range p.Files {
+		if _, err := bundle.ReadRsrcPathInSpan(rsrc, p.Directory+"/"+f.Name+p.Suffix, 0, len(rsrc)); err == nil {
+			on |= 1 << f.Bit
+		}
+	}
+	return on
 }
 
 // identifyVideo prints what can be read of an iPod with video without

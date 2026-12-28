@@ -190,6 +190,9 @@ type LoadedRecipe struct {
 	// with its sha256.
 	Plugins  *Plugins
 	Selected []string
+	// Off is the bits of the selected plugins the install puts on the iPod
+	// switched off (KeepOff), 0 for all of them on.
+	Off uint64
 
 	// Files lists every file the recipe consists of (recipe.json first,
 	// then each blob it references), relative to its directory.

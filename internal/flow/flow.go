@@ -91,7 +91,12 @@ type FlashOSOSOptions struct {
 
 // recipeSource is where the OSOS recipe comes from: a --recipe dir
 // (development) or the one embedded in this binary for fw/profile.
-type recipeSource struct{ dir, fw, profile string }
+type recipeSource struct {
+	dir, fw, profile string
+	// off: the bits of the plugins switched off on the iPod, which a base's
+	// install keeps so (bundle.LoadedRecipe.KeepOff; keepOff).
+	off uint64
+}
 
 func newRecipeSource(dir, fw, profile string) recipeSource {
 	if profile == "" {
@@ -165,9 +170,38 @@ func (r recipeSource) load() (*bundle.LoadedRecipe, error) {
 			}
 			err = lr.SelectSpec(spec)
 		}
+		if err == nil {
+			_, err = lr.KeepOff(r.off)
+		}
 		return lr, err
 	}
-	return bundle.LoadEmbedded(r.fw, r.profile)
+	lr, err := bundle.LoadEmbedded(r.fw, r.profile)
+	if err == nil {
+		_, err = lr.KeepOff(r.off)
+	}
+	return lr, err
+}
+
+// keepOff is what of the plugins on the iPod (info) its next install
+// keeps switched off: those installed but not loaded (sysinfo's two keys),
+// unless its last start failed (BluewheelFailed: a plugin that failed, or
+// a safe start, left out plugins the user didn't switch off), when every
+// plugin goes on. It tells the user which stay off, of those src puts
+// there (none without the Plugins menu).
+func keepOff(ui UI, src *recipeSource, info device.DeviceInfo) {
+	src.off = 0
+	if info.BluewheelOff == 0 {
+		return
+	}
+	if info.BluewheelFailed != "" {
+		ui.Info("The iPod's last start left plugins out: every plugin goes on switched on.")
+		return
+	}
+	src.off = info.BluewheelOff
+	if lr, err := src.load(); err == nil && lr.Off != 0 {
+		ui.Info("Switched off on the iPod, and kept so: " +
+			strings.ReplaceAll(bundle.Features().IdleName(lr.Off), "+", ", ") + ".")
+	}
 }
 
 // donors lists the pieces of another firmware the install copies, as the
@@ -570,6 +604,7 @@ func updateSteps(st *state, opts UpdateOptions) error {
 	if err := src.check(); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
+	keepOff(ui, &src, info)
 	st.recipe, st.of, st.info, st.identified = src, fw, info, true
 
 	ui.Step(2, total, UpdateSteps[1].Name+" "+fw)
@@ -820,8 +855,9 @@ func stepReadIPod(st *state) error {
 		d.StopInDFU = true
 		err := readWaitDisk(d)
 		var fw string
+		var info device.DeviceInfo
 		if err == nil {
-			_, fw, err = identifyInfo(ui, d, st.requested)
+			info, fw, err = identifyInfo(ui, d, st.requested)
 		}
 		d.Close()
 		switch {
@@ -829,6 +865,7 @@ func stepReadIPod(st *state) error {
 			if err := st.useFirmware(fw); err != nil {
 				return err
 			}
+			keepOff(ui, &st.recipe, info)
 			st.identified = true
 			return nil
 		case errors.Is(err, device.ErrInDFU):
