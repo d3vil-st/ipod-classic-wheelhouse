@@ -247,15 +247,7 @@ func TestVideoInstallFromIPSW(t *testing.T) {
 		t.Skip("set WHEELHOUSE_VIDEO_IPSW and WHEELHOUSE_TEST_RECIPES_13")
 	}
 	for _, path := range paths {
-		var pins VideoFirmwarePins
-		for _, p := range VideoPins {
-			if p.IPSWName == filepath.Base(path) {
-				pins = *p
-			}
-		}
-		if pins.IPSWName == "" {
-			t.Fatalf("%s: not one of Apple's 1.3 files wheelhouse pins", path)
-		}
+		pins := videoPinsNamed(t, path)
 		t.Run(pins.IPSWName, func(t *testing.T) { videoInstallFromIPSW(t, &pins, path, root) })
 	}
 }

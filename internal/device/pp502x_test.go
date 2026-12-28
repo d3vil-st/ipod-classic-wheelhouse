@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -437,33 +438,49 @@ func TestVideo13PinsMatchBluewheel(t *testing.T) {
 	}
 }
 
-// TestVideo13FromIPSW (WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw>): Apple's
-// IPSW checks against every pin, and restoring it onto a partition that
-// already holds it changes nothing.
+// TestVideo13FromIPSW (WHEELHOUSE_VIDEO_IPSW=<Apple's iPod_NN.1.3.ipsw
+// files, a path list>): each IPSW checks against every pin, and restoring
+// it onto a partition that already holds it changes nothing.
 func TestVideo13FromIPSW(t *testing.T) {
-	path := os.Getenv("WHEELHOUSE_VIDEO_IPSW")
-	if path == "" {
-		t.Skip("set WHEELHOUSE_VIDEO_IPSW to Apple's iPod_25.1.3.ipsw")
+	paths := filepath.SplitList(os.Getenv("WHEELHOUSE_VIDEO_IPSW"))
+	if len(paths) == 0 {
+		t.Skip("set WHEELHOUSE_VIDEO_IPSW to Apple's iPod_NN.1.3.ipsw files (a path list)")
 	}
-	pins := Video13
-	if err := DownloadVideoIPSW(&pins, path); err != nil { // present: only verified
-		t.Fatal(err)
+	for _, path := range paths {
+		pins := videoPinsNamed(t, path)
+		t.Run(pins.IPSWName, func(t *testing.T) {
+			if err := DownloadVideoIPSW(&pins, path); err != nil { // present: only verified
+				t.Fatal(err)
+			}
+			apple, err := LoadVideoFirmware(&pins, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A 160 MiB partition holding the file, as a stock iPod's does.
+			current := make([]byte, 160<<20)
+			copy(current, apple)
+			plan, err := PlanVideoRestore(current, apple, pins.SectorSize, &pins)
+			if err != nil || len(plan.Sectors) != 0 {
+				t.Fatalf("stock: %v, %d sectors", err, len(plan.Sectors))
+			}
+			// A different osos: only the directory and osos/rsrc sectors change.
+			current[0x5000+0x100] ^= 0xff
+			plan, err = PlanVideoRestore(current, apple, pins.SectorSize, &pins)
+			if err != nil || len(plan.Sectors) != 1 || !bytes.Equal(plan.Partition[:len(apple)], apple) {
+				t.Fatalf("one changed byte: %v, %d sectors", err, len(plan.Sectors))
+			}
+		})
 	}
-	apple, err := LoadVideoFirmware(&pins, path)
-	if err != nil {
-		t.Fatal(err)
+}
+
+// videoPinsNamed are the pins of the IPSW at path, by its file name.
+func videoPinsNamed(t *testing.T, path string) VideoFirmwarePins {
+	t.Helper()
+	for _, p := range VideoPins {
+		if p.IPSWName == filepath.Base(path) {
+			return *p
+		}
 	}
-	// A 160 MiB partition holding the file, as a stock iPod's does.
-	current := make([]byte, 160<<20)
-	copy(current, apple)
-	plan, err := PlanVideoRestore(current, apple, 0x800, &pins)
-	if err != nil || len(plan.Sectors) != 0 {
-		t.Fatalf("stock: %v, %d sectors", err, len(plan.Sectors))
-	}
-	// A different osos: only the directory and osos/rsrc sectors change.
-	current[0x5000+0x100] ^= 0xff
-	plan, err = PlanVideoRestore(current, apple, 0x800, &pins)
-	if err != nil || len(plan.Sectors) != 1 || !bytes.Equal(plan.Partition[:len(apple)], apple) {
-		t.Fatalf("one changed byte: %v, %d sectors", err, len(plan.Sectors))
-	}
+	t.Fatalf("%s: not one of Apple's 1.3 files wheelhouse pins", path)
+	return VideoFirmwarePins{}
 }

@@ -5,6 +5,7 @@ package flow
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
@@ -16,9 +17,14 @@ import (
 // iPod off (its store's bits, of the plugins with a file there), when it
 // puts the Plugins menu there too.
 func TestVideoStoreKeepsSwitches(t *testing.T) {
-	path := os.Getenv("WHEELHOUSE_VIDEO_IPSW")
+	path := ""
+	for _, p := range filepath.SplitList(os.Getenv("WHEELHOUSE_VIDEO_IPSW")) {
+		if filepath.Base(p) == device.Video13.IPSWName {
+			path = p
+		}
+	}
 	if path == "" || !bundle.UsesPlugins(device.VideoFirmware) {
-		t.Skip("set WHEELHOUSE_VIDEO_IPSW to Apple's iPod_25.1.3.ipsw (and embed 1.3's base)")
+		t.Skip("set WHEELHOUSE_VIDEO_IPSW to a path list with Apple's iPod_25.1.3.ipsw (and embed 1.3's base)")
 	}
 	pins := device.Video13
 	apple, err := device.LoadVideoFirmware(&pins, path)
