@@ -121,7 +121,7 @@ func checkVolume(ui UI, b *device.Binding, head []byte, e Erase, again string, a
 				gb(ext.VolumeEnd), disk, again)
 		default:
 			why = fmt.Sprintf("The iPod's firmware shows a %s music disk, but the %s music volume on it "+
-				"is %s: it was formatted by a firmware that saw more of the disk (on the 2007 iPod, a "+
+				"is %s: it was formatted by a firmware that saw more of the disk (on the 2007 and 2008 iPods, a "+
 				"firmware without the fix for disks above 128 GB shows them as 128 GB). As it is, the "+
 				"iPod may report a problem with its storage, and filling it past %s can damage the "+
 				"music partition. Making it match the disk", disk, ext.FS, gb(ext.VolumeEnd), disk)
