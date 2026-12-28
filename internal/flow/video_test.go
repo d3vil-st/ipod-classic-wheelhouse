@@ -126,8 +126,8 @@ func TestRestoreVideoGates(t *testing.T) {
 		mayRead bool
 	}{
 		{"dry run", fiveFiveG, RestoreOptions{Firmware: "1.3", DryRun: true}, nil, "", true},
-		{"a 2005 5G", fakeVideoDisk{info: device.DeviceInfo{UpdaterFamilyID: 13}},
-			RestoreOptions{Firmware: "1.3"}, nil, "UpdaterFamilyID 13", false},
+		{"a family without Apple's 1.3", fakeVideoDisk{info: device.DeviceInfo{UpdaterFamilyID: 12}},
+			RestoreOptions{Firmware: "1.3"}, nil, "UpdaterFamilyID 12", false},
 		{"a Classic answering", fakeVideoDisk{info: device.DeviceInfo{UpdaterFamilyID: 35}},
 			RestoreOptions{Firmware: "1.3"}, nil, "UpdaterFamilyID 35", false},
 		{"mounted", fakeVideoDisk{info: fiveFiveG.info, mounted: []string{"/dev/sdz3 on /mnt"}},

@@ -21,6 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+
+	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 )
 
 // IPodVideoProductID is the USB product ID of an iPod with video (5G and
@@ -44,7 +47,7 @@ type VideoFirmwarePins struct {
 	UpdaterFamilyID int
 	IPSWName, URL   string
 	IPSWBytes       int64
-	IPSWSHA1        string // as The Apple Wiki lists it
+	IPSWSHA1        string // as lists of Apple's files give it (The Apple Wiki's)
 	IPSWSHA256      string
 	FirmwareName    string // the IPSW entry: a whole firmware-partition image
 	FirmwareBytes   int64
@@ -82,16 +85,61 @@ var Video13 = VideoFirmwarePins{
 	Aupd:           ImagePin{0x106800, "86c24824839bc8a94dd53a14fca64894eac6d60059ada1db6c0235008dbb0a87"},
 }
 
-// VideoPinsFor returns the pins for an iPod with video family, or an error
-// for a family whose firmware wheelhouse has not verified (the 2005 5G's
-// iPod_13 / iPod_20 builds are other files).
-func VideoPinsFor(updaterFamilyID int) (*VideoFirmwarePins, error) {
-	if updaterFamilyID == Video13.UpdaterFamilyID {
-		p := Video13
-		return &p, nil
+// Apple's firmware 1.3 for the iPods with video of UpdaterFamilyID 13 and
+// 20, whose disks have 512-byte sectors. Downloaded 2026-12-29 from Apple's
+// server (the URLs of Apple's own list for iTunes, iPodSoftwareVersions);
+// each manifest.plist names its UpdaterFamilyID, FamilyID 6 and
+// VisibleBuildID 19955712 (0x01308000), as the 5.5G's does. The two
+// firmware files are byte for byte the same: a format-3 firmware partition
+// laid out for 512-byte sectors (each image one sector past its
+// devOffset), whose osos and rsrc are the 5.5G's without the zeros around
+// them (bluewheel's firmware/1.3/firmware.json "same"); its aupd is its
+// own.
+func video13Pins(family int, folder string, ipswBytes int64, sha1, sha256 string) VideoFirmwarePins {
+	return VideoFirmwarePins{
+		Firmware:        "1.3",
+		UpdaterFamilyID: family,
+		IPSWName:        fmt.Sprintf("iPod_%d.1.3.ipsw", family),
+		URL: "https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/" + folder +
+			fmt.Sprintf("/iPod_%d.1.3.ipsw", family),
+		IPSWBytes:      ipswBytes,
+		IPSWSHA1:       sha1,
+		IPSWSHA256:     sha256,
+		FirmwareName:   fmt.Sprintf("Firmware-%d.6.3", family),
+		FirmwareBytes:  13_895_680,
+		FirmwareSHA256: "0bcb7219a9a7c05fa1e742ac070b9e2ad5c58745fdd9ed67e58182be07d0ca47",
+		SectorSize:     0x200,
+		Osos:           ImagePin{0x735a00, "f7b7670bafd1d6ac45effa00b4d314550c030218a953468cfc6057d6d80e6ea7"},
+		Rsrc:           ImagePin{0x500000, "7693b7bbf0fb8095820de3adbfe8cd98fc835d2462a5115db93bae75871fe736"},
+		Aupd:           ImagePin{0x106400, "0ad8225410acbb0a5522b00bc8f18c24a32d4864c8a4d1b8511547b9ac8a75c9"},
 	}
-	return nil, fmt.Errorf("no verified Apple firmware for UpdaterFamilyID %d: wheelhouse can "+
-		"restore only the 5.5G's (UpdaterFamilyID %d)", updaterFamilyID, Video13.UpdaterFamilyID)
+}
+
+// Video13Family13 and Video13Family20 are Apple's 1.3 for UpdaterFamilyID
+// 13 and 20 (video13Pins).
+var (
+	Video13Family13 = video13Pins(13, "061-2965.20080313.R45jT", 6_526_351,
+		"01862df4db3384247fce14aa1baa717225616c2a",
+		"66aad071f960061dcfbdfe69773a698a59b9635c18ba9cb4478f57fd69306cb7")
+	Video13Family20 = video13Pins(20, "061-2966.20080313.2WqrT", 6_526_335,
+		"bf041893dbf1e0ad965bafb9a6eae0be276e164a",
+		"351b19ec7f3eb6e4089a9598334a1f83aef097d88802826e51737f0420978142")
+)
+
+// VideoPins are Apple's 1.3 files wheelhouse knows, one per UpdaterFamilyID.
+var VideoPins = []*VideoFirmwarePins{&Video13Family13, &Video13Family20, &Video13}
+
+// VideoPinsFor returns the pins for an iPod with video family, or an error
+// for a family wheelhouse has no Apple file of.
+func VideoPinsFor(updaterFamilyID int) (*VideoFirmwarePins, error) {
+	for _, pins := range VideoPins {
+		if pins.UpdaterFamilyID == updaterFamilyID {
+			p := *pins
+			return &p, nil
+		}
+	}
+	return nil, fmt.Errorf("no Apple firmware 1.3 for UpdaterFamilyID %d: wheelhouse has those "+
+		"of UpdaterFamilyID 13, 20 and 25", updaterFamilyID)
 }
 
 // DownloadVideoIPSW fetches pins' IPSW into the cache file dest unless it
@@ -146,9 +194,16 @@ const (
 	videoDirectorySlots = 10
 	videoEntrySize      = 40 // dev, name (reversed), id, devOffset, len, addr, entryOffset, chksum, vers, loadAddr
 	videoVersVideo      = 0xb0
-	// VideoSectorStep is the granularity of the restore's writes: whole
-	// 2 KiB sectors (bluewheel pp502x.IMAGE_STEP), the 5.5G's USB sector.
+	// VideoSectorStep is the granularity of the writes: whole 2 KiB
+	// sectors (bluewheel pp502x.IMAGE_STEP), the 5.5G's USB sector. What
+	// they change is checked by the iPod's own sectors (videoSectors).
 	VideoSectorStep = 0x800
+	// VideoStoreOffset is where the plugins' store is in the firmware
+	// partition (bluewheel toolkit/plugin.py STORE_OFFSET; the recipe's
+	// plugins.store.offset), videoStoreBytes what the directory must be
+	// past (STORE_BYTES).
+	VideoStoreOffset = 0x2000
+	videoStoreBytes  = 0x1000
 )
 
 // VideoImage is one entry of the firmware directory.
@@ -422,7 +477,7 @@ func planVideoWrite(current, apple, source []byte, sectorSize int, pins *VideoFi
 	// each, and nothing else of the images.
 	wStart, _ := ao.span(sectorSize)
 	_, wEnd := ar.span(sectorSize)
-	if wStart%VideoSectorStep != 0 || wEnd%VideoSectorStep != 0 || wEnd > len(apple) {
+	if wStart%sectorSize != 0 || wEnd%sectorSize != 0 || wEnd > len(apple) {
 		return nil, fmt.Errorf("Apple's osos/rsrc range %#x..%#x is not whole sectors", wStart, wEnd)
 	}
 	for _, name := range []string{"osos", "rsrc"} {
@@ -460,18 +515,88 @@ func planVideoWrite(current, apple, source []byte, sectorSize int, pins *VideoFi
 	if a, err := after.ImageBytes("aupd", sectorSize); err != nil || !bytes.Equal(a, appleAupd) {
 		return nil, errors.New("the partition to write: its flash-ROM updater (aupd) changed")
 	}
-	dirSector := a.Directory - a.Directory%VideoSectorStep
-	for off := 0; off < len(current); off += VideoSectorStep {
-		if bytes.Equal(current[off:off+VideoSectorStep], plan.Partition[off:off+VideoSectorStep]) {
-			continue
-		}
-		if off != dirSector && (off < wStart || off >= wEnd) {
-			return nil, fmt.Errorf("refusing: the write would change the sector at %#x, "+
-				"outside the directory and the osos/rsrc range", off)
-		}
-		plan.Sectors = append(plan.Sectors, off)
+	// The plugins' store: a custom build's record goes; another's bytes
+	// stay as they are.
+	store, err := setVideoStore(plan.Partition, a.Directory, nil)
+	if err != nil {
+		return nil, err
+	}
+	dirSector := a.Directory - a.Directory%sectorSize
+	plan.Sectors, err = videoSectors(current, plan.Partition, sectorSize,
+		[][2]int{{dirSector, dirSector + sectorSize}, {wStart, wEnd}, store},
+		"the directory, the store and the osos/rsrc range")
+	if err != nil {
+		return nil, err
 	}
 	return plan, nil
+}
+
+// videoSectors lists the VideoSectorStep-byte sectors after changes in
+// current, the ones a plan writes. What changes is looked at by the
+// iPod's sectorSize-byte sectors (a 5G's images begin at any 512-byte
+// one: bluewheel flash.py video_plan), and refused outside allowed
+// ([start, end) byte ranges, named by what).
+func videoSectors(current, after []byte, sectorSize int, allowed [][2]int, what string) ([]int, error) {
+	var out []int
+	for off := 0; off < len(current); off += VideoSectorStep {
+		end := min(off+VideoSectorStep, len(current))
+		if bytes.Equal(current[off:end], after[off:end]) {
+			continue
+		}
+		for at := off; at < end; at += sectorSize {
+			e := min(at+sectorSize, end)
+			if bytes.Equal(current[at:e], after[at:e]) {
+				continue
+			}
+			if !slices.ContainsFunc(allowed, func(r [2]int) bool { return r[0] <= at && at < r[1] }) {
+				return nil, fmt.Errorf("refusing: the write would change the sector at %#x, outside %s",
+					at, what)
+			}
+		}
+		out = append(out, off)
+	}
+	return out, nil
+}
+
+// setVideoStore is bluewheel flash.py video_store: the plugins' store in
+// the partition being planned (part, its directory at directory), as every
+// flash writes it anew: record for a plugins' base (padded with zeros),
+// or none (nil) for a restore. A record of ours goes then; bytes there that
+// are not a record of ours are left as they are by a restore and refuse a
+// base's install. Returns the byte range it may change.
+func setVideoStore(part []byte, directory int, record []byte) ([2]int, error) {
+	start, end := VideoStoreOffset, VideoStoreOffset+VideoSectorStep
+	if len(part) < end || len(record) > end-start {
+		return [2]int{}, errors.New("the firmware partition has no room for the plugins' store")
+	}
+	block := part[start:end]
+	skip := 0
+	if bundle.IsStoreRecord(block) {
+		skip = bundle.StoreRecordSize
+	}
+	if slices.ContainsFunc(block[skip:], func(b byte) bool { return b != 0 }) {
+		if record == nil {
+			return [2]int{start, start}, nil // not ours: left alone
+		}
+		return [2]int{}, fmt.Errorf("the firmware partition is not empty at %#x, where the "+
+			"plugins' store goes: refusing", start)
+	}
+	if directory < VideoStoreOffset+videoStoreBytes {
+		return [2]int{}, errors.New("the firmware partition's directory is where the plugins' store goes: refusing")
+	}
+	clear(block)
+	copy(block, record)
+	return [2]int{start, end}, nil
+}
+
+// VideoStoreRecord is the plugins' store as the firmware partition part
+// holds it (VideoStoreOffset): its first bytes, for bundle.ParseStore; nil
+// when the partition is too short.
+func VideoStoreRecord(part []byte) []byte {
+	if len(part) < VideoStoreOffset+bundle.StoreRecordSize {
+		return nil
+	}
+	return part[VideoStoreOffset : VideoStoreOffset+bundle.StoreRecordSize]
 }
 
 // FirmwarePartitionLocation is where an iPod's firmware partition is on
@@ -483,10 +608,11 @@ type FirmwarePartitionLocation struct {
 
 // FindFirmwarePartition reads an iPod disk's partition map with readAt
 // (sectorSize: the disk's logical sector size) and returns its firmware
-// partition, as ipodpatcher's read_partinfo does: a DOS table whose first
-// partition is type 0 and not empty and whose second is FAT32 (0x0b /
-// 0x0c), or an Apple Partition Map with Apple_MDFW and Apple_HFS
-// partitions. Anything else is not an iPod's disk.
+// partition as OSOS finds it (Disk_FindFirmwarePartition; bluewheel
+// flash.py firmware_span): on a disk set up by Windows (FAT32) the DOS
+// table's first entry of type 0 (or 0x3f) that is not empty, on one set up
+// by a Mac (HFS+) the Apple Partition Map's Apple_MDFW, with an Apple_HFS
+// partition beside it. Anything else is not an iPod's disk.
 func FindFirmwarePartition(readAt func(off int64, n int) ([]byte, error), sectorSize int) (FirmwarePartitionLocation, error) {
 	b0, err := readAt(0, 512)
 	if err != nil {
@@ -501,13 +627,13 @@ func FindFirmwarePartition(readAt func(off int64, n int) ([]byte, error), sector
 			e := b0[0x1be+16*i:]
 			return e[4], binary.LittleEndian.Uint32(e[8:]), binary.LittleEndian.Uint32(e[12:])
 		}
-		t0, s0, n0 := entry(0)
-		t1, _, _ := entry(1)
-		if t0 != 0 || n0 == 0 || s0 == 0 || (t1 != 0x0b && t1 != 0x0c) {
-			return FirmwarePartitionLocation{}, errors.New("the partition table is not an iPod's " +
-				"(first partition type 0, second FAT32)")
+		for i := range 4 {
+			if typ, start, size := entry(i); (typ == 0 || typ == 0x3f) && size != 0 && start != 0 {
+				return FirmwarePartitionLocation{int64(start) * int64(sectorSize), int64(size) * int64(sectorSize), "mbr"}, nil
+			}
 		}
-		return FirmwarePartitionLocation{int64(s0) * int64(sectorSize), int64(n0) * int64(sectorSize), "mbr"}, nil
+		return FirmwarePartitionLocation{}, errors.New("the partition table is not an iPod's " +
+			"(no firmware partition: no entry of type 0)")
 	case b0[0] == 'E' && b0[1] == 'R':
 		block := int64(binary.BigEndian.Uint16(b0[2:]))
 		if block < 512 || block%512 != 0 {

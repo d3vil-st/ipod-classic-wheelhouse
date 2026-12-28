@@ -5,8 +5,11 @@ package device
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"math/rand"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +23,7 @@ func (f fakeFW) customFor(n int, extra bool) (osos, rsrc []byte) {
 	osos = randBytes(r, n)
 	rsrc = bytes.Clone(f.rsrc)
 	if extra {
-		copy(rsrc[0x100:], "CFW_EXTRA.BIN goes here")
+		copy(rsrc[0x700:], "CFW_EXTRA.BIN goes here")
 	}
 	return osos, rsrc
 }
@@ -64,7 +67,7 @@ func checkInstalled(t *testing.T, f fakeFW, current []byte, plan *VideoRestorePl
 			t.Fatalf("the %s image changed", name)
 		}
 	}
-	again, err := PlanVideoInstall(plan.Partition, f.apple, osos, rsrc, 0x800, f.pins)
+	again, err := PlanVideoInstall(plan.Partition, f.apple, osos, rsrc, nil, 0x800, f.pins)
 	if err != nil || len(again.Sectors) != 0 || !strings.Contains(strings.Join(again.Notes, " "), "already this build") {
 		t.Fatalf("again: %v, %d sectors, %q", err, len(again.Sectors), again.Notes)
 	}
@@ -81,7 +84,7 @@ func TestPlanVideoInstall(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%#x/%s", n, name), func(t *testing.T) {
 				keep := bytes.Clone(current)
-				plan, err := PlanVideoInstall(current, f.apple, osos, rsrc, 0x800, f.pins)
+				plan, err := PlanVideoInstall(current, f.apple, osos, rsrc, nil, 0x800, f.pins)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -115,7 +118,7 @@ func TestPlanVideoInstallMovesRsrc(t *testing.T) {
 	f := newFakeFW(t)
 	stock := f.device(f.stockImages()...) // hibe 0x800 at 0x9800: free from 0xa000
 	osos, rsrc := f.customFor(0x2000, true)
-	plan, err := PlanVideoInstall(stock, f.apple, osos, rsrc, 0x800, f.pins)
+	plan, err := PlanVideoInstall(stock, f.apple, osos, rsrc, nil, 0x800, f.pins)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +129,7 @@ func TestPlanVideoInstallMovesRsrc(t *testing.T) {
 
 	// A smaller build over it: rsrc stays moved; the same one: nothing.
 	small, _ := f.customFor(0x800, false)
-	again, err := PlanVideoInstall(plan.Partition, f.apple, small, f.rsrc, 0x800, f.pins)
+	again, err := PlanVideoInstall(plan.Partition, f.apple, small, f.rsrc, nil, 0x800, f.pins)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +183,7 @@ func TestVideoMovedRsrcPlace(t *testing.T) {
 	// No room after the hibernation area: refused, nothing planned.
 	osos, rsrc := f.customFor(0x2000, false)
 	current := fakePartition(0x10000, f.stockImages())
-	if _, err := PlanVideoInstall(current, f.apple, osos, rsrc, 0x800, f.pins); err == nil ||
+	if _, err := PlanVideoInstall(current, f.apple, osos, rsrc, nil, 0x800, f.pins); err == nil ||
 		!strings.Contains(err.Error(), "no room for rsrc") {
 		t.Fatalf("want no room, got %v", err)
 	}
@@ -199,58 +202,117 @@ func TestPlanVideoInstallRefuses(t *testing.T) {
 		sector              int
 		want                string
 	}{
-		"512-byte sectors": {stock, osos, rsrc, 0x200, "512-byte sectors"},
-		"other aupd":       {f.device(otherAupd...), osos, rsrc, 0x800, "aupd"},
-		"rsrc before":      {f.device(before...), osos, rsrc, 0x800, "before Apple's place"},
-		"not a partition":  {make([]byte, 0x10000), osos, rsrc, 0x800, "]ih["},
-		"too small":        {stock[:0x8800], osos, rsrc, 0x800, "needs at least"},
-		"osos not sectors": {stock, osos[:0x900], rsrc, 0x800, "whole"},
-		"empty osos":       {stock, nil, rsrc, 0x800, "whole"},
-		"rsrc too short":   {stock, osos, rsrc[:0x800], 0x800, "rsrc"},
-		"osos past aupd":   {stock, make([]byte, 0x6000), rsrc, 0x800, "aupd"},
+		"512-byte sectors":   {stock, osos, rsrc, 0x200, "512-byte sectors"},
+		"other aupd":         {f.device(otherAupd...), osos, rsrc, 0x800, "aupd"},
+		"rsrc before":        {f.device(before...), osos, rsrc, 0x800, "before Apple's place"},
+		"not a partition":    {make([]byte, 0x10000), osos, rsrc, 0x800, "]ih["},
+		"too small":          {stock[:0x8800], osos, rsrc, 0x800, "needs at least"},
+		"osos not sectors":   {stock, osos[:0x900], rsrc, 0x800, "whole"},
+		"empty osos":         {stock, nil, rsrc, 0x800, "whole"},
+		"rsrc too long":      {stock, osos, append(bytes.Clone(rsrc), 1), 0x800, "does not fit"},
+		"rsrc not a build's": {stock, osos, append([]byte{1}, rsrc[1:]...), 0x800, "not laid out"},
+		"osos past aupd":     {stock, make([]byte, 0x6000), rsrc, 0x800, "aupd"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := PlanVideoInstall(c.current, f.apple, c.osos, c.rsrc, c.sector, f.pins); err == nil || !strings.Contains(err.Error(), c.want) {
+			if _, err := PlanVideoInstall(c.current, f.apple, c.osos, c.rsrc, nil, c.sector, f.pins); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("want an error containing %q, got %v", c.want, err)
 			}
 		})
 	}
 	bad := bytes.Clone(f.apple)
 	bad[0x5000] ^= 1 // Apple's osos off its pin
-	if _, err := PlanVideoInstall(stock, bad, osos, rsrc, 0x800, f.pins); err == nil {
+	if _, err := PlanVideoInstall(stock, bad, osos, rsrc, nil, 0x800, f.pins); err == nil {
 		t.Error("an Apple file off its pins was taken")
 	}
 }
 
-// TestVideoInstallFromIPSW (WHEELHOUSE_VIDEO_IPSW=<iPod_25.1.3.ipsw> and
-// WHEELHOUSE_TEST_RECIPES_13=<a tree of bluewheel 1.3 recipes, built with
-// the firmware>): every recipe applies to the osos and rsrc of Apple's real
-// file and passes its goldens; its osos and rsrc plan onto a partition
-// holding Apple's 1.3 (160 MiB, as the 5.5G's, without a hibe entry) within
-// the directory, the osos and rsrc (moved past the hibernation area when
-// the osos needs its place), plan to nothing once written, and restore to
-// Apple's byte for byte (but an unused moved rsrc copy). The planned partition's sha256 is
-// logged, to compare with bluewheel's flash.py video_plan of the same build.
+// TestVideoInstallFromIPSW (WHEELHOUSE_VIDEO_IPSW=<Apple's iPod_NN.1.3.ipsw
+// files, a path list: 13, 20, 25> and WHEELHOUSE_TEST_RECIPES_13=<a tree of
+// bluewheel 1.3 recipes, built with the firmware>): every recipe applies
+// to the osos and rsrc of each of Apple's real files and passes its
+// goldens (a base with its full preset and a store record); its osos and
+// rsrc plan onto a partition holding that file (160 MiB, as the 5.5G's,
+// without a hibe entry) within the directory, the store, the osos and rsrc
+// (moved past the hibernation area when the osos needs its place), plan to
+// nothing once written, and restore to Apple's byte for byte (but an
+// unused moved rsrc copy). The planned partition's sha256 is logged; with
+// WHEELHOUSE_TEST_PP_BUILDS (TestPPPluginsMatchBluewheel's) and
+// WHEELHOUSE_TEST_PP_PLANS (lines "<UpdaterFamilyID> <build dir, relative>
+// <sha256>" of bluewheel's flash.py video_plan of those builds onto the
+// same partition) each of those builds is planned too and compared.
 func TestVideoInstallFromIPSW(t *testing.T) {
-	path, root := os.Getenv("WHEELHOUSE_VIDEO_IPSW"), os.Getenv("WHEELHOUSE_TEST_RECIPES_13")
-	if path == "" || root == "" {
+	paths, root := filepath.SplitList(os.Getenv("WHEELHOUSE_VIDEO_IPSW")), os.Getenv("WHEELHOUSE_TEST_RECIPES_13")
+	if len(paths) == 0 || root == "" {
 		t.Skip("set WHEELHOUSE_VIDEO_IPSW and WHEELHOUSE_TEST_RECIPES_13")
 	}
-	pins := Video13
-	if err := VerifyVideoIPSW(&pins, path); err != nil {
+	for _, path := range paths {
+		var pins VideoFirmwarePins
+		for _, p := range VideoPins {
+			if p.IPSWName == filepath.Base(path) {
+				pins = *p
+			}
+		}
+		if pins.IPSWName == "" {
+			t.Fatalf("%s: not one of Apple's 1.3 files wheelhouse pins", path)
+		}
+		t.Run(pins.IPSWName, func(t *testing.T) { videoInstallFromIPSW(t, &pins, path, root) })
+	}
+}
+
+func videoInstallFromIPSW(t *testing.T, pins *VideoFirmwarePins, path, root string) {
+	if err := VerifyVideoIPSW(pins, path); err != nil {
 		t.Fatal(err)
 	}
-	apple, err := LoadVideoFirmware(&pins, path)
+	apple, err := LoadVideoFirmware(pins, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	osos, rsrc, err := VideoImages(apple, &pins)
+	osos, rsrc, err := VideoImages(apple, pins)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stock := make([]byte, 160<<20)
 	copy(stock, apple)
+	a, _ := ParseVideoPartition(apple)
+	ar, _ := a.Image("rsrc")
+	aupd, _ := a.Image("aupd")
+	sector := pins.SectorSize
+	plan := func(t *testing.T, name string, res *bundle.PPResult, store []byte) *VideoRestorePlan {
+		plan, err := PlanVideoInstall(stock, apple, res.Osos, res.Rsrc, store, sector, pins)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, last := plan.Sectors[0], plan.Sectors[len(plan.Sectors)-1]
+		p, _ := ParseVideoPartition(plan.Partition)
+		r, _ := p.Image("rsrc")
+		moved := r.DevOffset != ar.DevOffset
+		if moved {
+			t.Logf("%s: rsrc moved to %#x", name, r.DevOffset)
+		}
+		if first < VideoStoreOffset || (!moved && last >= int(aupd.DevOffset)) {
+			t.Fatalf("sectors %#x..%#x", first, last)
+		}
+		again, err := PlanVideoInstall(plan.Partition, apple, res.Osos, res.Rsrc, store, sector, pins)
+		if err != nil || len(again.Sectors) != 0 {
+			t.Fatalf("again: %v, %d sectors", err, len(again.Sectors))
+		}
+		back, err := PlanVideoRestore(plan.Partition, apple, sector, pins)
+		if err != nil {
+			t.Fatalf("restore after install: %v", err)
+		}
+		if !moved && !bytes.Equal(back.Partition, stock) {
+			t.Fatal("restore after install is not stock")
+		} else if moved {
+			s := sector + int(r.DevOffset)
+			if !bytes.Equal(back.Partition[:s], stock[:s]) || !bytes.Equal(back.Partition[s+int(r.Len):], stock[s+int(r.Len):]) {
+				t.Fatal("restore after install is not stock outside the moved rsrc copy")
+			}
+		}
+		t.Logf("%s: osos %#x bytes, %d sectors %#x..%#x, planned partition sha256 %s",
+			name, len(res.Osos), len(plan.Sectors), first, last+VideoSectorStep, sha256Hex(plan.Partition))
+		return plan
+	}
 	dirs, _ := findRecipeDirs(root)
 	ran := 0
 	for _, dir := range dirs {
@@ -263,47 +325,67 @@ func TestVideoInstallFromIPSW(t *testing.T) {
 			if !lr.FullyPinned() {
 				t.Fatalf("%s is not pinned", dir)
 			}
+			var store []byte
+			if lr.Plugins != nil {
+				spec := strings.Replace(lr.Profile, bundle.BaseProfile, bundle.FullProfile, 1)
+				if err := lr.SelectSpec(spec); err != nil {
+					t.Fatal(err)
+				}
+				store = bundle.PackStore(0)
+			}
 			res, err := bundle.ApplyPP(lr, osos, rsrc)
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := PlanVideoInstall(stock, apple, res.Osos, res.Rsrc, 0x800, &pins)
-			if err != nil {
-				t.Fatal(err)
-			}
-			first, last := plan.Sectors[0], plan.Sectors[len(plan.Sectors)-1]
-			p, _ := ParseVideoPartition(plan.Partition)
-			moved := false
-			if r, _ := p.Image("rsrc"); r.DevOffset != 0x73b000 { // Apple's place
-				moved = true
-				t.Logf("%s: rsrc moved to %#x", lr.Profile, r.DevOffset)
-			}
-			if first < 0x4000 || (!moved && last >= 0xc3c000) {
-				t.Fatalf("sectors %#x..%#x", first, last)
-			}
-			again, err := PlanVideoInstall(plan.Partition, apple, res.Osos, res.Rsrc, 0x800, &pins)
-			if err != nil || len(again.Sectors) != 0 {
-				t.Fatalf("again: %v, %d sectors", err, len(again.Sectors))
-			}
-			back, err := PlanVideoRestore(plan.Partition, apple, 0x800, &pins)
-			if err != nil {
-				t.Fatalf("restore after install: %v", err)
-			}
-			if r, _ := p.Image("rsrc"); !moved && !bytes.Equal(back.Partition, stock) {
-				t.Fatal("restore after install is not stock")
-			} else if moved {
-				s := 0x800 + int(r.DevOffset)
-				if !bytes.Equal(back.Partition[:s], stock[:s]) || !bytes.Equal(back.Partition[s+len(res.Rsrc):], stock[s+len(res.Rsrc):]) {
-					t.Fatal("restore after install is not stock outside the moved rsrc copy")
-				}
-			}
-			t.Logf("%s: osos %#x bytes, %d sectors %#x..%#x, planned partition sha256 %s",
-				lr.Profile, len(res.Osos), len(plan.Sectors), first, last+VideoSectorStep,
-				sha256Hex(plan.Partition))
+			plan(t, lr.InstallName(), res, store)
 		})
 	}
 	if ran == 0 {
 		t.Fatalf("no 1.3 recipe under %s", root)
+	}
+	builds, plans := os.Getenv("WHEELHOUSE_TEST_PP_BUILDS"), os.Getenv("WHEELHOUSE_TEST_PP_PLANS")
+	if builds == "" || plans == "" {
+		return
+	}
+	want := map[string]string{}
+	raw, err := os.ReadFile(plans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[0] == fmt.Sprint(pins.UpdaterFamilyID) {
+			want[f[1]] = f[2]
+		}
+	}
+	compared := 0
+	err = filepath.WalkDir(builds, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.Name() != "store.bin" {
+			return err
+		}
+		dir := filepath.Dir(p)
+		rel, _ := filepath.Rel(builds, dir)
+		t.Run(rel, func(t *testing.T) {
+			read := func(name string) []byte {
+				b, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return b
+			}
+			got := sha256Hex(plan(t, rel, &bundle.PPResult{Osos: read("osos.bin"), Rsrc: read("rsrc.bin")},
+				read("store.bin")).Partition)
+			if want[rel] == "" {
+				t.Fatalf("no bluewheel plan of %s for UpdaterFamilyID %d", rel, pins.UpdaterFamilyID)
+			}
+			if got != want[rel] {
+				t.Fatalf("planned partition %s; bluewheel's video_plan %s", got, want[rel])
+			}
+			compared++
+		})
+		return nil
+	})
+	if err != nil || compared == 0 {
+		t.Fatalf("compared %d of bluewheel's plans: %v", compared, err)
 	}
 }
 
@@ -324,4 +406,114 @@ func findRecipeDirs(root string) ([]string, error) {
 		}
 	}
 	return dirs, nil
+}
+
+// TestPlanVideoInstallStore: a base's install writes the store's record at
+// 0x2000; another build's restore clears a record of ours and leaves
+// bytes that are not ours, which refuse a base's install.
+func TestPlanVideoInstallStore(t *testing.T) {
+	f := newFakeFW(t)
+	osos, rsrc := f.customFor(0x1000, true)
+	stock := f.device(f.stockImages()...)
+	record := bundle.PackStore(1 << 4)
+	plan, err := PlanVideoInstall(stock, f.apple, osos, rsrc, record, 0x800, f.pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(VideoStoreRecord(plan.Partition), record) || plan.Sectors[0] != VideoStoreOffset {
+		t.Fatalf("store %x, sectors from %#x", VideoStoreRecord(plan.Partition), plan.Sectors[0])
+	}
+	if again, err := PlanVideoInstall(plan.Partition, f.apple, osos, rsrc, record, 0x800, f.pins); err != nil || len(again.Sectors) != 0 {
+		t.Fatalf("again: %v, %d sectors", err, len(again.Sectors))
+	}
+	// Another record replaces it; a restore clears it.
+	other, err := PlanVideoInstall(plan.Partition, f.apple, osos, rsrc, bundle.PackStore(0), 0x800, f.pins)
+	if err != nil || len(other.Sectors) != 1 || other.Sectors[0] != VideoStoreOffset {
+		t.Fatalf("another record: %v, %v", err, other.Sectors)
+	}
+	restored, err := PlanVideoRestore(plan.Partition, f.apple, 0x800, f.pins)
+	if err != nil || bundle.IsStoreRecord(VideoStoreRecord(restored.Partition)) {
+		t.Fatalf("restore: %v, store %x", err, VideoStoreRecord(restored.Partition))
+	}
+	// Bytes that are not ours.
+	foreign := bytes.Clone(stock)
+	foreign[VideoStoreOffset+0x100] = 1
+	if _, err := PlanVideoInstall(foreign, f.apple, osos, rsrc, record, 0x800, f.pins); err == nil ||
+		!strings.Contains(err.Error(), "not empty at 0x2000") {
+		t.Fatalf("foreign bytes: %v", err)
+	}
+	if p, err := PlanVideoRestore(foreign, f.apple, 0x800, f.pins); err != nil || p.Partition[VideoStoreOffset+0x100] != 1 {
+		t.Fatalf("restore over foreign bytes: %v", err)
+	}
+	if p, err := PlanVideoInstall(foreign, f.apple, osos, rsrc, nil, 0x800, f.pins); err != nil || p.Partition[VideoStoreOffset+0x100] != 1 {
+		t.Fatalf("another build over foreign bytes: %v", err)
+	}
+}
+
+// TestVideo512 is the 5G's layout: 512-byte sectors, images at any of
+// them (not 2 KiB steps), rsrc's volume at its start (entry offset 0), an
+// osos of whole 512-byte sectors. A build's rsrc (the 5.5G's layout) goes
+// in as this directory has it, and Apple's osos is restored.
+func TestVideo512(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	osos, rsrc, aupd := randBytes(r, 0x1a00), randBytes(r, 0x1200), randBytes(r, 0x600)
+	images := []fakeImage{
+		{name: "osos", dev: 0x4400, data: osos, addr: 0x10000000},
+		{name: "rsrc", dev: 0x6000, data: rsrc},
+		{name: "aupd", dev: 0x7400, data: aupd, badChecksum: true},
+	}
+	apple := fakePartitionFor(0x8000, 0x200, images)
+	pins := &VideoFirmwarePins{Firmware: "1.3", UpdaterFamilyID: 13, SectorSize: 0x200,
+		Osos: ImagePin{int64(len(osos)), sha256Hex(osos)},
+		Rsrc: ImagePin{int64(len(rsrc)), sha256Hex(rsrc)},
+		Aupd: ImagePin{int64(len(aupd)), sha256Hex(aupd)}}
+	hibe := fakeImage{name: "hibe", dev: 0x8800, data: bytes.Repeat([]byte{0xee}, 0x200)}
+	stock := fakePartitionFor(0x10000, 0x200, append(slices.Clone(images), hibe))
+
+	// A build: a 2 KiB-step osos, and rsrc in the 5.5G's layout (0x600 zeros,
+	// the volume, 0x200 zeros), with an addition.
+	custom := randBytes(r, 0x1800)
+	built := append(append(make([]byte, 0x600), rsrc...), make([]byte, 0x200)...)
+	copy(built[0x700:], "CFW_EXTRA.BIN")
+	plan, err := PlanVideoInstall(stock, apple, custom, built, bundle.PackStore(0), 0x200, pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Clone(rsrc)
+	copy(want[0x100:], "CFW_EXTRA.BIN")
+	if err := checkVideoImages(plan.Partition, pins, custom, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := plan.Partition[0x6200 : 0x6200+len(want)]; !bytes.Equal(got, want) {
+		t.Fatal("rsrc is not where the directory says, as it says")
+	}
+	p, _ := ParseVideoPartition(plan.Partition)
+	if h, _ := p.Image("hibe"); h.DevOffset != 0x8800 || !bytes.Equal(plan.Partition[0x8800:0x8c00], stock[0x8800:0x8c00]) {
+		t.Fatal("the hibe entry or its sector changed")
+	}
+	if again, err := PlanVideoInstall(plan.Partition, apple, custom, built, bundle.PackStore(0), 0x200, pins); err != nil || len(again.Sectors) != 0 {
+		t.Fatalf("again: %v, %d sectors", err, len(again.Sectors))
+	}
+	// Back to Apple's: the osos of whole 512-byte sectors and rsrc.
+	restore, err := PlanVideoRestore(plan.Partition, apple, 0x200, pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(restore.Partition[0x4400:0x7400], apple[0x4400:0x7400]) ||
+		bundle.IsStoreRecord(VideoStoreRecord(restore.Partition)) {
+		t.Fatal("the restore is not Apple's")
+	}
+	if again, err := PlanVideoRestore(restore.Partition, apple, 0x200, pins); err != nil || len(again.Sectors) != 0 {
+		t.Fatalf("restored again: %v, %d sectors", err, len(again.Sectors))
+	}
+	// A change in a 512-byte sector outside what an install writes, inside a
+	// 2 KiB step it writes, is refused: the hibe entry's data sector.
+	after := bytes.Clone(plan.Partition)
+	after[0x7c00] ^= 1 // past aupd, in the 2 KiB step 0x7800 the plan does not write
+	if _, err := videoSectors(plan.Partition, after, 0x200, [][2]int{{0x7800, 0x7c00}}, "aupd"); err == nil {
+		t.Fatal("a change outside the allowed 512-byte sectors was taken")
+	}
+	if _, err := videoSectors(plan.Partition, after, 0x200, [][2]int{{0x7c00, 0x7e00}}, "x"); err != nil {
+		t.Fatal(err)
+	}
 }

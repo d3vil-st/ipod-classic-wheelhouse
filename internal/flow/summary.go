@@ -80,8 +80,8 @@ func orFirmware(info device.DeviceInfo) string {
 // status is Summary's row 2.
 func status(info device.DeviceInfo) (title, note string, warning bool) {
 	fw := device.VideoFirmware // the 5.5G: bluewheel's 1.3 port
-	if !device.VideoSupport || info.Platform() != device.PlatformPP502x ||
-		info.UpdaterFamilyID != device.Video13.UpdaterFamilyID {
+	if _, err := device.VideoPinsFor(info.UpdaterFamilyID); !device.VideoSupport ||
+		info.Platform() != device.PlatformPP502x || err != nil {
 		var err error
 		if fw, err = device.ResolveDetected("", info); err != nil {
 			// device.SupportedFirmwares' models (1.1.2, 2.0.1, 2.0.4, 2.0.5) and the 5.5G:

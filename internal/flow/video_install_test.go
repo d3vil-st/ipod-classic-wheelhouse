@@ -75,7 +75,7 @@ func fakeVideoInstall(t *testing.T, disk fakeVideoDisk) *installFakes {
 		}
 		return &bundle.PPResult{Osos: []byte("custom osos"), Rsrc: []byte("custom rsrc")}, nil
 	}
-	planVideoInstall = func(current, apple, osos, rsrc []byte, sector int, pins *device.VideoFirmwarePins) (*device.VideoRestorePlan, error) {
+	planVideoInstall = func(current, apple, osos, rsrc, store []byte, sector int, pins *device.VideoFirmwarePins) (*device.VideoRestorePlan, error) {
 		if string(osos) != "custom osos" || string(rsrc) != "custom rsrc" || string(apple) != "apple" || sector != 2048 {
 			t.Errorf("planned %q, %q from %q, %d-byte sectors", osos, rsrc, apple, sector)
 		}
@@ -127,9 +127,9 @@ func TestInstallVideoGates(t *testing.T) {
 		{"a recipe for another firmware", fiveFiveG, func(t *testing.T) Options {
 			return Options{Firmware: "1.3", RecipeDir: ppRecipeDir(t, "1.4")}
 		}, nil, "not 1.3", false, false},
-		{"a 2005 5G", fakeVideoDisk{info: device.DeviceInfo{UpdaterFamilyID: 13}}, func(t *testing.T) Options {
+		{"a family without Apple's 1.3", fakeVideoDisk{info: device.DeviceInfo{UpdaterFamilyID: 12}}, func(t *testing.T) Options {
 			return Options{Firmware: "1.3", RecipeDir: ok(t)}
-		}, nil, "UpdaterFamilyID 13", false, false},
+		}, nil, "UpdaterFamilyID 12", false, false},
 		{"mounted", fakeVideoDisk{info: fiveFiveG.info, mounted: []string{"/dev/sdz3 on /mnt"}}, func(t *testing.T) Options {
 			return Options{Firmware: "1.3", RecipeDir: ok(t)}
 		}, nil, "unmount", false, false},

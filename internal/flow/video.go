@@ -118,27 +118,24 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	ui.Info(fmt.Sprintf("Found the iPod with video (%.0f GB).", float64(v.DiskBytes)/1e9))
-	pins, err := device.VideoPinsFor(device.Video13.UpdaterFamilyID)
-	if err != nil {
-		return nil, err
-	}
+	var pins *device.VideoFirmwarePins
 	if info, err := d.SysInfo(); err == nil {
 		if err := bound.CheckInfo(info); err != nil {
 			return nil, fmt.Errorf("%s: %w", what, err)
 		}
 		ui.Detected(info)
-		if info.UpdaterFamilyID != pins.UpdaterFamilyID {
-			return nil, fmt.Errorf("%s: the iPod reports UpdaterFamilyID %d (%s); wheelhouse "+
-				"writes only the 5.5G's firmware (UpdaterFamilyID %d)", what, info.UpdaterFamilyID,
-				orUnknown(info.Model), pins.UpdaterFamilyID)
+		if pins, err = device.VideoPinsFor(info.UpdaterFamilyID); err != nil {
+			return nil, fmt.Errorf("%s: the iPod reports UpdaterFamilyID %d (%s): %w", what,
+				info.UpdaterFamilyID, orUnknown(info.Model), err)
 		}
 		if info.BluewheelProfile != "" {
 			ui.Info("It runs custom firmware.")
 		}
 	} else {
-		// The partition checks identify a 5.5G on 1.3 on their own
-		// (2048-byte sectors, Apple's layout, 1.3's flash-ROM updater).
+		// The partition checks identify the firmware on their own (the
+		// sector size, Apple's layout, 1.3's flash-ROM updater).
 		ui.Info("Its details can't be read; the firmware's own checks decide.")
+		pins = videoPinsBySector(v.SectorSize)
 	}
 	m, err := d.Mounted()
 	if err != nil {
@@ -163,6 +160,18 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	return &videoTarget{v: v, node: node, loc: loc, pins: pins, bound: bound}, nil
+}
+
+// videoPinsBySector are the pins of Apple's 1.3 file laid out for an
+// iPod whose family is not known, by its disk's sectors: the 5.5G's for
+// 2048 bytes, else those of UpdaterFamilyID 13, whose firmware file is
+// UpdaterFamilyID 20's byte for byte.
+func videoPinsBySector(sectorSize int) *device.VideoFirmwarePins {
+	pins := device.Video13Family13
+	if sectorSize == device.Video13.SectorSize {
+		pins = device.Video13
+	}
+	return &pins
 }
 
 // appleVideoFirmware downloads (into the cache) or reads (ipsw) Apple's
@@ -397,7 +406,7 @@ func installVideoSteps(ui UI, opts Options, written *bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	plan, err := planVideoInstall(current, apple, custom.Osos, custom.Rsrc, t.v.SectorSize, t.pins)
+	plan, err := planVideoInstall(current, apple, custom.Osos, custom.Rsrc, nil, t.v.SectorSize, t.pins)
 	if err != nil {
 		return fmt.Errorf("%s: nothing was written: %w", what, err)
 	}
@@ -452,13 +461,18 @@ func identifyVideo(out io.Writer, info *device.DeviceInfo, serial string) error 
 		if node, loc, err := disk.FirmwarePartition(); err != nil {
 			fmt.Fprintf(out, "    partition:  can't be read (%v; try sudo)\n", err)
 		} else {
-			pins := device.Video13
+			pins := videoPinsBySector(v.SectorSize)
+			if info != nil {
+				if p, err := device.VideoPinsFor(info.UpdaterFamilyID); err == nil {
+					pins = p
+				}
+			}
 			n := loc.Size
 			if n > pins.FirmwareBytes {
 				n = pins.FirmwareBytes
 			}
 			fmt.Fprintf(out, "    partition:  %s (%s, %d MiB): %s\n", node, loc.Scheme, loc.Size>>20,
-				videoOsosState(node, n, v.SectorSize))
+				videoOsosState(node, n, v.SectorSize, pins))
 		}
 	}
 	model := ""
@@ -507,7 +521,7 @@ func printVideoBuild(out io.Writer, info device.DeviceInfo) {
 }
 
 // videoOsosState says whether the partition's osos is Apple's 1.3.
-func videoOsosState(node string, n int64, sectorSize int) string {
+func videoOsosState(node string, n int64, sectorSize int, pins *device.VideoFirmwarePins) string {
 	head, err := readPartition(node, n)
 	if err != nil {
 		return fmt.Sprintf("can't be read (%v; try sudo)", err)
@@ -520,7 +534,7 @@ func videoOsosState(node string, n int64, sectorSize int) string {
 	if err != nil {
 		return err.Error()
 	}
-	if err := device.VerifyBytes("osos", osos, device.Video13.Osos.Bytes, device.Video13.Osos.SHA256); err == nil {
+	if err := device.VerifyBytes("osos", osos, pins.Osos.Bytes, pins.Osos.SHA256); err == nil {
 		return "Apple's firmware 1.3 (stock osos)"
 	}
 	return "custom or other firmware (the osos is not Apple's 1.3)"

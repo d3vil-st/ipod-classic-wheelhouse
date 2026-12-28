@@ -48,6 +48,12 @@ func writeEntry(p []byte, slot int, im fakeImage) {
 }
 
 func fakePartition(size int, images []fakeImage) []byte {
+	return fakePartitionFor(size, VideoSectorStep, images)
+}
+
+// fakePartitionFor lays images out for sector-byte sectors: each one's data
+// a sector past its devOffset.
+func fakePartitionFor(size, sector int, images []fakeImage) []byte {
 	p := make([]byte, size)
 	copy(p[0x100:], "]ih[")
 	binary.LittleEndian.PutUint32(p[0x104:], fakeDir)
@@ -56,8 +62,8 @@ func fakePartition(size int, images []fakeImage) []byte {
 	for slot, im := range images {
 		writeEntry(p, slot, im)
 		// The devOffset sector holds something too (not part of the image).
-		copy(p[im.dev:im.dev+VideoSectorStep], bytes.Repeat([]byte{byte(slot + 1)}, VideoSectorStep))
-		copy(p[int(im.dev)+VideoSectorStep:], im.data)
+		copy(p[im.dev:int(im.dev)+sector], bytes.Repeat([]byte{byte(slot + 1)}, sector))
+		copy(p[int(im.dev)+sector:], im.data)
 	}
 	return p
 }
@@ -81,6 +87,7 @@ func newFakeFW(t *testing.T) fakeFW {
 	r := rand.New(rand.NewSource(1))
 	f := fakeFW{osos: randBytes(r, 0x1000), rsrc: randBytes(r, 0x1800), aupd: randBytes(r, 0x800),
 		ososDev: 0x4800, rsrcDev: 0x6000, aupdDev: 0x8000}
+	clear(f.rsrc[:0x600]) // its volume at the entry offset, as Apple's 5.5G rsrc
 	f.apple = fakePartition(0x9000, []fakeImage{
 		{name: "osos", dev: f.ososDev, data: f.osos, addr: 0x10000000},
 		{name: "rsrc", dev: f.rsrcDev, data: f.rsrc, entry: 0x600},
@@ -335,9 +342,17 @@ func TestFindFirmwarePartition(t *testing.T) {
 	if err != nil || loc != (FirmwarePartitionLocation{4 * 2048, 0x14000 * 2048, "mbr"}) {
 		t.Fatalf("mbr: %+v, %v", loc, err)
 	}
-	put(1, 0x83, 0x14004, 0x100000)
+	// OSOS takes the first entry of type 0 (or 0x3f) that is not empty,
+	// wherever it is (bluewheel flash.py firmware_span).
+	put(0, 0x0b, 0x14004, 0x100000)
+	put(1, 0x3f, 4, 0x14000)
+	if loc, err := FindFirmwarePartition(disk(mbr), 512); err != nil ||
+		loc != (FirmwarePartitionLocation{4 * 512, 0x14000 * 512, "mbr"}) {
+		t.Fatalf("mbr, type 0x3f second: %+v, %v", loc, err)
+	}
+	put(1, 0x83, 4, 0x14000)
 	if _, err := FindFirmwarePartition(disk(mbr), 2048); err == nil {
-		t.Fatal("accepted a DOS table whose second partition isn't FAT32")
+		t.Fatal("accepted a DOS table with no firmware partition")
 	}
 
 	// Apple Partition Map (a Mac-formatted iPod), 2048-byte blocks.
@@ -390,10 +405,32 @@ func TestVideo13PinsMatchBluewheel(t *testing.T) {
 		d.Rsrc.Bytes != Video13.Rsrc.Bytes || d.Rsrc.SHA256 != Video13.Rsrc.SHA256 {
 		t.Fatalf("bluewheel 1.3 %+v differs from Video13 %+v / %+v", d, Video13.Osos, Video13.Rsrc)
 	}
-	if _, err := VideoPinsFor(25); err != nil {
+	for _, fam := range []int{13, 20, 25} {
+		if p, err := VideoPinsFor(fam); err != nil || p.UpdaterFamilyID != fam {
+			t.Fatalf("VideoPinsFor(%d) = %v, %v", fam, p, err)
+		}
+	}
+	// The 512-byte files' osos and rsrc are bluewheel's "same" (the 5.5G's
+	// without their zeros), and their sizes add up with them.
+	var same struct {
+		Same map[string]struct {
+			Bytes  int64  `json:"bytes"`
+			SHA256 string `json:"sha256"`
+			Zeros  [2]int64
+		} `json:"same"`
+	}
+	if err := json.Unmarshal(raw, &same); err != nil {
 		t.Fatal(err)
 	}
-	for _, fam := range []int{13, 20, 35, -1} {
+	for _, pins := range []VideoFirmwarePins{Video13Family13, Video13Family20} {
+		for name, pin := range map[string]ImagePin{"osos": pins.Osos, "rsrc": pins.Rsrc} {
+			s := same.Same[name]
+			if pin.Bytes != s.Bytes || pin.SHA256 != s.SHA256 {
+				t.Errorf("family %d %s %+v differs from bluewheel's same %+v", pins.UpdaterFamilyID, name, pin, s)
+			}
+		}
+	}
+	for _, fam := range []int{12, 35, -1} {
 		if _, err := VideoPinsFor(fam); err == nil {
 			t.Fatalf("VideoPinsFor(%d) returned pins", fam)
 		}

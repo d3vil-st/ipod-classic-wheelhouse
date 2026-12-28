@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Directory entry field offsets (pp502x.OFFSET, LENGTH, CHECKSUM).
@@ -138,21 +139,30 @@ func (p *VideoPartition) videoMovedRsrc(sectorSize, length int) (int, error) {
 // hibe). The result is parsed again and must hold the custom osos and rsrc
 // with checksums that verify, Apple's aupd, and the other directory
 // entries as they were.
-func PlanVideoInstall(current, apple, osos, rsrc []byte, sectorSize int, pins *VideoFirmwarePins) (*VideoRestorePlan, error) {
+//
+// rsrc (a build's: the 5.5G's layout, its volume at 0x600) is written as
+// the iPod's directory entry has it (rsrcFor). store is the plugins'
+// store's record to write (a plugins' base), or nil to leave none of ours
+// (setVideoStore).
+func PlanVideoInstall(current, apple, osos, rsrc, store []byte, sectorSize int, pins *VideoFirmwarePins) (*VideoRestorePlan, error) {
 	a, c, err := checkVideoTarget(current, apple, sectorSize, pins)
 	if err != nil {
 		return nil, err
 	}
-	if len(osos) == 0 || len(osos)%VideoSectorStep != 0 {
-		return nil, fmt.Errorf("the custom osos is %#x bytes, not whole %#x-byte sectors", len(osos), VideoSectorStep)
+	if len(osos) == 0 || len(osos)%sectorSize != 0 {
+		return nil, fmt.Errorf("the custom osos is %#x bytes, not whole %#x-byte sectors", len(osos), sectorSize)
 	}
 	ao, _ := a.Image("osos")
 	ar, _ := a.Image("rsrc")
-	if len(rsrc) != int(ar.Len) {
-		return nil, fmt.Errorf("the custom rsrc is %#x bytes; Apple's is %#x", len(rsrc), ar.Len)
-	}
 	co, _ := c.Image("osos")
 	cr, _ := c.Image("rsrc")
+	if cr.EntryOffset != ar.EntryOffset || cr.Len != ar.Len {
+		return nil, fmt.Errorf("the iPod's rsrc entry (%#x bytes from %#x) is not Apple's %s's for "+
+			"UpdaterFamilyID %d: refusing", cr.Len, cr.EntryOffset, pins.Firmware, pins.UpdaterFamilyID)
+	}
+	if rsrc, err = rsrcFor(ar, rsrc); err != nil {
+		return nil, err
+	}
 	if cr.DevOffset < ar.DevOffset {
 		return nil, fmt.Errorf("the iPod's rsrc image is at %#x, before Apple's place %#x: refusing",
 			cr.DevOffset, ar.DevOffset)
@@ -239,23 +249,39 @@ func PlanVideoInstall(current, apple, osos, rsrc []byte, sectorSize int, pins *V
 			return nil, fmt.Errorf("the partition to write: its %s entry changed", im.Name)
 		}
 	}
-	dirSector := c.Directory - c.Directory%VideoSectorStep
-	inside := func(off int) bool {
-		return off == dirSector ||
-			(off+VideoSectorStep > oStart && off < oEnd) ||
-			(off+VideoSectorStep > rStart && off < rEnd)
+	storeRange, err := setVideoStore(plan.Partition, c.Directory, store)
+	if err != nil {
+		return nil, err
 	}
-	for off := 0; off < len(current); off += VideoSectorStep {
-		if bytes.Equal(current[off:off+VideoSectorStep], plan.Partition[off:off+VideoSectorStep]) {
-			continue
-		}
-		if !inside(off) {
-			return nil, fmt.Errorf("refusing: the write would change the sector at %#x, "+
-				"outside the directory, the osos and rsrc", off)
-		}
-		plan.Sectors = append(plan.Sectors, off)
+	dirSector := c.Directory - c.Directory%sectorSize
+	plan.Sectors, err = videoSectors(current, plan.Partition, sectorSize,
+		[][2]int{{dirSector, dirSector + sectorSize}, {oStart, oEnd}, {rStart, rEnd}, storeRange},
+		"the directory, the store, the osos and rsrc")
+	if err != nil {
+		return nil, err
 	}
 	return plan, nil
+}
+
+// videoRsrcVolume is where the volume begins in a build's rsrc image: its
+// entry offset in the 5.5G's directory (bluewheel pp502x.RSRC_VOLUME).
+const videoRsrcVolume = 0x600
+
+// rsrcFor is bluewheel pp502x.rsrc_for: a build's rsrc image as the
+// directory entry im has it, its volume at the entry offset there
+// (FwPartition_FindImage), im.Len bytes.
+func rsrcFor(im VideoImage, rsrc []byte) ([]byte, error) {
+	if len(rsrc) < videoRsrcVolume || slices.ContainsFunc(rsrc[:videoRsrcVolume], func(b byte) bool { return b != 0 }) {
+		return nil, errors.New("the custom rsrc is not laid out as a build's (its volume at 0x600)")
+	}
+	data := append(make([]byte, im.EntryOffset), rsrc[videoRsrcVolume:]...)
+	if len(data) > int(im.Len) {
+		if slices.ContainsFunc(data[im.Len:], func(b byte) bool { return b != 0 }) {
+			return nil, fmt.Errorf("the custom rsrc does not fit the iPod's %#x bytes", im.Len)
+		}
+		data = data[:im.Len]
+	}
+	return append(data, make([]byte, int(im.Len)-len(data))...), nil
 }
 
 // videoInstallNotes says what an install replaces on the iPod (c).
