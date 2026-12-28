@@ -290,6 +290,8 @@ func widget(p *C.GtkWidget) Widget { return Widget{Object{unsafe.Pointer(p)}} }
 
 func (w *Widget) SetVisible(v bool)   { C.gtk_widget_set_visible(w.w(), gbool(v)) }
 func (w *Widget) Visible() bool       { return C.gtk_widget_get_visible(w.w()) != 0 }
+func (w *Widget) SetFocusable(v bool) { C.gtk_widget_set_focusable(w.w(), gbool(v)) }
+func (w *Widget) GrabFocus()          { C.gtk_widget_grab_focus(w.w()) }
 func (w *Widget) SetSensitive(v bool) { C.gtk_widget_set_sensitive(w.w(), gbool(v)) }
 func (w *Widget) Sensitive() bool     { return C.gtk_widget_get_sensitive(w.w()) != 0 }
 func (w *Widget) SetHExpand(v bool)   { C.gtk_widget_set_hexpand(w.w(), gbool(v)) }
@@ -539,6 +541,13 @@ func (m *MenuButton) SetPopover(child Widgetter) {
 	p := C.gtk_popover_new()
 	C.gtk_popover_set_child((*C.GtkPopover)(unsafe.Pointer(p)), wid(child))
 	C.gtk_menu_button_set_popover((*C.GtkMenuButton)(m.p), p)
+}
+
+// OnPopoverClosed runs f each time the button's popover (SetPopover, set
+// before) has closed.
+func (m *MenuButton) OnPopoverClosed(f func()) {
+	p := C.gtk_menu_button_get_popover((*C.GtkMenuButton)(m.p))
+	(&Object{unsafe.Pointer(p)}).connect("closed", 2, f)
 }
 func (m *MenuButton) SetMenuModel(menu *Menu) {
 	C.gtk_menu_button_set_menu_model((*C.GtkMenuButton)(m.p), (*C.GMenuModel)(menu.p))

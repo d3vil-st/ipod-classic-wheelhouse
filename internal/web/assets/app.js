@@ -343,7 +343,7 @@ function controls() {
   const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
   const k = (...keys) => el("span", {}, ...keys.flatMap((x, i) => [i ? " " : "", el("kbd", {}, x)]));
   const table = (rows) => el("table", {}, ...rows.map(([a, b]) => el("tr", {}, el("td", {}, a), el("td", {}, b))));
-  ask("Controls", [
+  return ask("Controls", [
     table([["Move, or change the volume", "Scroll, or drag the ring or the screen"], ["Press a button", "Click it"]]), el("h3", {}, "Keyboard"),
     table([["Move, or change the volume", k("↑", "↓")], ["Open", k("→", mac ? "Return" : "Enter")], ["Back", k("←", "Esc")],
       ["Play or pause", k("Space")], ["Previous or next track", k(mac ? "⌘" : "Ctrl", "←", "→")]])], [["Close", null, ".main"]]);
@@ -351,7 +351,9 @@ function controls() {
 
 // --- about, and the events ----------------------------------------------------------
 
-$("help").onclick = () => controls();
+// The keys go back to the iPod (the page's first element) afterwards: "?",
+// which had the focus, would open again on Enter.
+$("help").onclick = async () => { await controls(); page.firstElementChild?.focus({ preventScroll: true }); };
 $("menu").onclick = () => {
   const a = info?.about ?? {};
   ask("WheelHouse " + (a.version ?? ""), ["Custom firmware for the iPod Classic and iPod with video.", (a.recipes_summary ?? []).join("\n"),

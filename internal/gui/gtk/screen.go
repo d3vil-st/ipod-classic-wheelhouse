@@ -104,7 +104,13 @@ func (w *window) openScreen() {
 	box.Append(view.area)
 	box.Append(status)
 	box.Append(access)
-	win.SetContent(w.chromeWith(box, controlsButton()))
+	// The keys are the iPod's: it has the focus, not the header's "?", which
+	// would open on Enter and Space (Tab still goes there).
+	controls := controlsButton()
+	controls.OnPopoverClosed(func() { ui.IdleAdd(func() { view.area.GrabFocus() }) })
+	view.area.SetFocusable(true)
+	win.SetContent(w.chromeWith(box, controls))
+	view.area.GrabFocus()
 
 	events := make(chan remote.Event, 256)
 	stop := make(chan struct{})
