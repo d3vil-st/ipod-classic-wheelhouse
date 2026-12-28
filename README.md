@@ -216,6 +216,12 @@ cached.
 Unlike iTunes or Finder, WheelHouse keeps your music when it can; it only
 reformats when the firmware doesn't fit, and asks before doing so.
 
+Put an iPod's own SysCfg back after its model was changed (for example a
+2008 iPod made to run 2.0.4)? See
+[docs/ORIGINAL-SYSCFG.md](docs/ORIGINAL-SYSCFG.md): restoring Apple's
+firmware for the real model and keeping the music, a disk above 128 GiB
+included.
+
 ## Command line
 
 Every app also works as a command-line tool. The common commands:
