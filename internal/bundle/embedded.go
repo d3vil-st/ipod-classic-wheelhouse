@@ -442,52 +442,38 @@ func CheckBase(fw, profile string) error {
 
 // RecipesSummary says what the embedded recipes install, a line per
 // family, for the About pages: "iPod classic (firmware 1.1.2, 2.0.1,
-// 2.0.4, 2.0.5): a base firmware and 13 plugins", "iPod with video (firmware
-// 1.3): 96 feature builds". Plugins are counted once however many bases
-// carry them; nil with no recipe embedded.
+// 2.0.4, 2.0.5): a base firmware and 18 plugins", "iPod with video (firmware
+// 1.3): a base firmware and 14 plugins". Plugins are counted once however
+// many bases carry them; nil with no recipe embedded.
 func RecipesSummary() []string {
-	var pluginFWs []string
-	plugins := map[string]bool{}
-	sets := map[string]int{} // firmware -> feature-set recipes
-	var setFWs []string
+	families := []string{"iPod classic", "iPod with video"}
+	firmwares := map[string][]string{}
+	plugins := map[string]map[string]bool{}
 	for _, id := range EmbeddedRecipes() {
-		if UsesPlugins(id.Firmware) {
-			if !slices.Contains(pluginFWs, id.Firmware) {
-				pluginFWs = append(pluginFWs, id.Firmware)
-			}
-			if p := EmbeddedPlugins(id.Firmware, id.Profile); p != nil {
-				for _, f := range p.Files {
-					plugins[f.Name] = true
-				}
-			}
+		p := EmbeddedPlugins(id.Firmware, id.Profile)
+		if p == nil {
 			continue
 		}
-		if sets[id.Firmware] == 0 {
-			setFWs = append(setFWs, id.Firmware)
+		family := families[0]
+		if lr, err := LoadRecipeFS(recipeFS(), path.Join(id.Firmware, id.Profile)); err == nil && lr.IsPP() {
+			family = families[1]
 		}
-		sets[id.Firmware]++
+		if !slices.Contains(firmwares[family], id.Firmware) {
+			firmwares[family] = append(firmwares[family], id.Firmware)
+		}
+		if plugins[family] == nil {
+			plugins[family] = map[string]bool{}
+		}
+		for _, f := range p.Files {
+			plugins[family][f.Name] = true
+		}
 	}
 	var out []string
-	if len(pluginFWs) > 0 {
-		out = append(out, fmt.Sprintf("iPod classic (firmware %s): a base firmware and %d plugins",
-			strings.Join(pluginFWs, ", "), len(plugins)))
-	}
-	for _, fw := range setFWs {
-		family := "firmware " + fw
-		if lr, err := LoadRecipeFS(recipeFS(), path.Join(fw, firstRecipe(fw))); err == nil && lr.IsPP() {
-			family = "iPod with video (firmware " + fw + ")"
+	for _, family := range families {
+		if fws := firmwares[family]; len(fws) > 0 {
+			out = append(out, fmt.Sprintf("%s (firmware %s): a base firmware and %d plugins",
+				family, strings.Join(fws, ", "), len(plugins[family])))
 		}
-		out = append(out, fmt.Sprintf("%s: %d feature builds", family, sets[fw]))
 	}
 	return out
-}
-
-// firstRecipe is the name of one embedded recipe of fw ("" for none).
-func firstRecipe(fw string) string {
-	for _, id := range EmbeddedRecipes() {
-		if id.Firmware == fw {
-			return id.Profile
-		}
-	}
-	return ""
 }
