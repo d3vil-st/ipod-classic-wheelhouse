@@ -25,7 +25,8 @@ Choose any combination in the app:
 
 - **Bluetooth audio** to headphones and speakers (needs the Bluetooth
   hardware mod described in bluewheel's
-  [wiring guide](https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md))
+  [wiring guide](https://github.com/d3vil-st/ipod-classic-bluewheel/blob/main/hardware/WIRING.md),
+  which is for the iPod classic)
 - **FLAC, Ogg Opus and Ogg Vorbis** playback
 - **USB Mode › Audio** (iPod classic): the iPod becomes a USB sound card for
   your computer
