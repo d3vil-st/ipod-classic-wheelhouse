@@ -22,6 +22,12 @@ import (
 //     direction the first needs more than a row's steps to count.
 //
 // Which it is, the picture says (screenKind).
+//
+// On an iPod with video (firmware 1.3, measured on a 5.5G) the up and down
+// keys do on every screen what the wheel does: rows, the letters of a
+// search, the volume, seeking. The wheel as sent over USB does less there,
+// so all is keys, and the picture only says whether the Up key is louder
+// (videoScreenKind).
 const (
 	keyListUp     = 0x57
 	keyListDown   = 0x58
@@ -83,8 +89,29 @@ func screenKind(img *image.RGBA) kind {
 	return kindOther
 }
 
+// videoScreenKind is screenKind for an iPod with video: Now Playing, with
+// its volume bar, position or waveform, or anything else, taken as a list.
+// Now Playing's bar crosses the screen on row 193, white rows above it and,
+// between the two times, below it.
+func videoScreenKind(img *image.RGBA) kind {
+	if img == nil || img.Rect.Dx() != 320 || img.Rect.Dy() != 240 {
+		return kindList
+	}
+	white := func(x, y int) bool {
+		c := img.RGBAAt(x, y)
+		return min(c.R, c.G, c.B) >= 250
+	}
+	for x := 24; x < 280; x++ {
+		if white(x, 193) || !white(x, 170) || !white(x, 236) || (x >= 90 && x < 230 && !white(x, 212)) {
+			return kindList
+		}
+	}
+	return kindVolume
+}
+
 // wheelQueue turns the steps a window takes into what the iPod gets.
 type wheelQueue struct {
+	video bool      // an iPod with video: keys on every screen
 	on    kind      // the screen shown
 	list  time.Time // when a picture last showed a list (see)
 	steps int       // not sent yet
@@ -136,11 +163,11 @@ func (q *wheelQueue) next(now time.Time) (input uint32, value int32, ok bool) {
 		}
 		return up
 	}
-	switch q.on {
-	case kindList:
+	switch {
+	case q.video || q.on == kindList:
 		q.steps -= dir * WheelStep
 		return InputPress, pick(keyListDown, keyListUp), true
-	case kindVolume:
+	case q.on == kindVolume:
 		q.steps -= dir * WheelStep
 		return InputPress, pick(keyVolumeUp, keyVolumeDown), true
 	}

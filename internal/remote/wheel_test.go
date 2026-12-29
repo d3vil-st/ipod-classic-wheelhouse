@@ -79,6 +79,65 @@ func TestWheelQueue(t *testing.T) {
 	check("the Down key", keyVolumeDown)
 }
 
+// An iPod with video takes the list's keys on every screen; only the Up and
+// Down keys turn round on Now Playing.
+func TestWheelQueueVideo(t *testing.T) {
+	now := time.Unix(1000, 0)
+	q := wheelQueue{video: true}
+	send := func(steps int, keys bool) (got []int32) {
+		q.add(steps, keys)
+		for range 10 {
+			now = now.Add(WheelPace)
+			if input, v, ok := q.next(now); ok {
+				if input != InputPress {
+					t.Fatalf("input %d", input)
+				}
+				got = append(got, v)
+			}
+		}
+		return got
+	}
+	for _, c := range []struct {
+		on   kind
+		keys bool
+		want int32
+	}{{kindOther, false, keyListDown}, {kindList, false, keyListDown}, {kindList, true, keyListDown},
+		{kindVolume, false, keyListDown}, {kindVolume, true, keyListUp}} {
+		q.on = c.on
+		if got := send(2*WheelStep, c.keys); !slices.Equal(got, []int32{c.want, c.want}) {
+			t.Errorf("screen %d, keys %v: %#x, want %#x twice", c.on, c.keys, got, c.want)
+		}
+	}
+}
+
+func TestVideoScreenKind(t *testing.T) {
+	screen := func(bars ...image.Rectangle) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 320, 240))
+		draw.Draw(img, img.Rect, image.White, image.Point{}, draw.Src)
+		for _, r := range bars {
+			draw.Draw(img, r, image.NewUniform(color.RGBA{0x5A, 0x9A, 0xEF, 255}), image.Point{}, draw.Src)
+		}
+		return img
+	}
+	for _, c := range []struct {
+		name string
+		img  *image.RGBA
+		want kind
+	}{
+		{"the thin line of a waveform not learned", screen(image.Rect(20, 192, 310, 194)), kindVolume},
+		{"the volume bar, the times gone", screen(image.Rect(10, 188, 288, 206)), kindVolume},
+		{"the times below the bar", screen(image.Rect(20, 192, 310, 194), image.Rect(20, 206, 52, 218), image.Rect(262, 206, 310, 218)), kindVolume},
+		{"a list on the row there", screen(image.Rect(0, 192, 314, 216)), kindList},
+		{"the search's letters", screen(image.Rect(0, 168, 320, 240)), kindList},
+		{"an empty page", screen(), kindList},
+		{"no picture", nil, kindList},
+	} {
+		if got := videoScreenKind(c.img); got != c.want {
+			t.Errorf("%s: kind %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 // The screens as the iPod draws them, reduced to what screenKind reads.
 func TestScreenKind(t *testing.T) {
 	blank := func() *image.RGBA {

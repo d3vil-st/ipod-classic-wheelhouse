@@ -79,6 +79,11 @@ type Client struct {
 	Timeout time.Duration // each transfer's (default 2 s)
 }
 
+// Video reports whether the iPod is one with video (firmware 1.3): the
+// remote plugin has other endpoints there than on an iPod classic (0x82 in
+// and 0x01 out; 0x81 and 0x04), the disk's of each (bluewheel's README).
+func (c *Client) Video() bool { return c.in == 0x82 }
+
 // New is a Client on t's endpoints in and out.
 func New(t Transport, in, out uint8) *Client {
 	return &Client{t: t, in: in, out: out, Timeout: 2 * time.Second}

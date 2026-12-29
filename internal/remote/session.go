@@ -109,7 +109,10 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 	defer frames.Stop()
 	wheel := time.NewTicker(WheelPace)
 	defer wheel.Stop()
-	shown, turns := time.Time{}, wheelQueue{}
+	shown, turns, kindOf := time.Time{}, wheelQueue{video: c.Video()}, screenKind
+	if c.Video() {
+		kindOf = videoScreenKind
+	}
 	for {
 		select {
 		case <-stop:
@@ -147,7 +150,7 @@ func (s Session) serve(c *Client, events <-chan Event, stop <-chan struct{}) err
 				if perr != nil {
 					return perr
 				}
-				turns.see(screenKind(img), time.Now())
+				turns.see(kindOf(img), time.Now())
 				s.Show(img)
 				shown = time.Now()
 			}
