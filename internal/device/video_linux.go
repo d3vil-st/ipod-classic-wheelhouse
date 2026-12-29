@@ -51,7 +51,20 @@ type VideoAccess struct {
 	viaService bool
 }
 
-var videoAccess = VideoAccess{Open: openDirect}
+var videoAccess = VideoAccess{Open: openDirect, PowerOff: ejectDirect}
+
+// ejectDirect ejects disk through UDisks2, where the system has it; the
+// desktop may have mounted its music volume again after the write.
+func ejectDirect(disk string) error {
+	u, err := ConnectUDisks()
+	if err != nil {
+		return err
+	}
+	if err := u.Unmount(disk); err != nil {
+		return err
+	}
+	return u.PowerOff(disk)
+}
 
 func openDirect(node string, write bool) (*os.File, error) {
 	if write {
