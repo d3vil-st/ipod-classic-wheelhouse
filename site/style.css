@@ -138,6 +138,7 @@ h2 { font-size: clamp(28px, 4vw, 36px); margin-bottom: 12px; }
 .note { margin-top: 20px; color: var(--text-muted); font-size: 15.5px; }
 
 /* On the iPod: screen grabs at twice the iPod's pixels */
+.gallery-title { margin: 40px 0 18px; scroll-margin-top: 80px; }
 .gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 16px; }
 .gallery figure { margin: 0; }
 .gallery img {

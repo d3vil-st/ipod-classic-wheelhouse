@@ -23,8 +23,8 @@ import (
 
 const remoteUsage = `usage: wheelhouse remote <command>
 
-The iPod's screen and buttons over USB: an iPod classic with the Screen
-sharing plugin (remote) and Settings > USB Mode on Screen Sharing (from the
+The iPod's screen and buttons over USB: an iPod with the Screen sharing
+plugin (remote) and Settings > USB Mode on Screen Sharing (from the
 next time the cable goes in). The iPod is then no disk but a USB device of its
 own, and stays in its menus.
 

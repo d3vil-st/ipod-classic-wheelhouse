@@ -47,7 +47,7 @@ Choose any combination in the app:
 - **Rating** and a **simpler Now Playing** (iPod with video): the track's
   stars under the album, and Select switching between seeking and the
   rating
-- **Screen sharing** (iPod classic): with **USB Mode › Screen Sharing** the
+- **Screen sharing**: with **USB Mode › Screen Sharing** the
   iPod's screen and click wheel are in WheelHouse's **iPod Screen** window
   (on the app's start page), drawn as an iPod you work with the mouse, the
   keyboard or a touchpad
@@ -120,12 +120,52 @@ Plugins menu.
 
 </details>
 
+<details>
+<summary>From an iPod with video (5.5G)</summary>
+<br>
+
+<table>
+<tr>
+<td><img src="docs/screenshots/video-flac.png" width="320" alt="Now Playing on the iPod with video: a FLAC track with its cover, stars, format badge and waveform"></td>
+<td><img src="docs/screenshots/video-rating.png" width="320" alt="Now Playing: setting the track's rating, five large stars"></td>
+</tr>
+<tr>
+<td>FLAC on Now Playing, with the rating, the format badge and the waveform seek bar</td>
+<td>Rating: Select switches between seeking and the stars</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/video-albums.png" width="320" alt="An artist's albums, each with its year"></td>
+<td><img src="docs/screenshots/video-plugins.png" width="320" alt="Settings › Plugins: each plugin on or off"></td>
+</tr>
+<tr>
+<td>Album Year in the album lists</td>
+<td>Settings › Plugins: switch each one on or off</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/video-usb-mode.png" width="320" alt="Settings › USB Mode on Screen"></td>
+<td align="center"><img src="docs/screenshots/video-ipod-screen.png" width="160" alt="WheelHouse's iPod Screen window with the iPod with video's screen"></td>
+</tr>
+<tr>
+<td>USB Mode: Disk or Screen (Screen Sharing)</td>
+<td>Screen sharing: the iPod in WheelHouse's iPod Screen window</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/video-format-badge.png" width="660" alt="Now Playing's format badge for FLAC, ALAC, AAC, MP3, Opus and Vorbis tracks on the iPod with video"></td>
+</tr>
+<tr>
+<td colspan="2">Format badge: FLAC, ALAC, AAC, MP3, Opus and Vorbis</td>
+</tr>
+</table>
+
+</details>
+
 ## In a browser
 
 `wheelhouse web` (or `wheelhouse --serve`) is WheelHouse as a web page: the
 iPod is connected to the computer it runs on, a home server say, and you
-install, restore and use the iPod Screen from a browser. The page works with
-the iPod classic; for an iPod with video use an app or the command line.
+install, restore and use the iPod Screen from a browser. An iPod
+with video is installed and restored from an app or the command line; its iPod
+Screen works in the browser too.
 [Try it with a pretend iPod.](https://d3vil-st.github.io/ipod-classic-wheelhouse/try/)
 
 ```sh
