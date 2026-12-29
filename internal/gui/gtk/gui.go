@@ -148,8 +148,6 @@ type window struct {
 	// iPod again after one (it was restarted, changed, maybe swapped),
 	// as it doesn't watch the bus while a flow runs.
 	flows int
-	// screenAction opens the iPod Screen: off while it can't be.
-	screenAction *ui.SimpleAction
 	// screen is the iPod Screen window while it is open (screen.go).
 	screen *ui.ApplicationWindow
 	// confirming is the last confirm's dialog, confirmed what its yes does
@@ -198,7 +196,6 @@ func newWindow(app *ui.Application, be backend, demo, shots bool) *window {
 	screen := ui.NewSimpleAction("screen", nil)
 	screen.ConnectActivate(func(*ui.Variant) { w.openScreen() })
 	w.win.AddAction(screen)
-	w.screenAction = screen
 	w.nav.Add(w.welcomePage())
 	return w
 }
@@ -372,8 +369,8 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		tools.Add(row)
 		return row, b
 	}
-	const screenLine, partitionLine = "See and control the iPod on this computer", "Check it, or format it"
-	screenRow, screenButton := tool("iPod Screen", screenLine, "Open", w.openScreen)
+	screenRow, _ := tool("iPod Screen", "See and control the iPod on this computer", "Open", w.openScreen)
+	const partitionLine = "Check it, or format it"
 	partitionRow, partition := tool("Music partition", partitionLine, "Check…", w.confirmPartition)
 	_, restore := tool("Apple's firmware", "Put the original firmware back", "Restore…", func() {
 		if w.isVideo() {
@@ -437,10 +434,6 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		restore.SetSensitive(ready)
 		partition.SetSensitive(ready && diskMode)
 		partitionRow.SetSubtitle(cmp.Or(flow.PartitionNote(video), partitionLine))
-		note := flow.ScreenNote(video)
-		screenRow.SetSubtitle(cmp.Or(note, screenLine))
-		screenButton.SetSensitive(note == "")
-		w.screenAction.SetEnabled(note == "")
 		showScreen.SetVisible(mode == "screen") // then the one thing to do: not a tool too
 		screenRow.SetVisible(mode != "screen")
 		install.SetVisible(mode != "screen")

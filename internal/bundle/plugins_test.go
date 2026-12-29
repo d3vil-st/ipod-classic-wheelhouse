@@ -241,8 +241,8 @@ func TestResolveBase(t *testing.T) {
 		// The iPod with video's base (bluewheel v1.4.0), wheelhouse's presets.
 		{"1.3", "", "base", "bt+clicker", ""},
 		{"1.3", "default", "base", "bt+clicker", ""},
-		{"1.3", "full", "base", "albumyear+badge+battery+bt+clicker+formats+nowplaying+plugins+rating+waveform", ""},
-		{"1.3", "full+demo", "base+demo", "albumyear+badge+battery+bt+clicker+formats+nowplaying+plugins+rating+waveform", ""},
+		{"1.3", "full", "base", "albumyear+badge+battery+bt+clicker+formats+nowplaying+plugins+rating+remote+waveform", ""},
+		{"1.3", "full+demo", "base+demo", "albumyear+badge+battery+bt+clicker+formats+nowplaying+plugins+rating+remote+waveform", ""},
 		{"1.3", "base+rating+nowplaying", "base", "rating+nowplaying", ""},
 		{"1.3", "lba48", "", "", "not available on firmware 1.3"},
 	} {

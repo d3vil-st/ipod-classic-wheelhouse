@@ -124,8 +124,6 @@ function start() {
   restore.disabled = !c.ready;
   const check = button("Check…", () => partitionFlow());
   check.disabled = !c.ready || !!status?.dfu;
-  const view = button("Open", screenPage);
-  view.disabled = !!status?.screen_note;
   const open = opened("start");
   show("start", "WheelHouse",
     el("div.ipod", {}, icon(), el("div", {}, el("h2", {}, c.title), el("div.dim", {}, c.sub),
@@ -135,7 +133,7 @@ function start() {
     status && !status.usb_access && el("p.do", {}, "WheelHouse can't reach the iPod yet: " + status.usb_access_note),
     el("h3", {}, "Tools"),
     el("div.card", {},
-      !c.screen && row("iPod Screen", status?.screen_note || "See and control the iPod here", view),
+      !c.screen && row("iPod Screen", "See and control the iPod here", button("Open", screenPage)),
       row("Music partition", "Check it, or format it", check),
       row("Apple's firmware", "Put the original firmware back", restore)),
     c.details && el("details.card", { style: "margin-top:16px", open }, el("summary.row", {}, el("span", {}, "About this iPod")),

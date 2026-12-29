@@ -619,7 +619,7 @@ var FullPlugins = []string{"badge", "battery", "remote", "plugins"}
 // recipe's speak of bluewheel's own tools.
 var pluginDescriptions = map[string]string{
 	"remote": "The iPod's screen and buttons in WheelHouse's iPod Screen window, over USB: " +
-		"Settings › USB Mode › Screen Sharing (the iPod is then no disk until it is set back to Disk).",
+		"Settings › USB Mode › Screen Sharing (Screen on the iPod with video; the iPod is then no disk until it is set back to Disk).",
 }
 
 // OptInPlugins are the system plugins (bluewheel's always) an install puts

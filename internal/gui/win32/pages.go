@@ -70,9 +70,8 @@ func (w *window) welcomePage() *page {
 	showScreenRow := p.row(16, showScreen).width(-1).hide()
 
 	p.row(26, p.label("Tools", fBold, cText))
-	const screenLine, partitionLine = "See and control the iPod on this computer", "Check it, or format it"
-	screen := p.card(kTool, "iPod Screen", screenLine, "Open", w.openScreen)
-	screenRow := p.row(8, screen)
+	screenRow := p.row(8, p.card(kTool, "iPod Screen", "See and control the iPod on this computer", "Open", w.openScreen))
+	const partitionLine = "Check it, or format it"
 	partition := p.card(kTool, "Music partition", partitionLine, "Check…", w.confirmPartition)
 	p.row(3, partition)
 	restore := p.card(kTool, "Apple's firmware", "Put the original firmware back", "Restore…", func() {
@@ -102,7 +101,6 @@ func (w *window) welcomePage() *page {
 			diskMode, dfu := w.be.present()
 			video := !diskMode && !dfu && w.isVideo()
 			several := w.be.several()
-			note := flow.ScreenNote(video)
 			usbMode := ""
 			if !diskMode && !dfu && !video && !w.demo {
 				usbMode = device.USBDeviceMode()
@@ -116,8 +114,6 @@ func (w *window) welcomePage() *page {
 				restore.enable(ready)
 				partition.enable(ready && diskMode)
 				partition.setLine(cmp.Or(flow.PartitionNote(video), partitionLine))
-				screen.enable(note == "")
-				screen.setLine(cmp.Or(note, screenLine))
 				sharing := several == "" && usbMode == "screen"
 				if showScreenRow.hidden == sharing { // then the one thing to do: not a tool too
 					showScreenRow.hidden, installRow.hidden, screenRow.hidden = !sharing, sharing, sharing

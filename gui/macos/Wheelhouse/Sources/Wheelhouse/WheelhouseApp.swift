@@ -28,7 +28,7 @@ struct WheelhouseApp: App {
                 Button("Uninstall WheelHouse…") { model.page = .uninstall }
                     .disabled(model.running)
             }
-            ScreenCommands(model: model)
+            ScreenCommands()
         }
         // The iPod's screen over USB, in Screen Sharing (Screen.swift).
         Window("iPod Screen", id: "screen") {
@@ -40,15 +40,12 @@ struct WheelhouseApp: App {
 
 /// Window › iPod Screen.
 struct ScreenCommands: Commands {
-    @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(before: .windowList) {
             Button("iPod Screen") { openWindow(id: "screen") }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-                .disabled(!(model.status?.screenNote ?? "").isEmpty)
-                .help(model.status?.screenNote ?? "")
             Divider()
         }
     }

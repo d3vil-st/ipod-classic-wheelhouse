@@ -85,7 +85,7 @@ var manifest = sync.OnceValues(func() (*Manifest, error) {
 var ownPresets = map[string]map[string][]string{
 	DefaultProfile: {"1.3": {"bt", "clicker"}},
 	FullProfile: {"1.3": {"albumyear", "badge", "battery", "bt", "clicker", "formats",
-		"nowplaying", "plugins", "rating", "waveform"}},
+		"nowplaying", "plugins", "rating", "remote", "waveform"}},
 }
 
 // checkBits: every feature, variant and flag has its own bit, one of 0..30

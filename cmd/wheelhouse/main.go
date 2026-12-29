@@ -534,8 +534,6 @@ func statusJSON() map[string]any {
 	}
 	// An iPod with video (5G/5.5G) is connected.
 	status["ipod_video"] = video
-	// Why the iPod Screen can't be opened now ("": it can).
-	status["screen_note"] = flow.ScreenNote(video && !diskMode && !dfu)
 	return status
 }
 
