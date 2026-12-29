@@ -69,11 +69,14 @@ func (w *window) isVideo() bool { return w.be.video != nil && w.be.video() }
 // WHEELHOUSE_GUI_DEMO=1 runs it against a simulated iPod (demo.go); =auto
 // also clicks through the install, =shots does too without the demo banner,
 // saying when each page is ready to capture (the homepage's screenshots),
-// =uninstall opens the uninstall page, =about the About dialog.
+// =uninstall opens the uninstall page, =about the About dialog. With
+// WHEELHOUSE_GUI_DEMO_IPOD=video the simulated iPod is one with video.
 func Run() int {
 	session := &rootSession{}
 	be, demo := realBackend(session), os.Getenv("WHEELHOUSE_GUI_DEMO")
-	if demo != "" {
+	if demoVideo() && demo != "" {
+		be = demoVideoBackend()
+	} else if demo != "" {
 		be = demoBackend
 	} else {
 		// The iPod with video's disk, through the system's disk service.
@@ -491,10 +494,10 @@ func (w *window) welcomePage() *ui.NavigationPage {
 		// The details come through the iPod's SCSI node, which can be
 		// closed to this user even where its USB device is open.
 		if video {
-			details.needAccess.SetSubtitle("reading them asks for the administrator password (the iPod stays mounted)")
+			details.needAccess.SetSubtitle("Reading them asks for the administrator password (the iPod stays mounted)")
 			detailsGrant.SetLabel("Show…")
 		} else if !w.demo && canAskForPassword() {
-			details.needAccess.SetSubtitle("reading them asks for the administrator password (the iPod stays mounted)")
+			details.needAccess.SetSubtitle("Reading them asks for the administrator password (the iPod stays mounted)")
 			detailsGrant.SetLabel("Show…")
 		} else {
 			details.needAccess.SetSubtitle("this system doesn't let WheelHouse read them yet")

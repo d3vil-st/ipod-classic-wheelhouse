@@ -50,6 +50,8 @@ def main():
     ap.add_argument("--scheme", choices=["light", "dark"], required=True)
     ap.add_argument("--timeout", type=float, default=90, help="seconds for the whole run")
     ap.add_argument("--flatpak", metavar="DIR", help="run this Flatpak build directory's app")
+    ap.add_argument("--ipod", choices=["classic", "video"], default="classic",
+                    help="the simulated iPod; video: its start page, features and iPod Screen only")
     ap.add_argument("command", nargs="*", help="the app (after --)")
     a = ap.parse_args()
     if bool(a.command) == bool(a.flatpak):
@@ -87,12 +89,13 @@ def main():
             f.write("[Settings]\ngtk-enable-animations=0\n")
         appenv = {"GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": f":{DISPLAY}",
                   "XDG_CONFIG_HOME": config.name,
-                  "WHEELHOUSE_GUI_DEMO": "shots", "WHEELHOUSE_GUI_SHOTS": out,
+                  "WHEELHOUSE_GUI_DEMO": "shots", "WHEELHOUSE_GUI_DEMO_IPOD": a.ipod, "WHEELHOUSE_GUI_SHOTS": out,
                   "WHEELHOUSE_GUI_SCHEME": a.scheme, "ADW_DEBUG_COLOR_SCHEME": f"prefer-{a.scheme}"}
         # The iPod Screen's picture (the demo's own is rows without text): a
         # copy where the sandbox can read it.
         shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "screenshots",
-                                 "album-year.png"), os.path.join(config.name, "screen.png"))
+                                 "video-albums.png" if a.ipod == "video" else "album-year.png"),
+                    os.path.join(config.name, "screen.png"))
         appenv["WHEELHOUSE_GUI_DEMO_SCREEN"] = os.path.join(config.name, "screen.png")
         command = a.command
         if a.flatpak:  # the sandbox doesn't inherit the environment

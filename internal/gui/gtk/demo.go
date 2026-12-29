@@ -5,6 +5,7 @@
 package gtk
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -173,6 +174,36 @@ var demoBackend = backend{
 	},
 }
 
+// demoVideo: the demo's iPod is one with video (WHEELHOUSE_GUI_DEMO_IPOD=video),
+// for its pages: the start page and the choice of features.
+func demoVideo() bool { return os.Getenv("WHEELHOUSE_GUI_DEMO_IPOD") == "video" }
+
+// demoVideoBackend is demoBackend with an iPod with video (5.5G, 80 GB)
+// connected.
+func demoVideoBackend() backend {
+	be := demoBackend
+	be.present = func() (bool, bool) { return false, false }
+	be.video = func() bool { return true }
+	be.videoInfo = func() (device.DeviceInfo, error) {
+		info := device.ParseSysInfo([]byte(`<key>UpdaterFamilyID</key><integer>25</integer>
+<key>FamilyID</key><integer>6</integer>
+<key>SerialNumber</key><string>DEMO0000000</string>
+<key>FireWireGUID</key><string>000A27000DEM0000</string>
+<key>BuildID</key><string>6.3</string>
+<key>VisibleBuildID</key><string>1.3</string>
+<key>RAM</key><integer>64</integer>
+<key>Language</key><string>en-US</string>
+<key>VolumeFormat</key><string>FAT32</string>
+<key>CorruptDataPartition</key><false/>`))
+		info.DiskBytes = 80_026_361_856
+		return info, nil
+	}
+	be.info = be.videoInfo
+	be.videoInstall = func(ui flow.UI, profile string, dryRun bool) error { return errors.New("not in the demo") }
+	be.videoRestore = func(ui flow.UI, dryRun bool) error { return errors.New("not in the demo") }
+	return be
+}
+
 // demoInfo is what a 160 GB iPod classic reports (made-up serials).
 func demoInfo() device.DeviceInfo {
 	return device.ParseSysInfo([]byte(`<key>UpdaterFamilyID</key><integer>35</integer>
@@ -250,6 +281,12 @@ func (w *window) autoplayShots() {
 	at(2, func() { shot("welcome") })
 	at(3, func() { w.nav.Push(w.detectPage()) })
 	at(9, func() { shot("choose") })
+	if demoVideo() { // its install is another one: these pages and the iPod Screen
+		at(10, func() { w.openScreen() })
+		at(13, func() { shotOf(w.screen, "screen") })
+		at(15, func() { w.win.Application().Quit() })
+		return
+	}
 	at(12, func() { w.confirmInstall("2.0.4", "full", "everything", demoInfo().FireWireGUID) })
 	at(14, func() { shot("confirm") })
 	at(16, w.sayYes)
