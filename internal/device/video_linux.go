@@ -41,9 +41,13 @@ var procMounts = "/proc/mounts"
 type VideoAccess struct {
 	// Open opens a block device of the iPod (read-only, or read and write).
 	Open func(node string, write bool) (*os.File, error)
-	// Unmount unmounts the disk's filesystems; nil: the user does, and a
-	// write refuses while one is mounted.
-	Unmount func(disk string) error
+	// Unmount unmounts the disk's filesystems; nil: the user does
+	// (UserUnmounts), and a write refuses while one is mounted.
+	Unmount      func(disk string) error
+	UserUnmounts bool
+	// UnmountToWrite is macOS's, where only the write needs the disk
+	// unmounted; nil here.
+	UnmountToWrite func(disk string) error
 	// PowerOff ejects the disk, so the iPod restarts; nil: the user does.
 	PowerOff func(disk string) error
 	// viaService: Open is a service's, so SysInfo goes through the disk
@@ -51,7 +55,7 @@ type VideoAccess struct {
 	viaService bool
 }
 
-var videoAccess = VideoAccess{Open: openDirect, PowerOff: ejectDirect}
+var videoAccess = VideoAccess{Open: openDirect, UserUnmounts: true, PowerOff: ejectDirect}
 
 // ejectDirect ejects disk through UDisks2, where the system has it; the
 // desktop may have mounted its music volume again after the write.

@@ -12,6 +12,39 @@ import (
 	"strings"
 )
 
+// diskutilPlistArgs are the arguments of a diskutil verb (args[0]) asked for
+// a property list. -plist goes right after the verb: after the verb's own
+// arguments, diskutil takes it for a disk's name ("Could not find disk for
+// -plist").
+func diskutilPlistArgs(args ...string) []string {
+	return append([]string{args[0], "-plist"}, args[1:]...)
+}
+
+// isVideoDisk: diskutil info of an iPod with video's whole disk, an external
+// USB disk named iPod. Those of UpdaterFamilyID 25 have 2048-byte blocks,
+// which no iPod classic reports; those of 13 and 20 have 512-byte ones, as
+// other iPods do, so videoOnly (onlyVideoAttached) must say that the one
+// iPod connected is an iPod with video.
+func isVideoDisk(info map[string]any, videoOnly func() bool) bool {
+	name := plistString(info, "MediaName") + " " + plistString(info, "IORegistryEntryName")
+	if !strings.Contains(name, "iPod") || plistString(info, "BusProtocol") != "USB" || plistBool(info, "Internal") {
+		return false
+	}
+	switch plistInt(info, "DeviceBlockSize") {
+	case int64(Video13.SectorSize):
+		return true
+	case int64(Video13Family13.SectorSize):
+		return videoOnly()
+	}
+	return false
+}
+
+// onlyVideoAttached: the USB bus has one iPod, an iPod with video as a disk.
+func onlyVideoAttached() bool {
+	list, ok := attachedIPods()
+	return ok && len(list) == 1 && list[0].Kind == KindVideo && list[0].Mode == ModeDisk
+}
+
 // parsePlist decodes an XML property list (what macOS's diskutil -plist
 // prints) into Go values: dict as map[string]any, array as []any, string
 // and date as string, integer as int64, real as float64, true/false as

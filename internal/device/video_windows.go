@@ -55,8 +55,10 @@ type VideoDisk struct {
 // VideoAccess is how this process reaches an iPod with video's disk: on
 // Windows directly, with the eject done here.
 type VideoAccess struct {
-	Unmount  func(disk string) error // nil: the music volume stays mounted
-	PowerOff func(disk string) error
+	Unmount        func(disk string) error // nil: the music volume stays mounted
+	UnmountToWrite func(disk string) error // nil: the same (macOS's)
+	UserUnmounts   bool                    // false: nor does the user (Linux's)
+	PowerOff       func(disk string) error
 }
 
 // CurrentVideoAccess: the music volume stays mounted; the iPod is ejected

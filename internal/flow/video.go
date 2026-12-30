@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/bundle"
 	"github.com/d3vil-st/ipod-classic-wheelhouse/internal/device"
@@ -103,12 +104,12 @@ func findVideo(ui UI, disk, what string) (*videoTarget, error) {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	access := currentVideoAccess()
-	if access.Unmount != nil {
-		ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play " +
-			"for disk mode).")
-	} else {
+	if access.UserUnmounts {
 		ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play " +
 			"for disk mode), and unmount its disk without ejecting it.")
+	} else {
+		ui.Instruct("Connect the iPod with its firmware running (or reset it and hold Select+Play " +
+			"for disk mode).")
 	}
 	v, d, err := openVideoDisk(disk)
 	if err != nil {
@@ -246,6 +247,13 @@ func writeVideoPlan(ui UI, t *videoTarget, current []byte, plan *device.VideoRes
 	}
 	ui.Info("The iPod's firmware is backed up in " + lastBackup + " (the one from before the " +
 		"first change: " + firstBackup + "). Keep a copy somewhere safe.")
+	if err := unmountToWrite(ui, t); err != nil {
+		if errors.Is(err, ErrAborted) {
+			return "", err
+		}
+		return "", fmt.Errorf("%s: nothing was written: the iPod's disk couldn't be unmounted; close what "+
+			"uses it and try again: %w", what, err)
+	}
 	if err := checkVideoTarget(t); err != nil {
 		return "", fmt.Errorf("%s: %w; nothing was written", what, err)
 	}
@@ -261,6 +269,26 @@ func writeVideoPlan(ui UI, t *videoTarget, current []byte, plan *device.VideoRes
 	}
 	ui.Info("Written and checked.")
 	return lastBackup, nil
+}
+
+// unmountToWrite unmounts the iPod's music volume right before the write
+// where only that needs it (macOS). It tries for videoEjectRetry: something
+// that reads the volume in passing (Spotlight) refuses the first try.
+func unmountToWrite(ui UI, t *videoTarget) error {
+	unmount := currentVideoAccess().UnmountToWrite
+	if unmount == nil {
+		return nil
+	}
+	ui.Info("Unmounting the iPod's disk (your music stays on it)…")
+	for deadline := time.Now().Add(videoEjectRetry); ; {
+		err := unmount(t.v.Node)
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		if stop := pause(videoPoll); stop != nil {
+			return stop
+		}
+	}
 }
 
 // checkVideoTarget is the last look before writing to t: the 5.5G must

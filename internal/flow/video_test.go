@@ -60,7 +60,7 @@ func fakeVideo(t *testing.T, disk fakeVideoDisk) *videoFakes {
 	// macOS) are faked too: the command line's on Linux, everywhere.
 	savedAccess, savedChecks := currentVideoAccess, videoChecksStart
 	t.Cleanup(func() { currentVideoAccess, videoChecksStart = savedAccess, savedChecks })
-	currentVideoAccess = func() device.VideoAccess { return device.VideoAccess{} }
+	currentVideoAccess = func() device.VideoAccess { return device.VideoAccess{UserUnmounts: true} }
 	videoChecksStart = true
 	theDisk := device.VideoDisk{Name: "sdz", Node: "/dev/sdz", Serial: "000A2700TEST/x", SectorSize: 2048}
 	listIPods = func() ([]device.AttachedIPod, bool) { return []device.AttachedIPod{the55G}, true }
@@ -326,6 +326,61 @@ func TestRestoreVideoUnmountFails(t *testing.T) {
 	if err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3"}); err == nil ||
 		!strings.Contains(err.Error(), "unmount the iPod's disk first") || f.wrote {
 		t.Fatalf("still mounted: err %v, wrote %v", err, f.wrote)
+	}
+}
+
+// macOS's access: the music volume stays mounted for the check (a dry run
+// leaves it so) and is unmounted right before the write, tried again when
+// something uses it; when it can't be, nothing is written.
+func TestRestoreVideoUnmountsToWrite(t *testing.T) {
+	f := fakeVideo(t, fiveFiveG)
+	retry, poll := videoEjectRetry, videoPoll
+	t.Cleanup(func() { videoEjectRetry, videoPoll = retry, poll })
+	videoEjectRetry, videoPoll = time.Minute, time.Millisecond
+	tries := 0
+	withVideoAccess(t, device.VideoAccess{
+		UnmountToWrite: func(d string) error {
+			if d != "/dev/sdz" || !f.read || f.wrote {
+				t.Fatalf("unmount of %s, read %v, wrote %v", d, f.read, f.wrote)
+			}
+			if tries++; tries == 1 {
+				return errors.New("dissented by PID 1 (mds)")
+			}
+			return nil
+		},
+		PowerOff: func(string) error { return nil },
+	})
+	var out bytes.Buffer
+	if err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3", DryRun: true}); err != nil || tries != 0 || f.wrote {
+		t.Fatalf("dry run: %v, %d unmounts, wrote %v", err, tries, f.wrote)
+	}
+	if err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3"}); err != nil || tries != 2 || !f.wrote {
+		t.Fatalf("%v, %d unmounts, wrote %v\n%s", err, tries, f.wrote, out.String())
+	}
+	if strings.Contains(out.String(), "unmount its disk without ejecting") {
+		t.Fatalf("asked the user to unmount:\n%s", out.String())
+	}
+	f.wrote, videoEjectRetry = false, 0
+	withVideoAccess(t, device.VideoAccess{UnmountToWrite: func(string) error { return errors.New("busy") }})
+	err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3"})
+	if err == nil || !strings.Contains(err.Error(), "nothing was written") || !strings.Contains(err.Error(), "busy") || f.wrote {
+		t.Fatalf("a failed unmount: %v, wrote %v", err, f.wrote)
+	}
+}
+
+// Only the command line on Linux has the user unmount the disk: not Windows
+// (nothing is unmounted), macOS or the GUI.
+func TestVideoAsksToUnmount(t *testing.T) {
+	fakeVideo(t, fiveFiveG)
+	for _, ask := range []bool{true, false} {
+		withVideoAccess(t, device.VideoAccess{UserUnmounts: ask})
+		var out bytes.Buffer
+		if err := Restore(NewTextUI(&out), RestoreOptions{Firmware: "1.3", DryRun: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "unmount its disk without ejecting"); got != ask {
+			t.Fatalf("asked to unmount %v, want %v:\n%s", got, ask, out.String())
+		}
 	}
 }
 

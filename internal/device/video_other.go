@@ -48,8 +48,10 @@ func WriteSectors(string, []byte, []int, int, func(float64)) error { return ErrV
 // VideoAccess is how this process reaches an iPod with video's disk
 // (Linux-only: here nothing does).
 type VideoAccess struct {
-	Unmount  func(disk string) error
-	PowerOff func(disk string) error
+	Unmount        func(disk string) error
+	UnmountToWrite func(disk string) error
+	UserUnmounts   bool
+	PowerOff       func(disk string) error
 }
 
 // CurrentVideoAccess: none here.

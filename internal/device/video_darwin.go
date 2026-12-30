@@ -19,11 +19,11 @@ import (
 // The iPod with video's firmware partition on macOS: the iPod stays with
 // the system's storage driver, and its raw disk (/dev/rdiskN) is read and
 // written as root (the command line reruns itself with sudo; the app's
-// password dialog). macOS doesn't stop root writing a disk's sectors
-// outside a mounted volume, so the music volume stays mounted; diskutil
-// ejects the iPod at the end, which makes it leave disk mode and restart.
-// diskutil finds it: an external USB disk named iPod with 2048-byte blocks
-// (the 5G/5.5G report 2048; the iPod classic 512).
+// password dialog). Reading works with the music volume mounted; macOS
+// refuses to open a disk for writing while a volume on it is ("Resource
+// busy"), so diskutil unmounts it right before the write (UnmountToWrite),
+// and ejects the iPod at the end, which makes it leave disk mode and
+// restart. diskutil finds it (isVideoDisk).
 //
 // Its details come from the volume's iPod_Control/Device/SysInfoExtended,
 // as the iPod classic's do here (sysinfo_darwin.go): macOS closes the SCSI
@@ -42,8 +42,13 @@ var diskutilRun = func(args ...string) ([]byte, error) {
 	out, err := exec.Command("/usr/sbin/diskutil", args...).Output()
 	if err != nil {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return nil, fmt.Errorf("diskutil %s: %s", strings.Join(args, " "), strings.TrimSpace(string(exit.Stderr)))
+		if errors.As(err, &exit) {
+			// Some of its failures (an unmount refused) are on stdout.
+			for _, said := range [][]byte{exit.Stderr, out} {
+				if s := strings.TrimSpace(string(said)); s != "" {
+					return nil, fmt.Errorf("diskutil %s: %s", strings.Join(args, " "), s)
+				}
+			}
 		}
 		return nil, fmt.Errorf("diskutil %s: %w", strings.Join(args, " "), err)
 	}
@@ -51,7 +56,8 @@ var diskutilRun = func(args ...string) ([]byte, error) {
 }
 
 func diskutilPlist(args ...string) (map[string]any, error) {
-	out, err := diskutilRun(append(args, "-plist")...)
+	args = diskutilPlistArgs(args...)
+	out, err := diskutilRun(args...)
 	if err != nil {
 		return nil, err
 	}
@@ -76,30 +82,28 @@ type VideoDisk struct {
 }
 
 // VideoAccess is how this process reaches an iPod with video's disk: on
-// macOS directly, as root, with the eject done here.
+// macOS directly, as root, with the unmount and the eject done here.
 type VideoAccess struct {
-	Unmount  func(disk string) error // nil: the music volume stays mounted
-	PowerOff func(disk string) error
+	Unmount        func(disk string) error // nil: finding and reading it need none
+	UnmountToWrite func(disk string) error // right before the write
+	UserUnmounts   bool                    // false: never the user (Linux's)
+	PowerOff       func(disk string) error
 }
 
-// CurrentVideoAccess: the music volume stays mounted; the iPod is ejected
-// here after the write.
+// CurrentVideoAccess: the music volume is unmounted right before the write,
+// and the iPod ejected after it.
 func CurrentVideoAccess() VideoAccess {
-	return VideoAccess{PowerOff: func(disk string) error {
-		_, err := diskutilRun("eject", strings.TrimPrefix(diskPath(disk), "/dev/"))
-		return err
-	}}
+	run := func(verb string) func(string) error {
+		return func(disk string) error {
+			_, err := diskutilRun(verb, strings.TrimPrefix(diskPath(disk), "/dev/"))
+			return err
+		}
+	}
+	return VideoAccess{UnmountToWrite: run("unmountDisk"), PowerOff: run("eject")}
 }
 
 // UseUDisksForVideo is Linux-only: a no-op here.
 func UseUDisksForVideo() {}
-
-// isVideoDisk: diskutil info of an iPod with video's whole disk.
-func isVideoDisk(info map[string]any) bool {
-	name := plistString(info, "MediaName") + " " + plistString(info, "IORegistryEntryName")
-	return strings.Contains(name, "iPod") && plistString(info, "BusProtocol") == "USB" &&
-		!plistBool(info, "Internal") && plistInt(info, "DeviceBlockSize") == VideoSectorStep
-}
 
 // FindVideoDisks lists the iPods with video attached as disks.
 func FindVideoDisks() ([]VideoDisk, error) {
@@ -114,7 +118,7 @@ func FindVideoDisks() ([]VideoDisk, error) {
 			continue
 		}
 		info, err := diskutilPlist("info", id)
-		if err != nil || !isVideoDisk(info) {
+		if err != nil || !isVideoDisk(info, onlyVideoAttached) {
 			continue
 		}
 		size := plistInt(info, "Size")
@@ -256,7 +260,8 @@ func (v VideoDisk) FirmwarePartition() (string, FirmwarePartitionLocation, error
 	return rawPath(v.Node) + videoPartitionSep + strconv.FormatInt(loc.Start, 10), loc, nil
 }
 
-// Mounted: nothing to unmount on macOS (see the package comment).
+// Mounted: nothing to unmount on macOS before the write itself
+// (UnmountToWrite).
 func (v VideoDisk) Mounted() ([]string, error) { return nil, nil }
 
 // openPartition opens FirmwarePartition's node: the raw disk, its sector
