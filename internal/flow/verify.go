@@ -201,7 +201,7 @@ func pause(d time.Duration) error {
 // that, as long as the user may take to eject it and it to start.
 var (
 	videoEjectWait   = 10 * time.Minute
-	videoEjectRetry  = 15 * time.Second // powerOffVideo's tries
+	videoEjectRetry  = 30 * time.Second // powerOffVideo's tries (macOS takes 15 s to mount a large FAT32 disk again)
 	videoBootWait    = 5 * time.Minute
 	videoPoll        = time.Second
 	findVideoDisks   = device.FindVideoDisks

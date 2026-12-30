@@ -210,12 +210,16 @@ enum Core {
                 if e.event == "error" { failure = e.message ?? "failed" }
                 if e.event == "done" || e.event == "error" { closed = true }
                 await onEvent(e)
+                if closed { break }
             }
         } catch {
             failure = error.localizedDescription
         }
+        // The closing event ends the flow: waiting for the core (and sudo
+        // around it) to exit would keep its result from the user if that hangs.
+        if closed { return failure }
         p.waitUntilExit()
-        if !closed && p.terminationStatus != 0 {
+        if p.terminationStatus != 0 {
             let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             failure = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if failure?.isEmpty ?? true { failure = "the core exited with \(p.terminationStatus)" }

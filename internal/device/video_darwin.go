@@ -310,7 +310,10 @@ func ReadPartition(node string, size int64) ([]byte, error) {
 
 // WriteSectors writes the step-byte sectors at offsets from data (the
 // partition's new contents) to the firmware partition through the raw
-// disk (unbuffered), syncs it (F_FULLFSYNC) and reads every sector back.
+// disk (unbuffered: each write is on the iPod when it returns) and reads
+// every sector back. There is no sync: F_FULLFSYNC and fsync are a file
+// system's, and an error of theirs would fail a write that is complete.
+// Rockbox's ipodpatcher has none either, and the eject after it flushes.
 // progress, when non-nil, gets the fraction written.
 func WriteSectors(node string, data []byte, offsets []int, step int, progress func(float64)) error {
 	f, sector, start, err := openPartition(node, true)
@@ -329,12 +332,6 @@ func WriteSectors(node string, data []byte, offsets []int, step int, progress fu
 		}
 		if progress != nil && i%64 == 0 {
 			progress(float64(i) / float64(len(offsets)))
-		}
-	}
-	const fFullFsync = 51 // F_FULLFSYNC
-	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, f.Fd(), fFullFsync, 0); errno != 0 {
-		if err := f.Sync(); err != nil {
-			return fmt.Errorf("sync: %w", err)
 		}
 	}
 	for _, off := range offsets {

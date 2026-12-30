@@ -260,6 +260,7 @@ func writeVideoPlan(ui UI, t *videoTarget, current []byte, plan *device.VideoRes
 	if err := beginWrite(ui); err != nil {
 		return "", err
 	}
+	ui.Info("Writing the iPod's firmware, then reading it back…")
 	err = writeSectors(t.node, plan.Partition, plan.Sectors, device.VideoSectorStep,
 		func(f float64) { ui.Progress("Writing", f) })
 	endWrite(ui)
