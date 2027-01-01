@@ -23,8 +23,8 @@ func TestInstallDFUEmbeddedPin(t *testing.T) {
 		}
 		t.Skip("no install.dfu embedded (make installer)")
 	}
-	if len(bytes) != 116268 {
-		t.Fatalf("install.dfu len = %d; want 116268", len(bytes))
+	if len(bytes) != 116284 {
+		t.Fatalf("install.dfu len = %d; want 116284", len(bytes))
 	}
 	sum := sha256.Sum256(bytes)
 	if hex.EncodeToString(sum[:]) != InstallDFUPin {

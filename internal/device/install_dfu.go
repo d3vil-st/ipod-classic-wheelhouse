@@ -27,12 +27,14 @@ var installDFU = assets.InstallDFU()
 // build of freeboot at the submodule's commit (the ONB patch plus the NOR
 // flsh patcher, whose slot carries the Disk Mode lba48 blob on 1.1.2 and
 // 2.0.1). It is the build checked on 1.1.2 iPods on 2026-11-21 (freeboot
-// v0.2.0) but for one comparison: that the ONB is 1.1.2's became that it is
-// 1.1.2's or 2.0.1's, two bytes of the image. The build is reproducible, so
+// v0.2.0) but for two things: the check that the ONB is 1.1.2's became that
+// it is 1.1.2's or 2.0.1's (freeboot v1.0.0), and the table of Apple's ONBs
+// has a fifth entry, 2.0.2's and 2.0.3's (v1.1.0), which moves what follows
+// it by 16 bytes. The build is reproducible, so
 // scripts/installer.sh refuses a build with another hash, and so does
 // the installer for whatever bytes were embedded (CheckInstallDFU).
 // Moving the submodule means a new pin, checked on a device.
-const InstallDFUPin = "18656c92f03b6958566d7e668fd30d6b3b759bcc84bafde2885029e607576bf5"
+const InstallDFUPin = "d238ce699cad42906eb1fcc8eb033cc5f2048a503bf5eaae35f3591a17fd2139"
 
 // ErrNoInstaller is CheckInstallDFU's error in a build without install.dfu.
 var ErrNoInstaller = errors.New("this build has no bootloader installer (install.dfu); " +
