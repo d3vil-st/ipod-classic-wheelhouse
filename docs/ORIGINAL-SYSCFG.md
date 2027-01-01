@@ -40,8 +40,8 @@ With the iPod in DFU mode: `wheelhouse restore --dfu --fw 2.0.1` (the
 firmware of the real model; WheelHouse's Restore does the same). Apple's
 recovery loader now names the real model, for the 2008 iPod `05ac:1245`.
 
-If the disk was set up by a firmware that sees more than 128 GiB (2.0.4,
-2.0.5, or 1.1.2/2.0.1 with `lba48`), the iPod may then come back in **the
+If the disk was set up by a firmware that sees more than 128 GiB (2.0.2
+and later, or 1.1.2/2.0.1 with `lba48`), the iPod may then come back in **the
 bootloader's own disk mode** and stay there, whatever is flashed. Disk mode
 and the running firmware both show up as `05ac:1261`; tell them apart with:
 
