@@ -23,7 +23,7 @@ func TestManifestPresetsAreValid(t *testing.T) {
 	}
 	// default is the Classic's (bluewheel v0.7.0) and, since bluewheel
 	// v1.4.0, wheelhouse's own on 1.3 (ownPresets).
-	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.1", "1.1.2", "1.3"} {
+	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.2", "2.0.3", "2.0.1", "1.1.2", "1.3"} {
 		if got := m.DefaultFor(fw); got != DefaultProfile {
 			t.Errorf("DefaultFor(%s) = %q, want %q", fw, got, DefaultProfile)
 		}
@@ -59,6 +59,8 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "", "bt+clicker+clock24+sysinfo"},
 		{"2.0.4", "default", "bt+clicker+clock24+sysinfo"},
 		{"2.0.5", "", "bt+clicker+clock24+sysinfo"},
+		{"2.0.2", "", "bt+clicker+clock24+sysinfo"}, // bluewheel v1.6.0
+		{"2.0.3", "", "bt+clicker+clock24+sysinfo"},
 		{"1.1.2", "", "bt+clicker+clock24+lba48+sysinfo"},
 		{"2.0.1", "", "bt+clicker+clock24+lba48+sysinfo"}, // bluewheel v1.3.0
 		{"2.0.1", "full", "albumyear+ble+clicker+clock24+formats+lba48+simpleiap+sysinfo+usbdac+waveform"},
@@ -91,6 +93,8 @@ func TestResolve(t *testing.T) {
 		{"2.0.4", "bt+resampler", "comes with"},
 		{"2.0.4", "formats+demo", "needs one of"},
 		{"1.1.2", "rating", "not available"},
+		{"2.0.2", "lba48", "not available"},
+		{"2.0.3", "lba48", "not available"},
 		{"2.0.4", "lba48", "not available"},
 		{"2.0.5", "lba48", "not available"},
 	} {
@@ -146,7 +150,7 @@ func TestProfileBits(t *testing.T) {
 			t.Errorf("DecodeProfile(%#x) = %q; want %q", c.mask, got, c.want)
 		}
 	}
-	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.1", "1.1.2", "1.3"} {
+	for _, fw := range []string{"2.0.4", "2.0.5", "2.0.2", "2.0.3", "2.0.1", "1.1.2", "1.3"} {
 		for _, spec := range []string{"", "core", "clicker", "bt+demo", "formats+albumyear", "simpleiap"} {
 			name, err := m.Resolve(fw, spec)
 			if err != nil {

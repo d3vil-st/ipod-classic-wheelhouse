@@ -51,6 +51,36 @@ func TestBootloaderRecord(t *testing.T) {
 	}
 }
 
+// TestAsRecorded: in the bootloader's own disk mode a late-2009 iPod has the
+// firmware it was patched with, unless it names one itself.
+func TestAsRecorded(t *testing.T) {
+	withRecords(t)
+	late := func(visible string, bootloader bool) device.DeviceInfo {
+		info := anIPod
+		info.UpdaterFamilyID, info.VisibleBuildID, info.BootloaderDisk = 35, visible, bootloader
+		info.Model, info.Firmware = device.FamilyFirmware[35].Model, device.FamilyFirmware[35].Firmware
+		info.RunsFirmware(visible)
+		return info
+	}
+	if got := asRecorded(late("", true)).Firmware; got != "2.0.4" {
+		t.Fatalf("no record: %s", got)
+	}
+	recordPatched(NewTextUI(&bytes.Buffer{}), anIPod, "install", "2.0.2", "")
+	for _, c := range []struct {
+		info device.DeviceInfo
+		want string
+	}{
+		{late("", true), "2.0.2"},
+		{late("2.0.3", true), "2.0.3"},
+		{late("", false), "2.0.4"},
+		{late("2.0.4", false), "2.0.4"},
+	} {
+		if got := asRecorded(c.info).Firmware; got != c.want {
+			t.Errorf("%q, bootloader %v: %s, want %s", c.info.VisibleBuildID, c.info.BootloaderDisk, got, c.want)
+		}
+	}
+}
+
 func TestUpdateGate(t *testing.T) {
 	withRecords(t)
 	var out bytes.Buffer

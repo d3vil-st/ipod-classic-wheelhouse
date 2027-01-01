@@ -158,6 +158,10 @@ func (m WTFModel) HasFamily(id int) bool {
 // 05ac:1245 (2008, 120 GB): its recovery firmware is 2.0.0's, and the iPod
 // is restored with 2.0.1, as iTunes does.
 //
+// 05ac:1247 (late 2009): 2.0.2, 2.0.3 and 2.0.4 iPods alike, which can't be
+// told apart there. It is restored with 2.0.4, as iTunes does, unless one of
+// the others is asked for (ResolveRestore).
+//
 // 05ac:1250 shipped with 2.0.5 (x12500000_Recovery.ipsw); in disk mode it
 // reports family 38, or 35 with firmware 2.0.5 (FamilyFirmware, Identify),
 // so either matches it (Families).

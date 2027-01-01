@@ -9,7 +9,7 @@ import "testing"
 func TestEmbeddedPins(t *testing.T) {
 	t.Setenv("WHEELHOUSE_FIRMWARE_JSON", "")
 	want := map[string]string{"2.0.4": "iPod_35.2.0.4.ipsw", "1.1.2": "iPod_24.1.1.2.ipsw",
-		"2.0.1": "iPod_33.2.0.1.ipsw"}
+		"2.0.1": "iPod_33.2.0.1.ipsw", "2.0.2": "iPod_35.2.0.2.ipsw", "2.0.3": "iPod_35.2.0.3.ipsw"}
 	for fw, ipsw := range want {
 		pins, err := PinsFor(fw)
 		if err != nil {

@@ -334,6 +334,19 @@ func TestRestoreFromDFUByModel(t *testing.T) {
 		t.Fatalf("2008: calls %q", f.calls)
 	}
 
+	// The late-2009 model: 2.0.4, or the one of its firmwares asked for.
+	for requested, want := range map[string]string{"": "2.0.4", "2.0.2": "2.0.2", "2.0.3": "2.0.3"} {
+		f = &dfuFakes{mode: device.ModeDFU, pid: device.USBProductWTF2009,
+			info: device.DeviceInfo{FireWireGUID: testGUID, UpdaterFamilyID: 35}}
+		fakeDFURestore(t, f)
+		if err := Restore(newStepUI(), RestoreOptions{Firmware: requested}); err != nil {
+			t.Fatalf("late 2009, --fw %q: %v", requested, err)
+		}
+		if !slices.Contains(f.calls, "get x12470000_Recovery.ipsw") || !slices.Contains(f.calls, "get MSE "+want) {
+			t.Fatalf("late 2009, --fw %q: calls %q", requested, f.calls)
+		}
+	}
+
 	// SysInfo says another family: refused before the flash.
 	f = &dfuFakes{mode: device.ModeDFU, pid: device.USBProductWTF6G,
 		info: device.DeviceInfo{FireWireGUID: testGUID, UpdaterFamilyID: 35}}

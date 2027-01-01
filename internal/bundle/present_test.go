@@ -6,7 +6,7 @@ import "testing"
 
 // Every feature a build offers is on the page exactly once.
 func TestOfferGroups(t *testing.T) {
-	for _, fw := range []string{"1.1.2", "2.0.4", "2.0.5"} {
+	for _, fw := range []string{"1.1.2", "2.0.2", "2.0.3", "2.0.4", "2.0.5"} {
 		seen := map[string]int{}
 		for i, g := range OfferGroups(fw) {
 			if len(g.Features) == 0 || g.Title == "" {

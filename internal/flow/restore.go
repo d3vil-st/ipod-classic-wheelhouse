@@ -252,8 +252,9 @@ func restoreDisk(ui UI, opts RestoreOptions, override *device.FirmwarePins) erro
 	if err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
+	info = asRecorded(info)
 	ui.Detected(info)
-	fw, err := device.ResolveDetected(opts.Firmware, info)
+	fw, err := device.ResolveRestore(opts.Firmware, info)
 	if err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}

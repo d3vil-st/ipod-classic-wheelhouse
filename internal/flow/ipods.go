@@ -120,6 +120,20 @@ func KnownBootloader(info device.DeviceInfo) (Bootloader, bool) {
 	return b, ok && b.Patched
 }
 
+// asRecorded is info with the firmware of this iPod's record, where the iPod
+// itself doesn't say: the bootloader's own disk mode need not name the
+// version that is installed, and a late-2009 iPod classic has one of several
+// (device.DeviceInfo.RunsFirmware).
+func asRecorded(info device.DeviceInfo) device.DeviceInfo {
+	if seen := info; !info.BootloaderDisk || seen.RunsFirmware(info.VisibleBuildID) {
+		return info
+	}
+	if b, ok := KnownBootloader(info); ok {
+		info.RunsFirmware(b.Firmware)
+	}
+	return info
+}
+
 // recordPatched notes that this iPod has the patched bootloader.
 func recordPatched(ui UI, info device.DeviceInfo, how, fw, profile string) {
 	key := ipodKey(info)

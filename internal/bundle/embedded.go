@@ -442,7 +442,7 @@ func CheckBase(fw, profile string) error {
 
 // RecipesSummary says what the embedded recipes install, a line per
 // family, for the About pages: "iPod classic (firmware 1.1.2, 2.0.1,
-// 2.0.4, 2.0.5): a base firmware and 18 plugins", "iPod with video (firmware
+// 2.0.2, 2.0.3, 2.0.4, 2.0.5): a base firmware and 18 plugins", "iPod with video (firmware
 // 1.3): a base firmware and 14 plugins". Plugins are counted once however
 // many bases carry them; nil with no recipe embedded.
 func RecipesSummary() []string {

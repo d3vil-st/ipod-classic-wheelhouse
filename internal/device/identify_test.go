@@ -5,6 +5,7 @@ package device
 import (
 	"errors"
 	"strconv"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -246,9 +247,36 @@ func TestClassicsGetTheirOwnFirmware(t *testing.T) {
 			}
 		}
 	}
-	// The 2.0.4 models still resolve to 2.0.4.
-	if fw, err := ResolveDetected("", ParseSysInfo(plist("35", "2.0.4"))); err != nil || fw != "2.0.4" {
-		t.Fatalf("family 35 running 2.0.4: %q, %v", fw, err)
+	// The late-2009 iPod has the version it runs; 2.0.4 when it names none of
+	// its own. Custom firmware is for that version alone, a restore for any of
+	// the three, and neither for another model's.
+	for visible, firmware := range map[string]string{"2.0.2": "2.0.2", "2.0.3": "2.0.3", "2.0.4": "2.0.4",
+		"": "2.0.4", "2.0.1": "2.0.4"} {
+		info := ParseSysInfo(plist("35", visible))
+		if info.Firmware != firmware || info.Model != FamilyFirmware[35].Model {
+			t.Fatalf("family 35 running %q: %+v", visible, info)
+		}
+		for _, requested := range append([]string{""}, SupportedFirmwares...) {
+			own := requested == "" || requested == firmware
+			if fw, err := ResolveDetected(requested, info); (err == nil) != own || own && fw != firmware {
+				t.Errorf("family 35 running %q, --fw %q: %q, %v", visible, requested, fw, err)
+			}
+			want := requested
+			if requested == "" {
+				want = firmware
+			}
+			ok := slices.Contains(Late2009Firmware, want)
+			if fw, err := ResolveRestore(requested, info); (err == nil) != ok || ok && fw != want {
+				t.Errorf("family 35 running %q, restore --fw %q: %q, %v", visible, requested, fw, err)
+			}
+		}
+	}
+	for _, c := range [][2]string{{"24", "1.1.2"}, {"33", "2.0.1"}, {"35", "2.0.5"}, {"38", "2.0.5"}} {
+		for _, requested := range Late2009Firmware {
+			if fw, err := ResolveRestore(requested, ParseSysInfo(plist(c[0], c[1]))); err == nil {
+				t.Errorf("family %s, restore --fw %s: resolved to %q", c[0], requested, fw)
+			}
+		}
 	}
 }
 

@@ -88,7 +88,9 @@ install options:
   --yes            don't ask for confirmation (required without a TTY)
 
 @video-install@restore options:
-  --fw <version>   iPod firmware to restore (default: detected)
+  --fw <version>   iPod firmware to restore (default: detected; from DFU
+                   mode 2.0.4 on a late 2009 iPod classic). That iPod
+                   takes 2.0.2, 2.0.3 and 2.0.4
   --ipsw <path>    local IPSW path; omitted = download into the cache
   --pins <path>    development override for the pinned hashes (a bluewheel
                    firmware.json); default: the pins built into wheelhouse
@@ -101,7 +103,7 @@ install options:
                    flashed as from disk mode and the iPod rewrites its boot
                    flash on the next start. Nothing is formatted, unless
                    the firmware doesn't fit the firmware partition (below).
-                   iPod classic only (1.1.2, 2.0.1, 2.0.4, 2.0.5);
+                   iPod classic only (1.1.2, 2.0.1 to 2.0.5);
                    On Windows, DFU and the recovery mode go through
                    Apple's driver (installed with iTunes), else WinUSB.
   --yes            don't ask for confirmation (required without a TTY)

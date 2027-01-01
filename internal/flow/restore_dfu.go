@@ -158,7 +158,7 @@ func restoreFromDFU(ui UI, opts RestoreOptions, override *device.FirmwarePins, s
 	ui.Info("Recovery mode is running: " + model.Model + ", Apple's firmware " + model.Firmware + ".")
 	hw := device.DeviceInfo{UpdaterFamilyID: model.UpdaterFamilyID, Model: model.Model,
 		Firmware: model.Firmware}
-	fw, err := device.ResolveDetected(opts.Firmware, hw)
+	fw, err := device.ResolveRestore(opts.Firmware, hw)
 	if err != nil {
 		return fmt.Errorf("restore: %w; nothing was written: reset the iPod (Menu+Select)", err)
 	}

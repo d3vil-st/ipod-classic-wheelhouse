@@ -83,7 +83,7 @@ func status(info device.DeviceInfo) (title, note string, warning bool) {
 	if _, err := device.VideoPinsFor(info.UpdaterFamilyID); info.Platform() != device.PlatformPP502x || err != nil {
 		var err error
 		if fw, err = device.ResolveDetected("", info); err != nil {
-			// device.SupportedFirmwares' models (1.1.2, 2.0.1, 2.0.4, 2.0.5) and
+			// device.SupportedFirmwares' models (1.1.2, 2.0.1 to 2.0.5) and
 			// device.VideoPins': keep in step.
 			return "Custom firmware isn't available for this iPod yet",
 				"WheelHouse supports the iPod classic and the iPod with video", false

@@ -41,7 +41,7 @@ func TestDiskPatchDefinition(t *testing.T) {
 			t.Fatalf("%s takes other donor pieces: %+v", fw, p.Slices())
 		}
 	}
-	for _, fw := range []string{"2.0.4", "2.0.5"} {
+	for _, fw := range []string{"2.0.2", "2.0.3", "2.0.4", "2.0.5"} {
 		if p, err := DiskPatchFor(fw); p != nil || err != nil {
 			t.Fatalf("%s: %+v, %v; want none", fw, p, err)
 		}

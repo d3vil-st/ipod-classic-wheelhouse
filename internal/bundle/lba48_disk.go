@@ -85,7 +85,7 @@ type diskPatchFile struct {
 }
 
 // DiskPatchFor is freeboot's Disk Mode patch for firmware fw, or nil where
-// there is none (2.0.4 and 2.0.5 need none).
+// there is none (2.0.2 and later need none).
 func DiskPatchFor(fw string) (*DiskPatch, error) {
 	files, err := fs.Glob(thirdparty.FreebootDiskLBA48, "freeboot/tools/flsh_patch/*.json")
 	if err != nil {

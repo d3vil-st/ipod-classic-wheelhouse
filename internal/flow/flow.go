@@ -348,6 +348,7 @@ func identifyInfo(ui UI, d *device.Device, requested string) (device.DeviceInfo,
 	if err != nil {
 		return info, "", err
 	}
+	info = asRecorded(info)
 	ui.Detected(info)
 	fw, err := device.ResolveDetected(requested, info)
 	return info, fw, err
@@ -1542,7 +1543,8 @@ func ReadIPodInfo() (device.DeviceInfo, []byte, error) {
 	if err != nil {
 		return device.DeviceInfo{}, nil, err
 	}
-	return device.ReadSysInfoSG(node)
+	info, plist, err := device.ReadSysInfoSG(node)
+	return asRecorded(info), plist, err
 }
 
 // DetectIPod waits for an iPod in disk mode and reads its identity (SCSI
@@ -1559,6 +1561,7 @@ func DetectIPod(ui UI) (device.DeviceInfo, error) {
 	if err != nil {
 		return device.DeviceInfo{}, err
 	}
+	info = asRecorded(info)
 	ui.Detected(info)
 	return info, nil
 }

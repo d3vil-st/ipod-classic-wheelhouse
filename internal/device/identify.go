@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -117,6 +118,12 @@ type Family struct {
 // Model2009With205 is the late-2009 iPod classic that shipped with 2.0.5.
 const Model2009With205 = "iPod classic (late 2009, 2.0.5)"
 
+// Late2009Firmware are Apple's firmwares for the late-2009 iPod classic that
+// shipped before 2.0.5 (family 35), oldest first: one hardware, so the
+// version it runs tells which it has (RunsFirmware), and Apple's bundle of
+// any of them restores it (ResolveRestore).
+var Late2009Firmware = []string{"2.0.2", "2.0.3", "2.0.4"}
+
 // FamilyFirmware maps UpdaterFamilyID to the hardware and the firmware it
 // ships with (bluewheel/flash.py FAMILY_FIRMWARE). A Classic cannot boot
 // the other firmware, so this is the check that stops a bundle for the
@@ -134,6 +141,8 @@ var FamilyFirmware = map[int]Family{
 	// The 2008 120 GB model ships with 2.0.0/2.0.1 (Apple's catalogue:
 	// iPod_33.2.0.1.ipsw).
 	33: {"iPod classic (2008)", "2.0.1", PlatformClassic},
+	// 2.0.4 unless it says it runs an older one (Late2009Firmware): Apple's
+	// last for it, and what iTunes restores it with.
 	35: {"iPod classic (late 2009)", "2.0.4", PlatformClassic},
 	// The later late-2009 hardware that ships with 2.0.5 (bluewheel's
 	// ClassicC): the family Apple's iPod_38.2.0.5.ipsw manifest names. It
@@ -301,16 +310,30 @@ func ParseSysInfo(plist []byte) DeviceInfo {
 		info.Model, info.Firmware = fam.Model, fam.Firmware
 		info.BootloaderDisk = info.Platform() == PlatformClassic && info.BluewheelProfile == "" &&
 			!runningKeys.Match(plist)
-		// The later late-2009 hardware that ships with 2.0.5 (bluewheel's
-		// ClassicC; its recovery mode is 05ac:1250) can report family 35
-		// too, which 2.0.4 doesn't boot on: then only the firmware it
-		// reports tells them apart (Apple never offered 2.0.5 to the 2.0.4
-		// models).
-		if info.UpdaterFamilyID == 35 && info.VisibleBuildID == "2.0.5" {
-			info.Model, info.Firmware = Model2009With205, "2.0.5"
-		}
+		info.RunsFirmware(info.VisibleBuildID)
 	}
 	return info
+}
+
+// RunsFirmware sets Model and Firmware of a family 35 iPod by the version it
+// runs (fw): the late-2009 iPod classic has 2.0.2, 2.0.3 or 2.0.4. The later
+// hardware that ships with 2.0.5 (bluewheel's ClassicC; its recovery mode is
+// 05ac:1250) can report family 35 too, which 2.0.4 doesn't boot on: then
+// only the firmware it reports tells them apart (Apple never offered 2.0.5
+// to the 2.0.4 models). It reports whether fw is one of these; any other
+// version, and any other family, changes nothing.
+func (i *DeviceInfo) RunsFirmware(fw string) bool {
+	switch {
+	case i.UpdaterFamilyID != 35:
+		return false
+	case fw == "2.0.5":
+		i.Model, i.Firmware = Model2009With205, fw
+	case slices.Contains(Late2009Firmware, fw):
+		i.Model, i.Firmware = FamilyFirmware[35].Model, fw
+	default:
+		return false
+	}
+	return true
 }
 
 // Identify reads the connected iPod's identity. It needs the disk-mode
@@ -353,6 +376,14 @@ func ResolveDetected(requested string, info DeviceInfo) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if info.Firmware != fw && slices.Contains(Late2009Firmware, info.Firmware) &&
+			slices.Contains(Late2009Firmware, fw) {
+			// Custom firmware leaves Apple's bootloader updater out, so it
+			// goes on the version whose bootloader the iPod has.
+			return "", fmt.Errorf("refusing --fw %s: this %s runs %s, and custom firmware is made for "+
+				"the version the iPod runs; leave --fw out, or first put Apple's %s on it "+
+				"(`wheelhouse restore --fw %s`)", fw, info.Model, info.Firmware, fw, fw)
+		}
 		if info.Firmware != "" && info.Firmware != fw {
 			return "", fmt.Errorf("refusing --fw %s: this is an %s, which runs %s; a %s image "+
 				"would not boot on it", fw, info.Model, info.Firmware, fw)
@@ -369,4 +400,15 @@ func ResolveDetected(requested string, info DeviceInfo) (string, error) {
 			info.Model, info.Firmware, err)
 	}
 	return fw, nil
+}
+
+// ResolveRestore is ResolveDetected for putting Apple's firmware back: its
+// whole bundle, with the bootloader updater. Asked for explicitly, any of
+// Late2009Firmware goes on an iPod that runs another of them; with no
+// request the iPod keeps its version.
+func ResolveRestore(requested string, info DeviceInfo) (string, error) {
+	if slices.Contains(Late2009Firmware, requested) && slices.Contains(Late2009Firmware, info.Firmware) {
+		return requested, nil
+	}
+	return ResolveDetected(requested, info)
 }
